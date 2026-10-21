@@ -1,0 +1,75 @@
+@import "tailwindcss";
+@import "@fontsource-variable/bricolage-grotesque";
+
+/* Dark follows Telegram's theme (data-theme set from miniApp.isDark), not the OS. */
+@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
+
+:root {
+  --pml-brand: #ffb059;
+  --pml-on-brand: #4a2600;
+  --pml-brand-text: #a85a00;
+  --pml-brand-tint: #fff4e6;
+  --pml-owed: #16875a;
+  --pml-owe: #c8385a;
+  --pml-bg-sunken: #e7e7ec;
+  --pml-doodle: #ff9a2e;
+  --pml-danger-tint: #fdecec;
+  --pml-scrim: #00000066;
+}
+[data-theme=dark] {
+  --pml-brand-text: #ffb059;
+  --pml-brand-tint: #3b2c1a;
+  --pml-owed: #62d6a2;
+  --pml-owe: #ff8ba0;
+  --pml-bg-sunken: #303030;
+  --pml-doodle: #ffb059;
+  --pml-danger-tint: #3d2326; /* no dark frame for 08/10 in Figma; confirm in Plan 6's dark audit */
+  --pml-scrim: #00000099;
+}
+
+@theme inline {
+  /* Telegram theme vars (bound by the SDK); fallbacks = Figma light values for plain browsers. */
+  --color-bg: var(--tg-theme-bg-color, #ffffff);
+  --color-bg-secondary: var(--tg-theme-secondary-bg-color, #f1f1f4);
+  --color-section: var(--tg-theme-section-bg-color, #ffffff);
+  --color-text: var(--tg-theme-text-color, #0f0f0f);
+  --color-hint: var(--tg-theme-hint-color, #999da1);
+  --color-subtitle: var(--tg-theme-subtitle-text-color, #707579);
+  --color-link: var(--tg-theme-link-color, #2481cc);
+  --color-separator: var(--tg-theme-section-separator-color, #e4e4e8);
+  /* Brand */
+  --color-brand: var(--pml-brand);
+  --color-on-brand: var(--pml-on-brand);
+  --color-brand-text: var(--pml-brand-text);
+  --color-brand-tint: var(--pml-brand-tint);
+  --color-owed: var(--pml-owed);
+  --color-owe: var(--pml-owe);
+  --color-sunken: var(--pml-bg-sunken);
+  --color-doodle: var(--pml-doodle);
+  --color-destructive: var(--tg-theme-destructive-text-color, #e53935);
+  --color-danger-tint: var(--pml-danger-tint);
+  --color-scrim: var(--pml-scrim);
+}
+
+@theme {
+  --font-display: "Bricolage Grotesque Variable", system-ui, sans-serif;
+  --font-sans: -apple-system, "SF Pro Text", Roboto, system-ui, sans-serif;
+
+  /* Figma text styles (Figma letter-spacing is a %, hence em) */
+  --text-h1: 28px; --text-h1--line-height: 34px; --text-h1--letter-spacing: -0.01em; --text-h1--font-weight: 700;
+  --text-h2: 22px; --text-h2--line-height: 28px; --text-h2--letter-spacing: -0.005em; --text-h2--font-weight: 600;
+  --text-h3: 17px; --text-h3--line-height: 22px; --text-h3--font-weight: 600;
+  --text-body: 17px; --text-body--line-height: 22px; --text-body--letter-spacing: -0.004em;
+  --text-callout: 15px; --text-callout--line-height: 20px; --text-callout--letter-spacing: -0.002em; --text-callout--font-weight: 500;
+  --text-footnote: 13px; --text-footnote--line-height: 18px;
+  --text-caption: 12px; --text-caption--line-height: 16px; --text-caption--font-weight: 500;
+  --text-section: 13px; --text-section--line-height: 18px; --text-section--letter-spacing: 0.02em; --text-section--font-weight: 600;
+  --text-amount-l: 34px; --text-amount-l--line-height: 40px; --text-amount-l--letter-spacing: -1px; --text-amount-l--font-weight: 700;
+  --text-amount-m: 17px; --text-amount-m--line-height: 22px; --text-amount-m--font-weight: 600;
+  --text-amount-s: 15px; --text-amount-s--line-height: 20px; --text-amount-s--font-weight: 600;
+  --text-button: 17px; --text-button--line-height: 22px; --text-button--font-weight: 600;
+}
+
+body {
+  @apply bg-bg-secondary text-text font-sans text-body antialiased;
+}

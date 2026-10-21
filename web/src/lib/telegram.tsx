@@ -1,0 +1,242 @@
+/* oxlint-disable react/only-export-components -- this file intentionally bundles the Telegram SDK contract (hooks, helpers and the BottomBarStandIn component); Fast Refresh falling back to a full reload is acceptable here. */
+import { type JSX, useEffect, useRef, useSyncExternalStore } from 'react'
+import { useLocation } from 'wouter'
+import {
+  backButton,
+  emitEvent,
+  hapticFeedback,
+  init,
+  isTMA,
+  mainButton,
+  miniApp,
+  mockTelegramEnv,
+  on,
+  openLink as sdkOpenLink,
+  openTelegramLink,
+  retrieveLaunchParams,
+  retrieveRawInitData,
+  swipeBehavior,
+  themeParams,
+  viewport,
+} from '@tma.js/sdk-react'
+
+declare global {
+  interface Window {
+    __PML_THEME__?: 'light' | 'dark'
+    __PML_INIT_DATA__?: string
+    __PML_START_PARAM__?: string
+  }
+}
+
+export type BottomButtonSpec = { text: string; onClick: () => void; enabled?: boolean; loading?: boolean }
+
+/** Browser dev (`npm run dev:mock`), Vitest and Playwright. Never true in a production build. */
+export const isMockEnv = (): boolean =>
+  import.meta.env.VITE_TG_MOCK === '1' || import.meta.env.MODE === 'test'
+
+// Figma Telegram reference themes (Foundations variables, light 15:2 / dark 28:2562).
+const THEMES = {
+  light: {
+    bg_color: '#ffffff', secondary_bg_color: '#f1f1f4', section_bg_color: '#ffffff',
+    header_bg_color: '#ffffff', text_color: '#0f0f0f', hint_color: '#999da1',
+    subtitle_text_color: '#707579', link_color: '#2481cc', section_separator_color: '#e4e4e8',
+    button_color: '#2481cc', button_text_color: '#ffffff',
+  },
+  dark: {
+    bg_color: '#212121', secondary_bg_color: '#181818', section_bg_color: '#2a2a2a',
+    header_bg_color: '#212121', text_color: '#ffffff', hint_color: '#7d7d7d',
+    subtitle_text_color: '#aaaaaa', link_color: '#62bcf9', section_separator_color: '#353535',
+    button_color: '#62bcf9', button_text_color: '#ffffff',
+  },
+} as const
+
+function installMock(): void {
+  const theme = THEMES[window.__PML_THEME__ ?? 'light']
+  const signed = window.__PML_INIT_DATA__ ?? import.meta.env.VITE_MOCK_INIT_DATA
+  const unsigned = new URLSearchParams([
+    ['user', JSON.stringify({ id: 1001, first_name: 'Ash', username: 'ash' })],
+    ['auth_date', String(Math.floor(Date.now() / 1000))],
+    ['hash', ''],
+    ['signature', ''],
+  ])
+  const noInsets = { top: 0, bottom: 0, left: 0, right: 0 }
+  mockTelegramEnv({
+    launchParams: {
+      tgWebAppThemeParams: theme,
+      tgWebAppData: signed ? new URLSearchParams(signed) : unsigned,
+      tgWebAppStartParam: window.__PML_START_PARAM__,
+      tgWebAppVersion: '8.0',
+      tgWebAppPlatform: 'tdesktop',
+    },
+    onEvent(e) {
+      if (e.name === 'web_app_request_theme') return emitEvent('theme_changed', { theme_params: theme })
+      if (e.name === 'web_app_request_viewport')
+        return emitEvent('viewport_changed', {
+          height: window.innerHeight, width: window.innerWidth, is_expanded: true, is_state_stable: true,
+        })
+      if (e.name === 'web_app_request_safe_area') return emitEvent('safe_area_changed', noInsets)
+      if (e.name === 'web_app_request_content_safe_area') return emitEvent('content_safe_area_changed', noInsets)
+    },
+  })
+}
+
+export function initTelegram(): 'telegram' | 'mock' | 'outside' {
+  const mock = isMockEnv()
+  if (mock) installMock()
+  else if (!isTMA()) return 'outside'
+  // Telegram Web's set_custom_style would inject an inline <style> that our CSP
+  // (style-src 'self', spec §6.7) blocks; opt out instead of loosening the CSP.
+  init({ acceptCustomStyles: false })
+  themeParams.mount()
+  miniApp.mount() // after themeParams
+  themeParams.bindCssVars() // --tg-theme-*-color
+  backButton.mount()
+  mainButton.mount()
+  mainButton.setParams({ bgColor: '#ffb059', textColor: '#4a2600' }) // brand MainButton
+  void viewport.mount().then(() => viewport.bindCssVars()) // --tg-viewport-*, --tg-safe-area-*
+  if (swipeBehavior.mount.isAvailable()) {
+    swipeBehavior.mount()
+    swipeBehavior.disableVertical() // swipe-to-close fights scrolling
+  }
+  const applyTheme = () => {
+    document.documentElement.dataset.theme = miniApp.isDark() ? 'dark' : 'light'
+  }
+  applyTheme()
+  miniApp.isDark.sub(applyTheme)
+  miniApp.ready()
+  return mock ? 'mock' : 'telegram'
+}
+
+export function getRawInitData(): string | undefined {
+  try {
+    return retrieveRawInitData() || undefined
+  } catch {
+    return undefined
+  }
+}
+
+export function getStartParam(): string | undefined {
+  try {
+    return retrieveLaunchParams().tgWebAppStartParam
+  } catch {
+    return undefined
+  }
+}
+
+/** Telegram fires `visibility_changed` when the Mini App returns to the foreground. */
+export function onActivated(fn: () => void): void {
+  if (!isMockEnv()) on('visibility_changed', ({ is_visible }) => is_visible && fn())
+}
+
+// ---- Bottom bar: native buttons in Telegram, DOM stand-ins in the mock env ----
+
+type BarState = {
+  main: (Required<Omit<BottomButtonSpec, 'onClick'>> & { onClick: () => void }) | null
+  back: (() => void) | null
+}
+let bar: BarState = { main: null, back: null }
+const listeners = new Set<() => void>()
+function setBar(patch: Partial<BarState>) {
+  bar = { ...bar, ...patch }
+  listeners.forEach((l) => l())
+}
+const subscribe = (l: () => void) => {
+  listeners.add(l)
+  return () => listeners.delete(l)
+}
+
+// ponytail: one owner per button (last mounted screen wins); add a stack if screens ever nest.
+export function useMainButton(spec: BottomButtonSpec | null): void {
+  const latest = useRef(spec?.onClick)
+  useEffect(() => {
+    latest.current = spec?.onClick
+  })
+  const visible = spec !== null
+  const text = spec?.text ?? ''
+  const enabled = spec?.enabled ?? true
+  const loading = spec?.loading ?? false
+  useEffect(() => {
+    if (!visible) return
+    const fire = () => latest.current?.()
+    if (isMockEnv()) {
+      setBar({ main: { text, enabled, loading, onClick: fire } })
+      return () => setBar({ main: null })
+    }
+    mainButton.setParams({ text, isVisible: true, isEnabled: enabled && !loading, isLoaderVisible: loading })
+    const off = mainButton.onClick(fire)
+    return () => {
+      off()
+      mainButton.setParams({ isVisible: false, isLoaderVisible: false })
+    }
+  }, [visible, text, enabled, loading])
+}
+
+/** `to` = this screen's parent path. Back always goes up one level, even after a deep link. */
+export function useBackButton(to: string | null): void {
+  const [, navigate] = useLocation()
+  useEffect(() => {
+    if (to === null) return
+    const go = () => navigate(to, { replace: true })
+    if (isMockEnv()) {
+      setBar({ back: go })
+      return () => setBar({ back: null })
+    }
+    backButton.show()
+    const off = backButton.onClick(go)
+    return () => {
+      off()
+      backButton.hide()
+    }
+  }, [to, navigate])
+}
+
+export function BottomBarStandIn(): JSX.Element | null {
+  const s = useSyncExternalStore(subscribe, () => bar)
+  if (!isMockEnv()) return null
+  return (
+    <>
+      {s.back && (
+        <button
+          type="button"
+          data-testid="back-button"
+          onClick={s.back}
+          className="fixed top-2 left-2 z-50 rounded-full bg-section px-3 py-1 text-callout text-link shadow"
+        >
+          ‹ Back
+        </button>
+      )}
+      {s.main && (
+        <div className="fixed inset-x-0 bottom-0 z-50 bg-bg p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+          <button
+            type="button"
+            data-testid="main-button"
+            disabled={!s.main.enabled || s.main.loading}
+            aria-busy={s.main.loading}
+            onClick={s.main.onClick}
+            className="h-12 w-full rounded-xl bg-brand font-display text-button text-on-brand disabled:opacity-50"
+          >
+            {s.main.loading ? '…' : s.main.text}
+          </button>
+        </div>
+      )}
+    </>
+  )
+}
+
+export const haptic = {
+  impact(style: 'light' | 'medium' | 'heavy' = 'light') {
+    if (!isMockEnv() && hapticFeedback.impactOccurred.isAvailable()) hapticFeedback.impactOccurred(style)
+  },
+  notify(type: 'success' | 'error' | 'warning') {
+    if (!isMockEnv() && hapticFeedback.notificationOccurred.isAvailable()) hapticFeedback.notificationOccurred(type)
+  },
+  selection() {
+    if (!isMockEnv() && hapticFeedback.selectionChanged.isAvailable()) hapticFeedback.selectionChanged()
+  },
+}
+
+export function openLink(url: string): void {
+  if (isMockEnv()) window.open(url, '_blank', 'noopener')
+  else if (url.startsWith('https://t.me/')) openTelegramLink(url)
+  else sdkOpenLink(url)
+}
