@@ -1,0 +1,81 @@
+"""Reset the e2e database and seed it through the services.
+
+Run inside the e2e API container:  python -m tests.e2e_seed
+Refuses to run unless ENV=test, because it TRUNCATEs every table.
+"""
+
+import asyncio
+from datetime import date
+from decimal import Decimal
+
+from sqlalchemy import text
+
+from config import ENV
+from infrastructure import close_db, get_db
+from models import ExpenseCategory, ExpenseSplitType
+from services import ExpenseService, GroupService, UserService
+
+ASH, MEI, RAJ = 1001, 1002, 1003
+
+
+async def _expense(db, group_id, payer, amount, description, category, participants):
+    await ExpenseService.create_expense(
+        db,
+        {
+            "group_id": group_id,
+            "created_by": payer,
+            "payer_id": payer,
+            "amount": Decimal(amount),
+            "currency": "SGD",
+            "description": description,
+            "category": category.value,
+            "expense_date": date(2026, 9, 26),
+            "split_type": ExpenseSplitType.EQUAL,
+            "participant_ids": participants,
+        },
+    )
+
+
+async def seed() -> None:
+    if ENV != "test":
+        raise SystemExit(f"Refusing to wipe a non-test database (ENV={ENV!r}).")
+    async with get_db() as db:
+        await db.execute(
+            text(
+                "TRUNCATE users, groups, group_members, expenses, expense_participants, payments "
+                "RESTART IDENTITY CASCADE"
+            )
+        )
+        await db.commit()
+        for uid, username, first in [(ASH, "ash", "Ash"), (MEI, "mei", "Mei"), (RAJ, "raj", "Raj")]:
+            await UserService.create_user(db, uid, username, first, None)
+
+        bali = await GroupService.create_group(db, "Bali Trip", None, "SGD", -1001, ASH)
+        for uid in (MEI, RAJ):
+            await GroupService.join_group(db, bali["id"], {"id": uid}, [uid])
+        flat = await GroupService.create_group(db, "Flat 12-34", None, "SGD", -1002, MEI)
+        await GroupService.join_group(db, flat["id"], {"id": ASH}, [ASH])
+
+        await _expense(
+            db,
+            bali["id"],
+            ASH,
+            "90.00",
+            "Chicken rice & kopi",
+            ExpenseCategory.FOOD_AND_DRINK,
+            [ASH, MEI, RAJ],
+        )
+        # Plan 2: an expense Ash isn't in (read-only for him) and a solo one he can delete
+        # in the full-stack journey without moving any balance. Ash's Bali net stays +60.00.
+        await _expense(
+            db, bali["id"], MEI, "40.00", "Beach club", ExpenseCategory.ENTERTAINMENT, [MEI, RAJ]
+        )
+        await _expense(db, bali["id"], ASH, "12.00", "Sunscreen", ExpenseCategory.SHOPPING, [ASH])
+        await _expense(
+            db, flat["id"], MEI, "36.40", "PUB bill", ExpenseCategory.UTILITIES, [MEI, ASH]
+        )
+    await close_db()
+
+
+if __name__ == "__main__":
+    asyncio.run(seed())
