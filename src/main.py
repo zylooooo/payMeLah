@@ -4,8 +4,10 @@ import subprocess
 import sys
 from pathlib import Path
 
-from bot.bot import Bot
-from config import AUTO_MIGRATE, ENV, PORT, WEBHOOK_URL
+import uvicorn
+
+from api.app import create_app
+from config import AUTO_MIGRATE, ENV, PORT
 from models import (  # noqa: E402, F401
     Expense,
     ExpenseParticipant,
@@ -17,8 +19,8 @@ from models import (  # noqa: E402, F401
 from shared.logger import setup_logging
 
 # Set up logging
-log_level = os.getenv('LOG_LEVEL', 'INFO')
-log_file = Path(__file__).parent / 'logs' / 'bot.log'
+log_level = os.getenv("LOG_LEVEL", "INFO")
+log_file = Path(__file__).parent / "logs" / "bot.log"
 
 setup_logging(level=log_level, log_file=log_file)
 
@@ -34,15 +36,15 @@ def run_alembic_migrations():
     logger.info("Running Alembic database migrations...")
     try:
         result = subprocess.run(
-            ['alembic', 'upgrade', 'head'],
+            ["alembic", "upgrade", "head"],
             cwd=Path(__file__).parent,
             capture_output=True,
             text=True,
-            check=True
+            check=True,
         )
 
         # Check if any migrations were actually applied
-        if 'Running upgrade' in result.stdout:
+        if "Running upgrade" in result.stdout:
             logger.info("Applied pending migrations")
         else:
             logger.info("Database is up to date (no pending migrations)")
@@ -55,7 +57,7 @@ def run_alembic_migrations():
         logger.warning("Bot will continue starting, but database may be out of sync.")
         # We don't raise here in development to allow the container to stay alive
         # In production, you might want to raise to prevent the bot from running with old schema
-        if ENV == 'production':
+        if ENV == "production":
             raise
     except FileNotFoundError:
         logger.warning("Alembic not found. Ensure migrations are run manually.")
@@ -72,14 +74,7 @@ def main():
         # Database migrations on every startup
         run_alembic_migrations()
 
-        if WEBHOOK_URL:
-            logger.info("Starting bot in WEBHOOK mode")
-            bot = Bot(use_webhook=True)
-            bot.start_webhook(WEBHOOK_URL, PORT)
-        else:
-            logger.info("Starting bot in POLLING mode")
-            bot = Bot()
-            bot.start()
+        uvicorn.run(create_app(), host="0.0.0.0", port=PORT, use_colors=False)
 
     except KeyboardInterrupt:
         logger.info("Bot stopped by user")

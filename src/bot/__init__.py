@@ -1,4 +1,4 @@
 # Bot package init file
-from .bot import Bot
+from .bot import build_application
 
-__all__ = ["Bot"]
+__all__ = ["build_application"]
