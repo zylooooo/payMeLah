@@ -12,7 +12,7 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     ports:
-      - "${POSTGRES_PORT}:5432"
+      - "127.0.0.1:${POSTGRES_PORT}:5432"
     networks:
       - paymelah-network
     healthcheck:
@@ -29,6 +29,10 @@ services:
     restart: unless-stopped
     env_file:
       - .env
+    environment:
+      PORT: "8000"
+    ports:
+      - "127.0.0.1:8010:8000"  # host 8010: 8000 is often taken by other local stacks
     volumes:
       - ./src:/app:rw
       - ./src/logs:/app/logs

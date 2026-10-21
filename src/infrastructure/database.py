@@ -1,5 +1,6 @@
 import logging
 import re
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -20,14 +21,13 @@ def _prepare_asyncpg_url(db_url: str) -> tuple[str, dict]:
     This only applies to the asyncpg runtime engine; Alembic uses psycopg2 separately.
     """
     requires_ssl = bool(
-        re.search(r'[?&]sslmode=require', db_url)
-        or re.search(r'[?&]ssl=require', db_url)
+        re.search(r"[?&]sslmode=require", db_url) or re.search(r"[?&]ssl=require", db_url)
     )
-    clean_url = re.sub(r'[?&]sslmode=[^&]*', '', db_url)
-    clean_url = re.sub(r'[?&]channel_binding=[^&]*', '', clean_url)
-    clean_url = re.sub(r'[?&]ssl=[^&]*', '', clean_url)
-    clean_url = re.sub(r'\?&', '?', clean_url)
-    clean_url = clean_url.rstrip('?').rstrip('&')
+    clean_url = re.sub(r"[?&]sslmode=[^&]*", "", db_url)
+    clean_url = re.sub(r"[?&]channel_binding=[^&]*", "", clean_url)
+    clean_url = re.sub(r"[?&]ssl=[^&]*", "", clean_url)
+    clean_url = re.sub(r"\?&", "?", clean_url)
+    clean_url = clean_url.rstrip("?").rstrip("&")
     connect_args = {"ssl": True} if requires_ssl else {}
     return clean_url, connect_args
 
@@ -36,17 +36,11 @@ _asyncpg_url, _connect_args = _prepare_asyncpg_url(DB_URL)
 
 # Create an async engine for the database
 async_engine = create_async_engine(
-    _asyncpg_url,
-    pool_pre_ping=True,
-    connect_args=_connect_args,
-    echo=False
+    _asyncpg_url, pool_pre_ping=True, connect_args=_connect_args, echo=False
 )
 
-AsyncSessionLocal = async_sessionmaker(
-    async_engine,
-    class_=AsyncSession,
-    expire_on_commit=False
-)
+AsyncSessionLocal = async_sessionmaker(async_engine, class_=AsyncSession, expire_on_commit=False)
+
 
 async def init_db():
     """Initialize database tables (use Alembic migrations instead)"""
@@ -54,6 +48,7 @@ async def init_db():
     async with async_engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     logger.info("Database initialized successfully")
+
 
 @asynccontextmanager
 async def get_db():
@@ -67,7 +62,14 @@ async def get_db():
         finally:
             await session.close()
 
+
 async def close_db():
     """Close all database connections"""
     await async_engine.dispose()
     logger.info("Database connections closed")
+
+
+async def db_session() -> AsyncIterator[AsyncSession]:
+    """FastAPI dependency: one session per request (get_db is a context manager, not a dependency)."""
+    async with get_db() as session:
+        yield session

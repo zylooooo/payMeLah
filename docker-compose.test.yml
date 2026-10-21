@@ -1,0 +1,35 @@
+# Full-stack e2e: fresh Postgres + API (bot disabled). Up: docker compose -f docker-compose.test.yml up -d --build
+services:
+  db-test:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: pml
+      POSTGRES_PASSWORD: pml
+      POSTGRES_DB: pml_e2e
+    ports:
+      - "127.0.0.1:5434:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pml -d pml_e2e"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  api-test:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      BOT_API_TOKEN: "123456:e2e-test-token" # not a secret: only signs e2e initData
+      BOT_NAME: PayMeLahE2EBot
+      DB_URL: postgresql+asyncpg://pml:pml@db-test:5432/pml_e2e
+      AUTO_MIGRATE: "true"
+      BOT_DISABLED: "true"
+      ENV: test
+      PORT: "8000"
+    ports:
+      - "127.0.0.1:8001:8000"
+    depends_on:
+      db-test:
+        condition: service_healthy
