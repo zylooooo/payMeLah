@@ -3,10 +3,10 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from typing import List, Optional
 
-from sqlalchemy import and_, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from models import Group, GroupMember, GroupMemberRole, User
+from models import Expense, Group, GroupMember, GroupMemberRole, User
 from shared import (
     GroupMemberAlreadyExistsException,
     GroupMemberNotFoundException,
@@ -200,6 +200,65 @@ class GroupService:
 
         logger.info(f"Found {len(group_list)} groups that user with ID {user_id} is a member of.")
         return group_list
+
+    @staticmethod
+    async def get_group_summaries(db: AsyncSession, user_id: int) -> List[dict]:
+        """
+        Every group the user belongs to (archived included) with member count and last
+        activity (latest expense, else group creation), most recently active first.
+        """
+        member_count = (
+            select(func.count(GroupMember.id))
+            .where(GroupMember.group_id == Group.id)
+            .correlate(Group)
+            .scalar_subquery()
+        )
+        last_expense = (
+            select(func.max(Expense.created_at))
+            .where(Expense.group_id == Group.id)
+            .correlate(Group)
+            .scalar_subquery()
+        )
+        last_activity = func.coalesce(last_expense, Group.created_at)
+        result = await db.execute(
+            select(Group, member_count, last_activity)
+            .join(GroupMember, GroupMember.group_id == Group.id)
+            .where(GroupMember.user_id == user_id)
+            .order_by(last_activity.desc())
+        )
+        return [
+            {
+                "id": g.id,
+                "name": g.name,
+                "currency": g.default_currency,
+                "member_count": count,
+                "last_activity_at": last,
+                "is_archived": g.is_archived,
+            }
+            for g, count, last in result.all()
+        ]
+
+    @staticmethod
+    async def get_group_cards(
+        db: AsyncSession, user_id: int, archived: bool = False
+    ) -> tuple[List[dict], int]:
+        """
+        Group cards for the Mini App home screen: groups matching `archived`, each with
+        this user's net balance attached, plus the total archived count.
+        """
+        # Lazy import: BalanceService imports GroupService.
+        from services.balance_service import BalanceService
+
+        rows = await GroupService.get_group_summaries(db, user_id)
+        archived_count = sum(1 for row in rows if row["is_archived"])
+        cards = []
+        # ponytail: one balance query per shown group; batch in BalanceService if this gets slow.
+        for row in rows:
+            if row["is_archived"] != archived:
+                continue
+            balance = await BalanceService.get_user_balance_in_group(db, row["id"], user_id)
+            cards.append({**row, "my_net": balance["net_balance"]})
+        return cards, archived_count
 
     @staticmethod
     async def get_group_members(db: AsyncSession, group_id: int) -> List[dict]:

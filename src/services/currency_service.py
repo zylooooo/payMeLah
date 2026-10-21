@@ -72,6 +72,31 @@ class CurrencyService:
         return (amount * rate).quantize(Decimal("0.01"))
 
     @classmethod
+    async def describe_conversion(
+        cls, amount: Decimal, from_currency: str, to_currency: str
+    ) -> dict | None:
+        """
+        Display helper: `amount` converted into to_currency, plus the rate expressed as
+        "1 <to_currency> = rate <from_currency>". Returns None when the currencies match
+        or no rate is available, so callers simply hide the conversion.
+        """
+        if from_currency.upper() == to_currency.upper():
+            return None
+        try:
+            rate = await cls.get_rate(from_currency, to_currency)
+        except ValueError:
+            return None
+        if rate <= 0:
+            return None
+        inverse = Decimal(1) / rate
+        return {
+            "currency": to_currency.upper(),
+            "amount": (amount * rate).quantize(Decimal("0.01")),
+            # 2 dp would collapse e.g. 1 IDR = 0.000085 SGD to 0.00, so small rates keep 6 dp.
+            "rate": inverse.quantize(Decimal("0.01") if inverse >= 1 else Decimal("0.000001")),
+        }
+
+    @classmethod
     async def _get_rates_for_base(cls, base: str) -> dict:
         """Return rates for the given base currency, using cache when fresh."""
         cached = _rate_cache.get(base)

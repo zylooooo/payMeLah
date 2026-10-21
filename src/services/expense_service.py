@@ -5,9 +5,17 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import aliased, selectinload
 
-from models import Expense, ExpenseParticipant, ExpenseSplitType, Payment
+from models import (
+    Expense,
+    ExpenseParticipant,
+    ExpenseSplitType,
+    Group,
+    GroupMember,
+    Payment,
+    User,
+)
 from shared import (
     ExpenseNotEditableException,
     ExpenseNotFoundException,
@@ -333,6 +341,35 @@ class ExpenseService:
         return count or 0
 
     @staticmethod
+    async def get_user_nets(
+        db: AsyncSession, expenses: List[dict], user_id: int
+    ) -> Dict[int, Decimal]:
+        """
+        expense_id -> the user's net on it, for the given expenses they paid for or share in
+        (same rule as get_user_activity): + what others owe them for it ("you lent"),
+        - their share when someone else paid ("you borrowed"). Absent = not involved.
+        """
+        if not expenses:
+            return {}
+        result = await db.execute(
+            select(ExpenseParticipant.expense_id, ExpenseParticipant.share_amount).where(
+                and_(
+                    ExpenseParticipant.expense_id.in_([e["id"] for e in expenses]),
+                    ExpenseParticipant.user_id == user_id,
+                )
+            )
+        )
+        shares = {expense_id: share for expense_id, share in result.all()}
+        nets: Dict[int, Decimal] = {}
+        for e in expenses:
+            share = shares.get(e["id"])
+            if e["payer_id"] == user_id:
+                nets[e["id"]] = e["amount"] - (share or Decimal("0"))
+            elif share is not None:
+                nets[e["id"]] = -share
+        return nets
+
+    @staticmethod
     async def get_expenses_by_user_id(
         db: AsyncSession,
         user_id: int,
@@ -391,6 +428,45 @@ class ExpenseService:
 
         logger.info(f"Successfully found {len(expenses)} expenses for user {user_id}")
         return [expense.to_dict() for expense in expenses]
+
+    @staticmethod
+    async def get_user_activity(db: AsyncSession, user_id: int, limit: int = 20) -> List[dict]:
+        """
+        Newest expenses the user paid for or shares in, limited to groups they still belong to.
+        my_net: + what others owe the user for it ("you lent"), - the user's share ("you borrowed").
+        """
+        mine = aliased(ExpenseParticipant)
+        result = await db.execute(
+            select(Expense, Group.name, User, mine.share_amount)
+            .join(Group, Group.id == Expense.group_id)
+            .join(
+                GroupMember,
+                and_(GroupMember.group_id == Expense.group_id, GroupMember.user_id == user_id),
+            )
+            .outerjoin(User, User.id == Expense.payer_id)
+            .outerjoin(mine, and_(mine.expense_id == Expense.id, mine.user_id == user_id))
+            .where(or_(Expense.payer_id == user_id, mine.id.is_not(None)))
+            .order_by(Expense.created_at.desc())
+            .limit(limit)
+        )
+        items = []
+        for expense, group_name, payer, my_share in result.all():
+            share = my_share or Decimal("0")
+            items.append(
+                {
+                    "id": expense.id,
+                    "group_id": expense.group_id,
+                    "group_name": group_name,
+                    "description": expense.description,
+                    "category": expense.category,
+                    "amount": expense.amount,
+                    "currency": expense.currency,
+                    "payer": payer.to_dict() if payer else None,
+                    "my_net": expense.amount - share if expense.payer_id == user_id else -share,
+                    "created_at": expense.created_at,
+                }
+            )
+        return items
 
     @staticmethod
     async def get_expense_participants(

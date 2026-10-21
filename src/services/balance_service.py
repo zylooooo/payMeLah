@@ -22,6 +22,14 @@ class BalanceService:
     """
 
     @staticmethod
+    def effective_simplify(group: dict, user: dict) -> bool:
+        """
+        Whether balances should be simplified for this viewer: the group default wins
+        when it is on; otherwise the user's own preference applies.
+        """
+        return bool(group.get("simplify_debts", True) or user.get("simplify_debts", True))
+
+    @staticmethod
     async def get_group_balances(
         db: AsyncSession,
         group_id: int,
