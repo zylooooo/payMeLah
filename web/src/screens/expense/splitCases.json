@@ -1,0 +1,22 @@
+[
+  {"name": "equal 84.00 / 4", "split_type": "equal", "amount": "84.00", "values": [null, null, null, null], "shares": ["21.00", "21.00", "21.00", "21.00"]},
+  {"name": "equal 10.00 / 3, spare cent to the first", "split_type": "equal", "amount": "10.00", "values": [null, null, null], "shares": ["3.34", "3.33", "3.33"]},
+  {"name": "equal 20.00 / 3, rounded up so the first gives a cent back", "split_type": "equal", "amount": "20.00", "values": [null, null, null], "shares": ["6.66", "6.67", "6.67"]},
+  {"name": "equal 100.00 / 6, two cents back", "split_type": "equal", "amount": "100.00", "values": [null, null, null, null, null, null], "shares": ["16.66", "16.66", "16.67", "16.67", "16.67", "16.67"]},
+  {"name": "equal 0.05 / 3", "split_type": "equal", "amount": "0.05", "values": [null, null, null], "shares": ["0.01", "0.02", "0.02"]},
+  {"name": "exact 84.00 (Figma 05 completed)", "split_type": "exact", "amount": "84.00", "values": ["30.00", "20.00", "21.60", "12.40"], "shares": ["30.00", "20.00", "21.60", "12.40"]},
+  {"name": "percentage 84.00 40/30/30 (Figma 06)", "split_type": "percentage", "amount": "84.00", "values": ["40", "30", "30"], "shares": ["33.60", "25.20", "25.20"]},
+  {"name": "percentage 10.00 thirds, remainder to the first", "split_type": "percentage", "amount": "10.00", "values": ["33.33", "33.33", "33.34"], "shares": ["3.34", "3.33", "3.33"]},
+  {"name": "percentage 1.00 12.5/87.5, half-up then corrected", "split_type": "percentage", "amount": "1.00", "values": ["12.5", "87.5"], "shares": ["0.12", "0.88"]},
+  {"name": "shares 84.00 2:1:1:1 (Figma 07)", "split_type": "custom", "amount": "84.00", "values": ["2", "1", "1", "1"], "shares": ["33.60", "16.80", "16.80", "16.80"]},
+  {"name": "shares 10.00 1:1:1", "split_type": "custom", "amount": "10.00", "values": ["1", "1", "1"], "shares": ["3.34", "3.33", "3.33"]},
+  {"name": "shares 100.00 1:2", "split_type": "custom", "amount": "100.00", "values": ["1", "2"], "shares": ["33.33", "66.67"]},
+  {"name": "shares 0.05 1:1, both round up so the first gives back", "split_type": "custom", "amount": "0.05", "values": ["1", "1"], "shares": ["0.02", "0.03"]},
+  {"name": "invalid: nobody in an equal split", "split_type": "equal", "amount": "10.00", "values": [], "invalid": true},
+  {"name": "invalid: exact short of the total", "split_type": "exact", "amount": "84.00", "values": ["30.00", "20.00"], "invalid": true},
+  {"name": "invalid: exact one cent over", "split_type": "exact", "amount": "10.00", "values": ["5.00", "5.01"], "invalid": true},
+  {"name": "invalid: percentages under 100", "split_type": "percentage", "amount": "10.00", "values": ["50", "49.99"], "invalid": true},
+  {"name": "invalid: percentages over 100", "split_type": "percentage", "amount": "10.00", "values": ["60", "50"], "invalid": true},
+  {"name": "invalid: fractional shares", "split_type": "custom", "amount": "10.00", "values": ["1.5", "1"], "invalid": true},
+  {"name": "invalid: more than 100 shares", "split_type": "custom", "amount": "10.00", "values": ["101", "1"], "invalid": true}
+]
