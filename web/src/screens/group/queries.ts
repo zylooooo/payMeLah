@@ -1,0 +1,33 @@
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { client, unwrap } from '../../lib/api'
+import type { Category } from '../../lib/categories'
+import { retryUnlessNotFound } from '../../lib/notFound'
+import { qk } from '../../lib/queryKeys'
+
+export const FEED_PAGE = 20
+
+export function useGroup(id: number, enabled = true) {
+  return useQuery({
+    queryKey: qk.group(id),
+    enabled,
+    retry: retryUnlessNotFound,
+    queryFn: () => unwrap(client.GET('/api/groups/{group_id}', { params: { path: { group_id: id } } })),
+  })
+}
+
+export function useGroupExpenses(id: number, category?: Category) {
+  return useInfiniteQuery({
+    queryKey: qk.expenses(id, category),
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) =>
+      unwrap(
+        client.GET('/api/groups/{group_id}/expenses', {
+          params: { path: { group_id: id }, query: { category, limit: FEED_PAGE, offset: pageParam } },
+        }),
+      ),
+    getNextPageParam: (last, pages) => {
+      const loaded = pages.reduce((n, p) => n + p.items.length, 0)
+      return loaded < last.total ? loaded : undefined
+    },
+  })
+}

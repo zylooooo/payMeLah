@@ -1,0 +1,208 @@
+import { useState } from 'react'
+import { HandMoneyIcon, WalletIcon } from '@solar-icons/react/bold-duotone'
+import { SettingsIcon } from '@solar-icons/react/linear'
+import { Link, useLocation, useParams } from 'wouter'
+import { Card } from '../../components/Card'
+import { CategoryIcon } from '../../components/CategoryIcon'
+import { ExpenseRow } from '../../components/ExpenseRow'
+import { LoadingView } from '../../components/LoadingView'
+import { NotFoundView } from '../../components/NotFoundView'
+import { QueryErrorView } from '../../components/QueryErrorView'
+import { Screen } from '../../components/Screen'
+import { SectionHeader } from '../../components/SectionHeader'
+import type { Schemas } from '../../lib/api'
+import { CATEGORY_LABELS, CATEGORY_ORDER, type Category } from '../../lib/categories'
+import { TONE_CLASS, heroSummary, sectionize } from '../../lib/expenseView'
+import { formatMoney } from '../../lib/money'
+import { isNotFound } from '../../lib/notFound'
+import { haptic, useBackButton, useMainButton } from '../../lib/telegram'
+import { useMe } from '../home/queries'
+import { useGroup, useGroupExpenses } from './queries'
+
+type Group = Schemas['GroupDetail']
+
+/** Loading/error/404 wrapper. Only the loaded view owns the MainButton (one owner at a time). */
+export function GroupHome() {
+  const { id } = useParams<{ id: string }>()
+  const groupId = Number(id)
+  const valid = Number.isSafeInteger(groupId) && groupId > 0
+  const group = useGroup(groupId, valid)
+  const me = useMe()
+  useBackButton('/')
+
+  if (!valid || isNotFound(group.error)) return <NotFoundView subject="group" />
+  const error = group.error ?? me.error
+  if (error) {
+    return (
+      <QueryErrorView
+        error={error}
+        subject="this group"
+        onRetry={() => {
+          void group.refetch()
+          void me.refetch()
+        }}
+      />
+    )
+  }
+  if (!group.data || !me.data) return <LoadingView />
+  return <GroupHomeLoaded g={group.data} meId={me.data.id} />
+}
+
+function GroupHomeLoaded({ g, meId }: { g: Group; meId: number }) {
+  const [, navigate] = useLocation()
+  const [category, setCategory] = useState<Category>()
+  const feed = useGroupExpenses(g.id, category)
+  const empty = g.expense_count === 0
+  useMainButton(
+    g.is_archived
+      ? null
+      : { text: empty ? 'Add the first expense' : 'Add expense', onClick: () => navigate(`/groups/${g.id}/expenses/new`) },
+  )
+  const now = new Date()
+  const items = feed.data?.pages.flatMap((p) => p.items) ?? []
+
+  return (
+    <Screen>
+      <header className="px-1 pb-3">
+        <h1 className="font-display text-h2 break-words">{g.name}</h1>
+        <p className="text-footnote text-hint">
+          {g.member_count} {g.member_count === 1 ? 'member' : 'members'}
+          {g.is_archived && ' · Archived'}
+        </p>
+      </header>
+
+      <BalanceHero g={g} />
+
+      {empty ? (
+        <div className="flex flex-col items-center pt-8 text-center">
+          <img src="/emoji/receipt.png" alt="" width={140} height={140} className="size-35" />
+          <h2 className="mt-4 font-display text-h1">No expenses yet</h2>
+          <p className="mt-2 text-body text-subtitle">
+            Don’t act blur, add the first one!
+            <br />
+            Petrol, toll, bak kut teh… anything counts.
+          </p>
+        </div>
+      ) : (
+        <>
+          <CategoryChips
+            value={category}
+            onChange={(c) => {
+              haptic.selection()
+              setCategory(c)
+            }}
+          />
+          {/* A failed "Show older" keeps the loaded rows; only a failed first page replaces them. */}
+          {feed.error && !feed.data ? (
+            <p role="alert" className="px-4 py-8 text-center text-callout text-subtitle">
+              Couldn’t load expenses.{' '}
+              <button type="button" className="text-link" onClick={() => void feed.refetch()}>
+                Try again
+              </button>
+            </p>
+          ) : feed.isPending ? (
+            <div
+              role="status"
+              aria-busy="true"
+              aria-label="Loading"
+              className="mt-6 h-40 animate-pulse rounded-2xl bg-section motion-reduce:animate-none"
+            />
+          ) : items.length === 0 ? (
+            <p className="px-4 py-10 text-center text-callout text-subtitle">
+              {category ? `Nothing under ${CATEGORY_LABELS[category]} yet.` : 'No expenses yet.'}
+            </p>
+          ) : (
+            sectionize(items, now).map((s) => (
+              <section key={s.title} className="mt-6 flex flex-col gap-2">
+                <SectionHeader>{s.title}</SectionHeader>
+                <Card className="divide-y divide-separator">
+                  {s.items.map((item) => (
+                    <ExpenseRow key={item.id} item={item} meId={meId} now={now} />
+                  ))}
+                </Card>
+              </section>
+            ))
+          )}
+          {feed.isFetchNextPageError && (
+            <p role="alert" className="mt-4 text-center text-footnote text-subtitle">
+              Couldn’t load older expenses. Tap to try again.
+            </p>
+          )}
+          {feed.hasNextPage && (
+            <button
+              type="button"
+              disabled={feed.isFetchingNextPage}
+              onClick={() => void feed.fetchNextPage()}
+              className="mx-auto mt-4 block h-11 rounded-full bg-section px-5 text-callout text-link disabled:opacity-50"
+            >
+              Show older
+            </button>
+          )}
+        </>
+      )}
+    </Screen>
+  )
+}
+
+const PILL = 'flex h-11 items-center justify-center gap-2 rounded-xl bg-brand-tint font-display text-amount-s text-brand-text'
+
+function BalanceHero({ g }: { g: Group }) {
+  const hero = heroSummary(g)
+  const empty = g.expense_count === 0
+  return (
+    <Card>
+      <div className="flex items-start justify-between gap-3 p-4">
+        <div className="min-w-0">
+          <p className={`text-callout ${TONE_CLASS[hero.tone]}`}>{hero.title}</p>
+          <p className={`relative inline-block font-display text-amount-l tabular-nums ${empty ? 'text-hint' : 'text-text'}`}>
+            {formatMoney(g.my_net, g.currency)}
+            {!empty && (
+              <svg aria-hidden viewBox="0 0 150 8" fill="none" className="absolute -bottom-1 left-0 h-2 w-full text-doodle">
+                <path d="M2 5c30-4 70-4 146-1" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
+              </svg>
+            )}
+          </p>
+          {hero.subtitle && <p className="mt-2 text-footnote text-subtitle">{hero.subtitle}</p>}
+        </div>
+        <Link
+          href={`/groups/${g.id}/settings`}
+          aria-label="Group settings"
+          className="grid size-9 shrink-0 place-items-center rounded-full bg-bg-secondary text-subtitle"
+        >
+          <SettingsIcon size={20} />
+        </Link>
+      </div>
+      {!empty && (
+        <div className="grid grid-cols-2 gap-2 px-4 pb-4">
+          <Link href={`/groups/${g.id}/balances`} className={PILL}>
+            <WalletIcon size={20} aria-hidden />
+            Balances
+          </Link>
+          <Link href={`/groups/${g.id}/settle`} className={PILL}>
+            <HandMoneyIcon size={20} aria-hidden />
+            Settle up
+          </Link>
+        </div>
+      )}
+    </Card>
+  )
+}
+
+function CategoryChips({ value, onChange }: { value?: Category; onChange: (c?: Category) => void }) {
+  const chip = (active: boolean) =>
+    `flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-callout ${active ? 'bg-text text-bg' : 'bg-section text-text'}`
+  // ponytail: all nine categories are always shown; hide unused ones if the row feels long
+  return (
+    <div role="group" aria-label="Filter by category" className="-mx-4 mt-4 flex gap-2 overflow-x-auto px-4">
+      <button type="button" aria-pressed={!value} className={chip(!value)} onClick={() => onChange(undefined)}>
+        All
+      </button>
+      {CATEGORY_ORDER.map((c) => (
+        <button key={c} type="button" aria-pressed={value === c} className={chip(value === c)} onClick={() => onChange(c)}>
+          <CategoryIcon category={c} size="sm" />
+          {CATEGORY_LABELS[c]}
+        </button>
+      ))}
+    </div>
+  )
+}
