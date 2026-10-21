@@ -1,0 +1,130 @@
+import { activityItem, expensePage, groupDetail, groupList, groupSummary, homeApi, me } from '../support/fixtures'
+import { expect, openApp, test } from '../support/test'
+
+const OWED = { light: 'rgb(22, 135, 90)', dark: 'rgb(98, 214, 162)' }
+const OWE = { light: 'rgb(200, 56, 90)', dark: 'rgb(255, 139, 160)' }
+
+for (const theme of ['light', 'dark'] as const) {
+  test.describe(theme, () => {
+    test('greets me and lists my groups with my net per group', async ({ page }) => {
+      await openApp(page, { theme, api: homeApi() })
+      await expect(page.getByRole('heading', { name: /Hey Ash,/ })).toBeVisible()
+      await expect(page.getByText('who owes who?')).toBeVisible()
+
+      const bali = page.getByTestId('group-card').filter({ hasText: 'Bali Trip' })
+      await expect(bali).toContainText('5 members · 2h ago')
+      await expect(bali.getByTestId('amount')).toContainText("you're owed")
+      await expect(bali.getByTestId('amount')).toContainText('S$126.40')
+      await expect(bali.getByTestId('amount-value')).toHaveCSS('color', OWED[theme])
+
+      const flat = page.getByTestId('group-card').filter({ hasText: 'Flat 12-34' })
+      await expect(flat).toContainText('3 members · yesterday')
+      await expect(flat.getByTestId('amount')).toContainText('you owe')
+      await expect(flat.getByTestId('amount-value')).toHaveCSS('color', OWE[theme])
+
+      const makan = page.getByTestId('group-card').filter({ hasText: 'Friday Makan' })
+      await expect(makan).toContainText('last week')
+      await expect(makan.getByTestId('amount')).toContainText('all settled')
+    })
+
+    test('shows the archived row with its count', async ({ page }) => {
+      await openApp(page, { theme, api: homeApi() })
+      await expect(page.getByTestId('archived-row')).toContainText('Archived groups')
+      await expect(page.getByTestId('archived-row')).toContainText('2')
+    })
+
+    test('recent activity says who paid and what I lent or borrowed', async ({ page }) => {
+      await openApp(page, { theme, api: homeApi() })
+      const grab = page.getByTestId('activity-row').filter({ hasText: 'Grab to airport' })
+      await expect(grab).toContainText('Mei · Bali Trip · 2h ago')
+      await expect(grab).toContainText('you borrowed')
+      await expect(grab).toContainText('S$8.10')
+      const rice = page.getByTestId('activity-row').filter({ hasText: 'Chicken rice & kopi' })
+      await expect(rice).toContainText('You · Bali Trip · 5h ago')
+      await expect(rice).toContainText('you lent')
+      await expect(rice).toContainText('S$63.00')
+    })
+
+    test('Home has neither back button nor main button yet', async ({ page }) => {
+      await openApp(page, { theme, api: homeApi() })
+      await expect(page.getByRole('heading', { name: /Hey Ash,/ })).toBeVisible()
+      await expect(page.getByTestId('back-button')).toHaveCount(0)
+      await expect(page.getByTestId('main-button')).toHaveCount(0)
+    })
+
+    test('no activity yet shows a friendly empty line', async ({ page }) => {
+      await openApp(page, { theme, api: { ...homeApi(), 'GET /api/activity': [] } })
+      await expect(page.getByTestId('activity-empty')).toBeVisible()
+    })
+
+    test('long names and big amounts never cause horizontal scroll', async ({ page }) => {
+      const long = 'Very long group name that keeps going and going for a Bali trip 2026 edition'
+      await openApp(page, {
+        theme,
+        api: {
+          'GET /api/me': me({ first_name: 'Maximiliana-Alexandra' }),
+          'GET /api/groups': groupList([groupSummary({ name: long, my_net: '999999.99' })]),
+          'GET /api/activity': [activityItem({ description: long, group_name: long })],
+        },
+      })
+      await expect(page.getByTestId('group-card')).toBeVisible()
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)
+      expect(overflow).toBe(false)
+    })
+
+    test('brand-new user sees the first-run welcome (28)', async ({ page }) => {
+      await openApp(page, {
+        theme,
+        api: { 'GET /api/me': me(), 'GET /api/groups': groupList([], 0), 'GET /api/activity': [] },
+      })
+      await expect(page.getByRole('heading', { name: 'Welcome to PayMeLah!' })).toBeVisible()
+      await expect(page.getByText('Create a group')).toBeVisible()
+      await expect(page.getByText('Pick your group chat')).toBeVisible()
+      await expect(page.getByText('Add expenses')).toBeVisible()
+      await expect(page.getByTestId('main-button')).toHaveCount(0) // arrives with Plan 5
+    })
+
+    test('archived-only user sees Home, not the welcome', async ({ page }) => {
+      await openApp(page, {
+        theme,
+        api: { 'GET /api/me': me(), 'GET /api/groups': groupList([], 3), 'GET /api/activity': [] },
+      })
+      await expect(page.getByRole('heading', { name: /Hey Ash,/ })).toBeVisible()
+      await expect(page.getByTestId('groups-empty')).toBeVisible()
+      await expect(page.getByTestId('archived-row')).toContainText('3')
+      await expect(page.getByRole('heading', { name: 'Welcome to PayMeLah!' })).toHaveCount(0)
+    })
+
+    test('load failure shows the error state (29) and Try again recovers', async ({ page }) => {
+      const app = await openApp(page, {
+        theme,
+        api: { ...homeApi(), 'GET /api/groups': { status: 503, body: { error: { code: 'internal', message: 'down', details: null } } } },
+      })
+      await expect(page.getByRole('heading', { name: 'Alamak, something broke' })).toBeVisible()
+      await expect(page.getByText(/Error 503/)).toBeVisible()
+      await expect(page.getByText('Still stuck? /balances in the chat works too.')).toBeVisible()
+      app.setApi('GET /api/groups', homeApi()['GET /api/groups'])
+      await page.getByTestId('main-button').click()
+      await expect(page.getByRole('heading', { name: /Hey Ash,/ })).toBeVisible()
+      await expect(page.getByTestId('main-button')).toHaveCount(0)
+    })
+
+    test('network failure (no response) also shows the error state', async ({ page }) => {
+      await openApp(page, { theme, api: homeApi() })
+      await page.route('**/api/activity', (r) => r.abort('internetdisconnected'))
+      await page.reload()
+      await expect(page.getByRole('heading', { name: 'Alamak, something broke' })).toBeVisible()
+    })
+  })
+}
+
+test('tapping a group card opens Group home', async ({ page }) => {
+  await openApp(page, {
+    api: { ...homeApi(), 'GET /api/groups/12': groupDetail(), 'GET /api/groups/12/expenses': expensePage([]) },
+  })
+
+  await page.getByTestId('group-card').filter({ hasText: 'Bali Trip' }).click()
+
+  await expect(page).toHaveURL(/\/groups\/12$/)
+  await expect(page.getByRole('heading', { name: 'Bali Trip' })).toBeVisible()
+})

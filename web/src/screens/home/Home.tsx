@@ -1,0 +1,122 @@
+import { AltArrowRightIcon, ArchiveIcon } from '@solar-icons/react/linear'
+import { Avatar } from '../../components/Avatar'
+import { Card } from '../../components/Card'
+import { LoadingView } from '../../components/LoadingView'
+import { QueryErrorView } from '../../components/QueryErrorView'
+import { Screen } from '../../components/Screen'
+import { SectionHeader } from '../../components/SectionHeader'
+import { useBackButton } from '../../lib/telegram'
+import { todayLabel } from '../../lib/time'
+import { ActivityRow } from './ActivityRow'
+import { FirstRun } from './FirstRun'
+import { GroupCard } from './GroupCard'
+import { useActivity, useGroups, useMe } from './queries'
+
+// Figma Doodle/underline + Doodle/star (node 15:2), stroked with the themed doodle ink.
+function DoodleUnderline() {
+  return (
+    <svg aria-hidden viewBox="0 0 200 22" preserveAspectRatio="none" fill="none" className="absolute top-8 left-0 h-3.5 w-full text-doodle">
+      <path d="M4 13C38 6 71 15 104 10C137 5 168 11 196 7" stroke="currentColor" strokeWidth="4" strokeLinecap="round" />
+      <path opacity="0.7" d="M14 18C52 13 96 18 132 14C154 12 172 14 188 13" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+function DoodleStar() {
+  return (
+    <svg aria-hidden viewBox="0 0 40 40" fill="none" className="absolute -top-3 left-[calc(100%-6px)] size-6 text-doodle">
+      <path
+        d="M20 4.5L24.2 15.3L35.5 15.9L26.8 23.2L29.6 34.4L20.2 28.1L10.3 34.6L13.4 23.4L4.6 16.2L15.9 15.1L20 4.5Z"
+        stroke="currentColor"
+        strokeWidth="3"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
+
+export function Home() {
+  useBackButton(null)
+  const me = useMe()
+  const groups = useGroups(false)
+  const activity = useActivity()
+  const failed = me.error ?? groups.error ?? activity.error
+  if (failed)
+    return (
+      <QueryErrorView
+        error={failed}
+        subject="your groups"
+        onRetry={() => {
+          void me.refetch()
+          void groups.refetch()
+          void activity.refetch()
+        }}
+      />
+    )
+  if (!me.data || !groups.data || !activity.data) return <LoadingView />
+  if (groups.data.groups.length === 0 && groups.data.archived_count === 0) return <FirstRun />
+
+  const { groups: active, archived_count } = groups.data
+  return (
+    <Screen>
+      <div className="flex flex-col gap-4">
+        <header className="flex items-start gap-3 pt-1">
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <p className="text-footnote text-subtitle">{todayLabel()}</p>
+            <h1 className="font-display text-h1 break-words">
+              Hey {me.data.first_name || me.data.display_name},
+              <br />
+              <span className="relative mb-2.5 inline-block whitespace-nowrap text-brand-text">
+                who owes who?
+                <DoodleUnderline />
+                <DoodleStar />
+              </span>
+            </h1>
+          </div>
+          <Avatar name={me.data.display_name} id={me.data.id} round />
+        </header>
+
+        <SectionHeader>Your groups</SectionHeader>
+        <div className="flex flex-col gap-2.5">
+          {active.length === 0 && (
+            <Card>
+              <p data-testid="groups-empty" className="px-4 py-6 text-center text-callout text-subtitle">
+                No active groups right now.
+              </p>
+            </Card>
+          )}
+          {active.map((g) => (
+            <GroupCard key={g.id} group={g} />
+          ))}
+        </div>
+        {archived_count > 0 && (
+          <Card>
+            {/* Not interactive yet: Plan 6 links it to the archived list. */}
+            <div data-testid="archived-row" className="flex items-center gap-3 px-4 py-[11px]">
+              <span className="grid size-[30px] shrink-0 place-items-center rounded-[9px] bg-brand-tint text-brand-text">
+                <ArchiveIcon size={18} aria-hidden />
+              </span>
+              <span className="min-w-0 flex-1 text-body">Archived groups</span>
+              <span className="text-body text-hint tabular-nums">{archived_count}</span>
+              <span className="text-hint">
+                <AltArrowRightIcon size={18} aria-hidden />
+              </span>
+            </div>
+          </Card>
+        )}
+
+        <SectionHeader>Recent activity</SectionHeader>
+        <Card>
+          {activity.data.length === 0 ? (
+            <p data-testid="activity-empty" className="px-4 py-6 text-center text-callout text-subtitle">
+              Nothing here yet lah. New expenses in your groups will show up here.
+            </p>
+          ) : (
+            activity.data.map((item) => <ActivityRow key={`${item.kind}-${item.id}`} item={item} meId={me.data.id} />)
+          )}
+        </Card>
+      </div>
+    </Screen>
+  )
+}
