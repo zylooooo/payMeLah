@@ -7,17 +7,20 @@ import { CategoryIcon } from '../../components/CategoryIcon'
 import { ExpenseRow } from '../../components/ExpenseRow'
 import { LoadingView } from '../../components/LoadingView'
 import { NotFoundView } from '../../components/NotFoundView'
+import { PaymentRow } from '../../components/PaymentRow'
 import { QueryErrorView } from '../../components/QueryErrorView'
 import { Screen } from '../../components/Screen'
 import { SectionHeader } from '../../components/SectionHeader'
 import type { Schemas } from '../../lib/api'
+import { mergeFeed } from '../../lib/balances'
 import { CATEGORY_LABELS, CATEGORY_ORDER, type Category } from '../../lib/categories'
-import { TONE_CLASS, heroSummary, sectionize } from '../../lib/expenseView'
+import { TONE_CLASS, heroSummary, isEmptyGroup, sectionize } from '../../lib/expenseView'
 import { formatMoney } from '../../lib/money'
 import { isNotFound } from '../../lib/notFound'
 import { haptic, useBackButton, useMainButton } from '../../lib/telegram'
+import { shortDate } from '../../lib/time'
 import { useMe } from '../home/queries'
-import { useGroup, useGroupExpenses } from './queries'
+import { useGroup, useGroupExpenses, useGroupPayments, useRecentPayments } from './queries'
 
 type Group = Schemas['GroupDetail']
 
@@ -50,16 +53,27 @@ export function GroupHome() {
 
 function GroupHomeLoaded({ g, meId }: { g: Group; meId: number }) {
   const [, navigate] = useLocation()
-  const [category, setCategory] = useState<Category>()
-  const feed = useGroupExpenses(g.id, category)
-  const empty = g.expense_count === 0
+  const [category, setCategory] = useState<Category | 'payment'>()
+  const feed = useGroupExpenses(g.id, category === 'payment' ? undefined : category, category !== 'payment')
+  const payments = useGroupPayments(g.id, category === 'payment')
+  const recent = useRecentPayments(g.id, category === undefined)
+  const empty = isEmptyGroup(g)
   useMainButton(
     g.is_archived
       ? null
-      : { text: empty ? 'Add the first expense' : 'Add expense', onClick: () => navigate(`/groups/${g.id}/expenses/new`) },
+      : { text: g.expense_count === 0 ? 'Add the first expense' : 'Add expense', onClick: () => navigate(`/groups/${g.id}/expenses/new`) },
   )
   const now = new Date()
-  const items = feed.data?.pages.flatMap((p) => p.items) ?? []
+  const expenseItems = feed.data?.pages.flatMap((p) => p.items) ?? []
+  const entries =
+    category === 'payment'
+      ? mergeFeed([], payments.data?.pages.flatMap((p) => p.items) ?? [], false)
+      : mergeFeed(expenseItems, category === undefined ? (recent.data?.items ?? []) : [], Boolean(feed.hasNextPage))
+  const list = category === 'payment' ? payments : feed
+  // "All" also depends on the recent-payments query (disabled elsewhere, where isPending stays true).
+  const all = category === undefined
+  const failed = (list.error && !list.data) || (all && recent.error && !recent.data)
+  const loading = list.isPending || (all && recent.isPending)
 
   return (
     <Screen>
@@ -93,46 +107,63 @@ function GroupHomeLoaded({ g, meId }: { g: Group; meId: number }) {
             }}
           />
           {/* A failed "Show older" keeps the loaded rows; only a failed first page replaces them. */}
-          {feed.error && !feed.data ? (
+          {failed ? (
             <p role="alert" className="px-4 py-8 text-center text-callout text-subtitle">
-              Couldn’t load expenses.{' '}
-              <button type="button" className="text-link" onClick={() => void feed.refetch()}>
+              {category === 'payment' ? 'Couldn’t load this list.' : 'Couldn’t load expenses.'}{' '}
+              <button type="button" className="text-link" onClick={() => {
+                  void list.refetch()
+                  if (all) void recent.refetch()
+                }}
+              >
                 Try again
               </button>
             </p>
-          ) : feed.isPending ? (
+          ) : loading ? (
             <div
               role="status"
               aria-busy="true"
               aria-label="Loading"
               className="mt-6 h-40 animate-pulse rounded-2xl bg-section motion-reduce:animate-none"
             />
-          ) : items.length === 0 ? (
+          ) : entries.length === 0 ? (
             <p className="px-4 py-10 text-center text-callout text-subtitle">
-              {category ? `Nothing under ${CATEGORY_LABELS[category]} yet.` : 'No expenses yet.'}
+              {category === 'payment'
+                ? 'No payments yet.'
+                : category
+                  ? `Nothing under ${CATEGORY_LABELS[category]} yet.`
+                  : 'No expenses yet.'}
             </p>
           ) : (
-            sectionize(items, now).map((s) => (
+            sectionize(entries, now).map((s) => (
               <section key={s.title} className="mt-6 flex flex-col gap-2">
                 <SectionHeader>{s.title}</SectionHeader>
                 <Card className="divide-y divide-separator">
-                  {s.items.map((item) => (
-                    <ExpenseRow key={item.id} item={item} meId={meId} now={now} />
-                  ))}
+                  {s.items.map((e) =>
+                    e.kind === 'expense' ? (
+                      <ExpenseRow key={e.key} item={e.item} meId={meId} now={now} />
+                    ) : (
+                      <PaymentRow
+                        key={e.key}
+                        p={e.payment}
+                        meId={meId}
+                        subtitle={`Payment · ${shortDate(e.expense_date, now)}`}
+                      />
+                    ),
+                  )}
                 </Card>
               </section>
             ))
           )}
-          {feed.isFetchNextPageError && (
+          {list.isFetchNextPageError && (
             <p role="alert" className="mt-4 text-center text-footnote text-subtitle">
-              Couldn’t load older expenses. Tap to try again.
+              {category === 'payment' ? 'Couldn’t load older payments.' : 'Couldn’t load older expenses.'} Tap to try again.
             </p>
           )}
-          {feed.hasNextPage && (
+          {list.hasNextPage && (
             <button
               type="button"
-              disabled={feed.isFetchingNextPage}
-              onClick={() => void feed.fetchNextPage()}
+              disabled={list.isFetchingNextPage}
+              onClick={() => void list.fetchNextPage()}
               className="mx-auto mt-4 block h-11 rounded-full bg-section px-5 text-callout text-link disabled:opacity-50"
             >
               Show older
@@ -148,7 +179,7 @@ const PILL = 'flex h-11 items-center justify-center gap-2 rounded-xl bg-brand-ti
 
 function BalanceHero({ g }: { g: Group }) {
   const hero = heroSummary(g)
-  const empty = g.expense_count === 0
+  const empty = isEmptyGroup(g)
   return (
     <Card>
       <div className="flex items-start justify-between gap-3 p-4">
@@ -188,7 +219,13 @@ function BalanceHero({ g }: { g: Group }) {
   )
 }
 
-function CategoryChips({ value, onChange }: { value?: Category; onChange: (c?: Category) => void }) {
+function CategoryChips({
+  value,
+  onChange,
+}: {
+  value?: Category | 'payment'
+  onChange: (c?: Category | 'payment') => void
+}) {
   const chip = (active: boolean) =>
     `flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-callout ${active ? 'bg-text text-bg' : 'bg-section text-text'}`
   // ponytail: all nine categories are always shown; hide unused ones if the row feels long
@@ -196,6 +233,10 @@ function CategoryChips({ value, onChange }: { value?: Category; onChange: (c?: C
     <div role="group" aria-label="Filter by category" className="-mx-4 mt-4 flex gap-2 overflow-x-auto px-4">
       <button type="button" aria-pressed={!value} className={chip(!value)} onClick={() => onChange(undefined)}>
         All
+      </button>
+      <button type="button" aria-pressed={value === 'payment'} className={chip(value === 'payment')} onClick={() => onChange('payment')}>
+        <HandMoneyIcon size={18} aria-hidden />
+        Payments
       </button>
       {CATEGORY_ORDER.map((c) => (
         <button key={c} type="button" aria-pressed={value === c} className={chip(value === c)} onClick={() => onChange(c)}>

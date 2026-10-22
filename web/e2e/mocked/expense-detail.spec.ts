@@ -1,13 +1,17 @@
 import { expect, openApp, test } from '../support/test'
 import {
-  ASH, JUN, KAI, MEI, TONE_RGB, apiError, expenseDetail, expensePage, groupDetail, me, participant,
+  ASH, JUN, KAI, MEI, TONE_RGB, apiError, expenseDetail, expensePage, groupDetail, me, participant, paymentPage,
 } from '../support/fixtures'
 
 const NOW = new Date('2026-09-26T10:00:00+08:00')
 // Literal, not formatMoney(): Node's ICU gives IDR two decimals, Chromium's (like Figma) none.
 const VILLA = 'Rp7,200,000'
 const VILLA_SHARE = 'Rp1,800,000'
-const GROUP = { 'GET /api/groups/12': groupDetail(), 'GET /api/groups/12/expenses': expensePage([]) }
+const GROUP = {
+  'GET /api/groups/12': groupDetail(),
+  'GET /api/groups/12/expenses': expensePage([]),
+  'GET /api/groups/12/payments*': paymentPage([]),
+}
 const READ_ONLY = expenseDetail({
   id: 8, description: 'Grab to airport', amount: '32.40', currency: 'SGD', category: 'transport',
   expense_date: '2026-09-26', payer: MEI, created_by: MEI, conversion: null, can_edit: false, can_delete: false,

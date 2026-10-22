@@ -1,0 +1,179 @@
+import { expect, openApp, test } from '../support/test'
+import {
+  ASH, JUN, KAI, MEI, PRIYA, TONE_RGB, WEN, apiError, balances, debt, homeApi, me, memberBalance,
+} from '../support/fixtures'
+
+// Figma 11: Ash is owed by four people; Jun was nudged 6h ago (18h left).
+const SIMPLIFIED = balances({
+  members: [
+    memberBalance(ASH, '126.40'), memberBalance(MEI, '-30.00'), memberBalance(JUN, '-42.40'),
+    memberBalance(KAI, '-42.00'), memberBalance(PRIYA, '-12.00'),
+  ],
+  debts: [debt(MEI, ASH, '30.00'), debt(JUN, ASH, '42.40', 64800), debt(KAI, ASH, '42.00'), debt(PRIYA, ASH, '12.00')],
+  simplified_count: 4,
+  my: { total_paid: '200.00', total_share: '73.60', net_balance: '126.40' },
+})
+// Figma 12: the same group, raw (five debts, so simplifying would cut it to 4).
+const ALL_DEBTS = balances({
+  ...SIMPLIFIED,
+  simplified: false,
+  debts: [
+    debt(MEI, ASH, '30.00'), debt(JUN, ASH, '54.40', 64800), debt(KAI, ASH, '42.00'),
+    debt(PRIYA, JUN, '12.00'), debt(PRIYA, MEI, '5.00'),
+  ],
+})
+const api = (o: Record<string, unknown> = {}) => ({
+  'GET /api/me': me(),
+  'GET /api/groups/12/balances': SIMPLIFIED,
+  ...o,
+})
+const row = (page: import('@playwright/test').Page, name: string) => page.getByRole('listitem').filter({ hasText: name })
+
+for (const theme of ['light', 'dark'] as const) {
+  test.describe(`Balances (${theme})`, () => {
+    test('simplified view (11)', async ({ page }) => {
+      await openApp(page, { path: '/groups/12/balances', theme, api: api() })
+      await expect(page.getByRole('radio', { name: 'Simplified' })).toHaveAttribute('aria-checked', 'true')
+      await expect(page.getByText('Fewest payments, same totals. On because this group simplifies debts.')).toBeVisible()
+      await expect(page.getByText('You get back', { exact: true })).toBeVisible()
+      await expect(page.getByTestId('to-me-total')).toHaveText('S$126.40')
+      await expect(row(page, 'Mei Ling').getByText('owes you')).toHaveCSS('color', TONE_RGB.owed[theme])
+      await expect(row(page, 'Mei Ling').getByText('S$30.00', { exact: true })).toHaveCSS('color', TONE_RGB.owed[theme])
+      await expect(row(page, 'Mei Ling').getByRole('button', { name: 'Nudge Mei Ling' })).toBeVisible()
+      await expect(row(page, 'Jun Wei').getByText('Nudged · 18h')).toBeVisible()
+      await expect(row(page, 'Jun Wei').getByRole('button')).toHaveCount(0)
+      await expect(page.getByText('Everyone’s net')).toBeVisible()
+      await expect(page.getByText('+S$126.40')).toHaveCSS('color', TONE_RGB.owed[theme])
+      await expect(page.getByText('−S$30.00')).toHaveCSS('color', TONE_RGB.owe[theme])
+      await expect(page.getByTestId('main-button')).toHaveText('Record a payment')
+      await page.screenshot({ path: `test-results/11-balances-${theme}.png`, fullPage: true })
+    })
+
+    test('all debts view (12)', async ({ page }) => {
+      const app = await openApp(page, { path: '/groups/12/balances', theme, api: api() })
+      await expect(page.getByRole('radio', { name: 'All debts' })).toBeVisible()
+      app.setApi('GET /api/groups/12/balances?simplified=false', ALL_DEBTS)
+      const req = page.waitForRequest((r) => r.url().endsWith('/api/groups/12/balances?simplified=false'))
+      await page.getByRole('radio', { name: 'All debts' }).click()
+      await req
+      await expect(page.getByText('Every debt as recorded, before simplifying. Totals are the same.')).toBeVisible()
+      await expect(page.getByText('Between others', { exact: true })).toBeVisible()
+      await expect(row(page, 'Priya → Jun Wei')).toContainText('Priya owes Jun Wei')
+      await expect(page.getByText('Simplifying would cut this to 4 payments.')).toBeVisible()
+      await expect(page.getByText('Everyone’s net')).toHaveCount(0)
+      await page.screenshot({ path: `test-results/12-all-debts-${theme}.png`, fullPage: true })
+    })
+
+    test('all settled (16)', async ({ page }) => {
+      await openApp(page, {
+        path: '/groups/12/balances', theme,
+        api: api({ 'GET /api/groups/12/balances': balances({ group_name: 'Friday Makan', members: [memberBalance(ASH, '0.00')] }) }),
+      })
+      await expect(page.getByRole('heading', { name: 'Steady lah, all square!' })).toBeVisible()
+      await expect(page.getByText('Nobody owes anybody in Friday Makan. Go makan again, then add it here.')).toBeVisible()
+      await expect(page.getByText('All settled', { exact: true })).toBeVisible()
+      await expect(page.getByTestId('main-button')).toHaveCount(0)
+      await page.screenshot({ path: `test-results/16-all-settled-${theme}.png`, fullPage: true })
+    })
+
+    test('I owe someone: Settle up is prefilled', async ({ page }) => {
+      const owe = balances({ members: [memberBalance(ASH, '-18.20'), memberBalance(WEN, '18.20')], debts: [debt(ASH, WEN, '18.20')] })
+      await openApp(page, { path: '/groups/12/balances', theme, api: api({ 'GET /api/groups/12/balances': owe }) })
+      await expect(page.getByText('You owe', { exact: true })).toBeVisible()
+      await expect(row(page, 'Wen').getByText('you owe')).toHaveCSS('color', TONE_RGB.owe[theme])
+      // Task 11 builds the settle screen; here we only pin the prefill link.
+      await expect(row(page, 'Wen').getByRole('link', { name: 'Settle up with Wen' })).toHaveAttribute(
+        'href', '/groups/12/settle?to=1005',
+      )
+    })
+
+    test('nudge posts and shows the cooldown', async ({ page }) => {
+      const app = await openApp(page, {
+        path: '/groups/12/balances', theme, api: api({ 'POST /api/groups/12/nudges': { status: 204, body: null } }),
+      })
+      await expect(page.getByRole('button', { name: 'Nudge Mei Ling' })).toBeVisible()
+      app.setApi('GET /api/groups/12/balances', {
+        ...SIMPLIFIED,
+        debts: SIMPLIFIED.debts.map((d) => (d.from_user.id === MEI.id ? { ...d, nudge_retry_after_seconds: 86400 } : d)),
+      })
+      const req = page.waitForRequest((r) => r.url().endsWith('/api/groups/12/nudges') && r.method() === 'POST')
+      await page.getByRole('button', { name: 'Nudge Mei Ling' }).click()
+      expect((await req).postDataJSON()).toEqual({ user_id: 1002, simplified: true })
+      await expect(row(page, 'Mei Ling').getByText('Nudged · 24h')).toBeVisible()
+    })
+
+    test('nudge on a stale row shows the reason', async ({ page }) => {
+      await openApp(page, {
+        path: '/groups/12/balances', theme,
+        api: api({ 'POST /api/groups/12/nudges': apiError(422, 'validation', 'They don’t owe you anything in this group right now.') }),
+      })
+      await expect(page.getByRole('button', { name: 'Nudge Kai' })).toBeVisible()
+      // Count balances GETs from here on (the initial load is already done), so only the refetch can satisfy it.
+      let refetches = 0
+      page.on('request', (r) => {
+        if (r.method() === 'GET' && /\/api\/groups\/12\/balances(\?.*)?$/.test(r.url())) refetches += 1
+      })
+      await page.getByRole('button', { name: 'Nudge Kai' }).click()
+      await expect(row(page, 'Kai').getByRole('alert')).toHaveText('They don’t owe you anything in this group right now.')
+      await expect.poll(() => refetches).toBe(1)
+    })
+
+    test('two rows nudge independently: the first keeps its lock and its error', async ({ page }) => {
+      await openApp(page, { path: '/groups/12/balances', theme, api: api() })
+      await expect(page.getByRole('button', { name: 'Nudge Mei Ling' })).toBeVisible()
+      let release!: () => void
+      const gate = new Promise<void>((r) => (release = r))
+      // Registered after openApp, so it takes precedence over the mock for this URL.
+      await page.route('**/api/groups/12/nudges', async (route) => {
+        if (route.request().postDataJSON().user_id === MEI.id) {
+          await gate
+          return route.fulfill({ status: 422, json: { error: { code: 'validation', message: 'Mei is square with you now.', details: null } } })
+        }
+        return route.fulfill({ status: 204 })
+      })
+      const mei = row(page, 'Mei Ling').getByRole('button', { name: 'Nudge Mei Ling' })
+      await mei.click()
+      await expect(mei).toBeDisabled()
+      await page.getByRole('button', { name: 'Nudge Kai' }).click()
+      await expect(mei).toBeDisabled() // still locked after another row was tapped
+      release()
+      await expect(row(page, 'Mei Ling').getByRole('alert')).toHaveText('Mei is square with you now.')
+    })
+
+    test('a 429 just shows the cooldown, no error', async ({ page }) => {
+      const app = await openApp(page, {
+        path: '/groups/12/balances', theme,
+        api: api({ 'POST /api/groups/12/nudges': { status: 429, body: { error: { code: 'rate_limited', message: 'You nudged them recently.', details: { retry_after_seconds: 3600 } } } } }),
+      })
+      await expect(page.getByRole('button', { name: 'Nudge Kai' })).toBeVisible()
+      app.setApi('GET /api/groups/12/balances', {
+        ...SIMPLIFIED,
+        debts: SIMPLIFIED.debts.map((d) => (d.from_user.id === KAI.id ? { ...d, nudge_retry_after_seconds: 3600 } : d)),
+      })
+      await page.getByRole('button', { name: 'Nudge Kai' }).click()
+      await expect(row(page, 'Kai').getByText('Nudged · 1h')).toBeVisible()
+      await expect(row(page, 'Kai').getByRole('alert')).toHaveCount(0)
+    })
+
+    test('errors and not-found', async ({ page }) => {
+      await openApp(page, { path: '/groups/12/balances', theme, api: api({ 'GET /api/groups/12/balances': apiError(500, 'internal', 'boom') }) })
+      await expect(page.getByRole('heading', { name: 'Alamak, something broke' })).toBeVisible()
+    })
+
+    test('404 is a calm not-found screen', async ({ page }) => {
+      await openApp(page, { path: '/groups/12/balances', theme, api: api({ 'GET /api/groups/12/balances': apiError(404, 'not_found') }) })
+      await expect(page.getByRole('heading', { name: 'Can’t find this group' })).toBeVisible()
+    })
+
+    test('a bad group id is not-found without calling the API', async ({ page }) => {
+      await openApp(page, { path: '/groups/abc/balances', theme, api: { 'GET /api/me': me() } })
+      await expect(page.getByRole('heading', { name: 'Can’t find this group' })).toBeVisible()
+    })
+
+    test('deep link g12_bal opens Balances, Back goes to the group', async ({ page }) => {
+      await openApp(page, { startParam: 'g12_bal', theme, api: { ...homeApi(), ...api() } })
+      await expect(page).toHaveURL(/\/groups\/12\/balances$/)
+      await expect(page.getByTestId('back-button')).toBeVisible()
+    })
+  })
+}

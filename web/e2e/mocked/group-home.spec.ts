@@ -1,6 +1,6 @@
 import { expect, openApp, test } from '../support/test'
 import {
-  ASH, JUN, TONE_RGB, apiError, expenseDetail, expenseItem, expensePage, groupDetail, homeApi, me,
+  ASH, JUN, TONE_RGB, apiError, expenseDetail, expenseItem, expensePage, groupDetail, homeApi, me, paymentPage,
 } from '../support/fixtures'
 
 const NOW = new Date('2026-09-26T10:00:00+08:00') // Saturday
@@ -19,6 +19,7 @@ const api = (o: Record<string, unknown> = {}) => ({
   'GET /api/me': me(),
   'GET /api/groups/12': groupDetail(),
   'GET /api/groups/12/expenses': FEED,
+  'GET /api/groups/12/payments*': paymentPage([]),
   ...o,
 })
 const row = (page: import('@playwright/test').Page, name: string) =>

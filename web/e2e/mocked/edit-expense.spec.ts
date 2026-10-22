@@ -1,5 +1,5 @@
 import {
-  ASH, BALI_MEMBERS, JUN, KAI, MEI, apiError, expenseDetail, expensePage, groupDetail, me, participant,
+  ASH, BALI_MEMBERS, JUN, KAI, MEI, apiError, expenseDetail, expensePage, groupDetail, me, participant, paymentPage,
 } from '../support/fixtures'
 import { expect, openApp, test } from '../support/test'
 
@@ -14,6 +14,7 @@ const api = (o: Record<string, unknown> = {}) => ({
   'GET /api/groups/12/members': BALI_MEMBERS,
   'GET /api/groups/12': groupDetail(),
   'GET /api/groups/12/expenses*': expensePage([]),
+  'GET /api/groups/12/payments*': paymentPage([]),
   ...o,
 })
 

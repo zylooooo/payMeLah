@@ -1,0 +1,184 @@
+import { expect, openApp, test } from '../support/test'
+import { ASH, MEI, SAM, TONE_RGB, WEN, apiError, balances, debt, me, memberBalance, payment } from '../support/fixtures'
+
+// Figma 13: in "Flat 12-34" Ash owes Wen 18.20 and is square with Sam.
+const FLAT = balances({
+  group_name: 'Flat 12-34',
+  members: [memberBalance(ASH, '-18.20'), memberBalance(WEN, '18.20'), memberBalance(SAM, '0.00')],
+  debts: [debt(ASH, WEN, '18.20')],
+  my: { total_paid: '0.00', total_share: '18.20', net_balance: '-18.20' },
+})
+const FLAT_SETTLED = balances({
+  group_name: 'Flat 12-34',
+  members: [memberBalance(ASH, '0.00'), memberBalance(WEN, '0.00'), memberBalance(SAM, '0.00')],
+})
+const SAM_OWES_ME = balances({
+  group_name: 'Flat 12-34',
+  members: [memberBalance(ASH, '7.50'), memberBalance(WEN, '0.00'), memberBalance(SAM, '-7.50')],
+  debts: [debt(SAM, ASH, '7.50')],
+  my: { total_paid: '15.00', total_share: '7.50', net_balance: '7.50' },
+})
+const api = (o: Record<string, unknown> = {}) => ({
+  'GET /api/me': me(),
+  'GET /api/groups/12/balances': FLAT,
+  'POST /api/groups/12/payments': { status: 201, body: payment() },
+  'DELETE /api/payments/55': { status: 204, body: null },
+  ...o,
+})
+const main = (page: import('@playwright/test').Page) => page.getByTestId('main-button')
+
+for (const theme of ['light', 'dark'] as const) {
+  test.describe(`Settle up (${theme})`, () => {
+    test('Balances "Record a payment" lands here', async ({ page }) => {
+      await openApp(page, { path: '/groups/12/balances', theme, api: api() })
+      await main(page).click()
+      await expect(page).toHaveURL(/\/groups\/12\/settle$/)
+      await expect(page.getByRole('radio', { name: 'I paid someone' })).toHaveAttribute('aria-checked', 'true')
+    })
+
+    test('prefilled from the debt (13)', async ({ page }) => {
+      await openApp(page, { path: '/groups/12/settle', theme, api: api() })
+      await expect(page.getByRole('radio', { name: 'I paid someone' })).toHaveAttribute('aria-checked', 'true')
+      await expect(page.getByText('Paying', { exact: true })).toBeVisible()
+      await expect(page.getByRole('radio', { name: /^Wen/ })).toBeChecked()
+      await expect(page.getByText('you owe S$18.20')).toHaveCSS('color', TONE_RGB.owe[theme])
+      await expect(page.getByText('settled with you')).toBeVisible()
+      await expect(page.getByRole('textbox', { name: 'Amount' })).toHaveValue('18.20')
+      await expect(page.getByText('Full amount owed. Paying part? Just change it.')).toBeVisible()
+      await expect(page.getByText('PayMeLah only keeps score. Pay Wen via PayNow, cash, whatever works.')).toBeVisible()
+      await expect(main(page)).toHaveText('Record S$18.20 payment')
+      await expect(page.getByTestId('back-button')).toBeVisible()
+      await page.screenshot({ path: `test-results/13-settle-${theme}.png`, fullPage: true })
+    })
+
+    test('records and shows success (14)', async ({ page }) => {
+      const app = await openApp(page, { path: '/groups/12/settle', theme, api: api() })
+      await expect(main(page)).toHaveText('Record S$18.20 payment') // first GET done before swapping
+      app.setApi('GET /api/groups/12/balances', FLAT_SETTLED)
+      const req = page.waitForRequest((r) => r.url().endsWith('/api/groups/12/payments') && r.method() === 'POST')
+      await main(page).click()
+      expect((await req).postDataJSON()).toEqual({ from_user_id: 1001, to_user_id: 1005, amount: '18.20', currency: 'SGD' })
+      await expect(page.getByRole('heading', { name: 'Paid up, shiok!' })).toBeVisible()
+      await expect(page.getByText('You paid Wen S$18.20.')).toBeVisible()
+      await expect(page.getByText('Flat 12-34 is all square for you now.')).toBeVisible()
+      await expect(page.getByText('All settled in Flat 12-34')).toBeVisible()
+      await expect(page.getByText('We’ve told Wen in the group chat.')).toBeVisible()
+      await expect(page.getByTestId('secondary-button')).toHaveText('Undo')
+      await expect(main(page)).toHaveText('Back to Flat 12-34')
+      await expect(page.getByTestId('back-button')).toHaveCount(0) // Telegram shows Close
+      await page.screenshot({ path: `test-results/14-recorded-${theme}.png`, fullPage: true })
+    })
+
+    test('Undo returns to the filled form', async ({ page }) => {
+      const app = await openApp(page, { path: '/groups/12/settle', theme, api: api() })
+      await expect(main(page)).toHaveText('Record S$18.20 payment')
+      app.setApi('GET /api/groups/12/balances', FLAT_SETTLED) // debt gone after recording: only the frozen form can bring 18.20 back
+      await main(page).click()
+      const del = page.waitForRequest((r) => r.url().endsWith('/api/payments/55') && r.method() === 'DELETE')
+      await page.getByTestId('secondary-button').click()
+      await del
+      await expect(main(page)).toHaveText('Record S$18.20 payment')
+      await expect(page.getByRole('radio', { name: /^Wen/ })).toBeChecked()
+    })
+
+    test('undo of an already-deleted payment', async ({ page }) => {
+      await openApp(page, { path: '/groups/12/settle', theme, api: api({ 'DELETE /api/payments/55': apiError(404, 'not_found') }) })
+      await main(page).click()
+      await page.getByTestId('secondary-button').click()
+      await expect(main(page)).toHaveText('Record S$18.20 payment')
+      await expect(page.getByRole('heading', { name: 'Alamak, something broke' })).toHaveCount(0)
+    })
+
+    test('a failed undo shows the error and keeps the success view', async ({ page }) => {
+      await openApp(page, { path: '/groups/12/settle', theme, api: api({ 'DELETE /api/payments/55': apiError(500, 'internal', 'Could not undo') }) })
+      await main(page).click()
+      await page.getByTestId('secondary-button').click()
+      await expect(page.getByRole('alert')).toHaveText('Could not undo')
+      await expect(page.getByRole('heading', { name: 'Payment recorded' }).or(page.getByRole('heading', { name: 'Paid up, shiok!' }))).toBeVisible()
+    })
+
+    test('double tap sends one POST', async ({ page }) => {
+      let posts = 0
+      page.on('request', (r) => {
+        if (r.method() === 'POST') posts += 1
+      })
+      await openApp(page, { path: '/groups/12/settle', theme, api: api() })
+      await expect(main(page)).toHaveText('Record S$18.20 payment')
+      // Both clicks in one task, so no re-render can disable the button in between: only the ref guard stops #2.
+      await page.evaluate(() => {
+        const b = document.querySelector('[data-testid=main-button]') as HTMLElement
+        b.click()
+        b.click()
+      })
+      await expect(page.getByTestId('secondary-button')).toHaveText('Undo')
+      expect(posts).toBe(1)
+    })
+
+    test('?to= someone I am square with', async ({ page }) => {
+      await openApp(page, { path: '/groups/12/settle?to=1006', theme, api: api() })
+      await expect(page.getByRole('radio', { name: /^Sam/ })).toBeChecked()
+      await expect(page.getByRole('textbox', { name: 'Amount' })).toHaveValue('')
+      await expect(main(page)).toBeDisabled()
+      await expect(page.getByText('You’re square with Sam. Recording this means Sam owes you.')).toBeVisible()
+      await page.getByRole('textbox', { name: 'Amount' }).fill('5')
+      await expect(main(page)).toHaveText('Record S$5.00 payment')
+      await expect(main(page)).toBeEnabled()
+    })
+
+    test('Settle up from All debts prefills the raw amount', async ({ page }) => {
+      const RAW = balances({
+        group_name: 'Flat 12-34',
+        simplified: false,
+        members: [memberBalance(ASH, '-10.00'), memberBalance(MEI, '10.00'), memberBalance(WEN, '0.00')],
+        debts: [debt(ASH, MEI, '10.00')],
+        my: { total_paid: '0.00', total_share: '10.00', net_balance: '-10.00' },
+      })
+      const app = await openApp(page, { path: '/groups/12/balances', theme, api: api() })
+      await expect(page.getByRole('radio', { name: 'All debts' })).toBeVisible()
+      app.setApi('GET /api/groups/12/balances?simplified=false', RAW)
+      await page.getByRole('radio', { name: 'All debts' }).click()
+      await page.getByRole('link', { name: /^Settle up with/ }).click()
+      await expect(page).toHaveURL(/\/settle\?to=\d+&view=all$/)
+      await expect(page.getByRole('textbox', { name: 'Amount' })).toHaveValue('10.00')
+      await expect(main(page)).toHaveText('Record S$10.00 payment')
+    })
+
+    test('invalid amounts disable the button', async ({ page }) => {
+      let posts = 0
+      page.on('request', (r) => {
+        if (r.method() === 'POST') posts += 1
+      })
+      await openApp(page, { path: '/groups/12/settle', theme, api: api() })
+      const amount = page.getByRole('textbox', { name: 'Amount' })
+      for (const bad of ['1.234', '0', '2000000', 'abc', '18,50']) {
+        await amount.fill(bad)
+        await expect(main(page)).toBeDisabled()
+        await main(page).click({ force: true })
+      }
+      await expect(page.getByText('Use a number like 18.20.')).toBeVisible()
+      await amount.fill('1,234.5')
+      await expect(main(page)).toHaveText('Record S$1,234.50 payment')
+      expect(posts).toBe(0)
+    })
+
+    test('someone paid me', async ({ page }) => {
+      await openApp(page, { path: '/groups/12/settle', theme, api: api({ 'GET /api/groups/12/balances': SAM_OWES_ME }) })
+      await page.getByRole('radio', { name: 'Someone paid me' }).click()
+      await expect(page.getByText('Paid by', { exact: true })).toBeVisible()
+      await expect(page.getByRole('radio', { name: /^Sam/ })).toBeChecked()
+      await expect(page.getByText('owes you S$7.50')).toHaveCSS('color', TONE_RGB.owed[theme])
+      await expect(page.getByText('PayMeLah only keeps score. Record it once the money’s with you.')).toBeVisible()
+      const req = page.waitForRequest((r) => r.url().endsWith('/api/groups/12/payments') && r.method() === 'POST')
+      await main(page).click()
+      expect((await req).postDataJSON()).toEqual({ from_user_id: 1006, to_user_id: 1001, amount: '7.50', currency: 'SGD' })
+    })
+
+    test('a duplicate (409) shows the reason and keeps the form', async ({ page }) => {
+      const msg = 'An identical payment was just recorded. Please wait a moment before recording another.'
+      await openApp(page, { path: '/groups/12/settle', theme, api: api({ 'POST /api/groups/12/payments': apiError(409, 'conflict', msg) }) })
+      await main(page).click()
+      await expect(page.getByRole('alert')).toHaveText(msg)
+      await expect(main(page)).toHaveText('Record S$18.20 payment')
+    })
+  })
+}

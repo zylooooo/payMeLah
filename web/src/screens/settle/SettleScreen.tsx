@@ -1,0 +1,239 @@
+import { useRef, useState } from 'react'
+import { useLocation, useParams, useSearch } from 'wouter'
+import { Avatar } from '../../components/Avatar'
+import { Card } from '../../components/Card'
+import { LoadingView } from '../../components/LoadingView'
+import { NotFoundView } from '../../components/NotFoundView'
+import { QueryErrorView } from '../../components/QueryErrorView'
+import { Screen } from '../../components/Screen'
+import { SectionHeader } from '../../components/SectionHeader'
+import { Segmented } from '../../components/Segmented'
+import {
+  type Candidate,
+  type Direction,
+  type Payment,
+  amountHint,
+  relevantDebt,
+  settleCandidates,
+  settleFooter,
+} from '../../lib/balances'
+import { formatMoney, parseAmountInput } from '../../lib/money'
+import { isNotFound } from '../../lib/notFound'
+import { haptic, useBackButton, useMainButton, useSecondaryButton } from '../../lib/telegram'
+import { useBalances } from '../balances/queries'
+import { useMe } from '../home/queries'
+import { PaymentRecorded } from './PaymentRecorded'
+import { useRecordPayment, useUndoPayment } from './queries'
+
+export function SettleScreen() {
+  const groupId = Number(useParams<{ id: string }>().id)
+  const valid = Number.isSafeInteger(groupId) && groupId > 0
+  const search = new URLSearchParams(useSearch())
+  const prefillTo = Number(search.get('to')) || null
+  const prefillFrom = Number(search.get('from')) || null
+  const [, navigate] = useLocation()
+  const [direction, setDirection] = useState<Direction>(prefillFrom ? 'received' : 'paid')
+  const [picked, setPicked] = useState<number | null>(prefillTo ?? prefillFrom)
+  const [amountText, setAmountText] = useState<string | null>(null) // null = prefill from the debt
+  const [recorded, setRecorded] = useState<Payment | null>(null)
+  const busy = useRef(false) // a double tap lands before isPending re-renders
+  const q = useBalances(groupId, search.get('view') === 'all' ? false : null, valid)
+  const me = useMe()
+  const record = useRecordPayment(groupId)
+  const undo = useUndoPayment()
+
+  const meId = me.data?.id
+  const candidates = q.data && meId ? settleCandidates(q.data, meId, direction) : []
+  const person =
+    candidates.find((c) => c.user.id === picked) ??
+    candidates.find((c) => relevantDebt(c, direction) !== null) ??
+    null
+  const raw = amountText ?? (person ? (relevantDebt(person, direction) ?? '') : '')
+  const amount = parseAmountInput(raw)
+  const currency = q.data?.currency ?? 'SGD'
+
+  const submit = () => {
+    if (busy.current || !person || !amount || !meId) return
+    busy.current = true
+    setPicked(person.user.id) // freeze the form so Undo brings back the same values
+    setAmountText(amount)
+    const [from, to] = direction === 'paid' ? [meId, person.user.id] : [person.user.id, meId]
+    record.mutate(
+      { from_user_id: from, to_user_id: to, amount, currency },
+      {
+        onSuccess: setRecorded,
+        onSettled: () => {
+          busy.current = false
+        },
+      },
+    )
+  }
+
+  useBackButton(valid && !recorded ? `/groups/${groupId}/balances` : valid ? null : '/')
+  useMainButton(
+    recorded
+      ? { text: `Back to ${recorded.group_name}`, onClick: () => navigate(`/groups/${groupId}`) }
+      : q.data && me.data
+        ? {
+            text: amount ? `Record ${formatMoney(amount, currency)} payment` : 'Record payment',
+            onClick: submit,
+            enabled: Boolean(person && amount),
+            loading: record.isPending,
+          }
+        : null,
+  )
+  useSecondaryButton(
+    recorded
+      ? {
+          text: 'Undo',
+          loading: undo.isPending,
+          onClick: () => undo.mutate({ id: recorded.id, groupId }, { onSuccess: () => setRecorded(null) }),
+        }
+      : null,
+  )
+
+  if (!valid || isNotFound(q.error)) return <NotFoundView subject="group" />
+  const error = q.error ?? me.error
+  if (error) {
+    return (
+      <QueryErrorView
+        error={error}
+        subject="this group"
+        onRetry={() => {
+          void q.refetch()
+          void me.refetch()
+        }}
+      />
+    )
+  }
+  if (!q.data || !me.data) return <LoadingView />
+  if (recorded) return <PaymentRecorded payment={recorded} after={q.data} meId={me.data.id} error={undo.error?.message} />
+
+  const hint = amountHint(person, direction, raw)
+  const pick = (c: Candidate) => {
+    haptic.selection()
+    setPicked(c.user.id)
+    setAmountText(null)
+    record.reset()
+  }
+  const you = { name: 'You', id: me.data.id }
+  const them = { name: person?.user.display_name ?? '?', id: person?.user.id ?? 0 }
+  const [payer, payee] = direction === 'paid' ? [you, them] : [them, you]
+  return (
+    <Screen>
+      <div className="flex flex-col gap-4">
+        <Segmented
+          label="Who paid"
+          value={direction}
+          onChange={(d) => {
+            haptic.selection()
+            setDirection(d)
+            setPicked(null)
+            setAmountText(null)
+            record.reset()
+          }}
+          options={[
+            { value: 'paid', label: 'I paid someone' },
+            { value: 'received', label: 'Someone paid me' },
+          ]}
+        />
+
+        <Card>
+          <div className="flex items-center justify-center gap-4 py-6">
+            <Party {...payer} />
+            <svg aria-hidden viewBox="0 0 80 32" fill="none" className="h-8 w-20 text-doodle">
+              <path
+                d="M4 8c20 22 44 22 66 10m0 0-8-1m8 1-3 7"
+                stroke="currentColor"
+                strokeWidth="3"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+            <Party {...payee} />
+          </div>
+        </Card>
+
+        <fieldset>
+          <legend className="contents">
+            <SectionHeader>{direction === 'paid' ? 'Paying' : 'Paid by'}</SectionHeader>
+          </legend>
+          {candidates.length === 0 ? (
+            <p className="px-1 text-callout text-subtitle">No one else is in this group yet.</p>
+          ) : (
+            <Card>
+              <ul className="divide-y divide-separator">
+                {candidates.map((c) => {
+                  const checked = c.user.id === person?.user.id
+                  const [status, tone] = c.youOwe
+                    ? [`you owe ${formatMoney(c.youOwe, currency)}`, 'text-owe']
+                    : c.owesYou
+                      ? [`owes you ${formatMoney(c.owesYou, currency)}`, 'text-owed']
+                      : ['settled with you', 'text-hint']
+                  return (
+                    <li key={c.user.id}>
+                      <label className="flex cursor-pointer items-center gap-3 px-4 py-3">
+                        <input type="radio" name="person" className="peer sr-only" checked={checked} onChange={() => pick(c)} />
+                        <span
+                          aria-hidden
+                          className="grid size-6 shrink-0 place-items-center rounded-full border-2 border-hint text-on-brand peer-checked:border-brand peer-checked:bg-brand peer-focus-visible:ring-2 peer-focus-visible:ring-link"
+                        >
+                          {checked && '✓'}
+                        </span>
+                        <Avatar name={c.user.display_name} id={c.user.id} round />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-body font-medium">{c.user.display_name}</span>
+                          <span className={`block text-footnote ${tone}`}>{status}</span>
+                        </span>
+                      </label>
+                    </li>
+                  )
+                })}
+              </ul>
+            </Card>
+          )}
+        </fieldset>
+
+        <section>
+          <SectionHeader>Amount</SectionHeader>
+          <Card>
+            <div className="flex flex-col items-center gap-3 p-5">
+              <div className="flex items-center gap-3">
+                <span className="rounded-full bg-sunken px-3 py-1.5 text-callout">{currency}</span>
+                <input
+                  aria-label="Amount"
+                  inputMode="decimal"
+                  autoComplete="off"
+                  placeholder="0.00"
+                  value={raw}
+                  onChange={(e) => {
+                    setAmountText(e.target.value)
+                    record.reset()
+                  }}
+                  className="w-44 bg-transparent font-display text-[40px] leading-[48px] font-bold tabular-nums outline-none"
+                />
+              </div>
+              {hint && <p className="text-center text-footnote text-subtitle">{hint}</p>}
+              {record.error && (
+                <p role="alert" className="text-center text-footnote text-owe">
+                  {record.error.message}
+                </p>
+              )}
+            </div>
+          </Card>
+        </section>
+
+        {person && <p className="px-1 text-footnote text-hint">{settleFooter(person.user.display_name, direction)}</p>}
+      </div>
+    </Screen>
+  )
+}
+
+function Party({ name, id }: { name: string; id: number }) {
+  return (
+    <span className="flex flex-col items-center gap-2">
+      <Avatar name={name} id={id} size="lg" round />
+      <span className="text-callout">{name}</span>
+    </span>
+  )
+}

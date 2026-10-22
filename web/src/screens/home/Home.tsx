@@ -1,6 +1,7 @@
 import { AltArrowRightIcon, ArchiveIcon } from '@solar-icons/react/linear'
 import { Avatar } from '../../components/Avatar'
 import { Card } from '../../components/Card'
+import { PaymentRow } from '../../components/PaymentRow'
 import { LoadingView } from '../../components/LoadingView'
 import { QueryErrorView } from '../../components/QueryErrorView'
 import { Screen } from '../../components/Screen'
@@ -8,7 +9,7 @@ import { SectionHeader } from '../../components/SectionHeader'
 import { useState } from 'react'
 import { useLocation } from 'wouter'
 import { useBackButton, useMainButton } from '../../lib/telegram'
-import { todayLabel } from '../../lib/time'
+import { timeAgo, todayLabel } from '../../lib/time'
 import { ActivityRow } from './ActivityRow'
 import { AddExpenseGroupSheet } from './AddExpenseGroupSheet'
 import { FirstRun } from './FirstRun'
@@ -131,7 +132,18 @@ export function Home() {
               Nothing here yet lah. New expenses in your groups will show up here.
             </p>
           ) : (
-            activity.data.map((item) => <ActivityRow key={`${item.kind}-${item.id}`} item={item} meId={me.data.id} />)
+            activity.data.map((item) =>
+              item.kind === 'payment' ? (
+                <PaymentRow
+                  key={`payment-${item.id}`}
+                  p={item}
+                  meId={me.data.id}
+                  subtitle={`${item.group_name} · ${timeAgo(item.created_at)}`}
+                />
+              ) : (
+                <ActivityRow key={`expense-${item.id}`} item={item} meId={me.data.id} />
+              ),
+            )
           )}
         </Card>
       </div>

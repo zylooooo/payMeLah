@@ -1,11 +1,12 @@
 import { expect, openApp, test } from '../support/test'
-import { apiError, expenseDetail, expensePage, groupDetail, me } from '../support/fixtures'
+import { apiError, expenseDetail, expensePage, groupDetail, me, paymentPage } from '../support/fixtures'
 
 const api = (o: Record<string, unknown> = {}) => ({
   'GET /api/me': me(),
   'GET /api/expenses/7': expenseDetail(),
   'GET /api/groups/12': groupDetail(),
   'GET /api/groups/12/expenses': expensePage([]),
+  'GET /api/groups/12/payments*': paymentPage([]),
   'DELETE /api/expenses/7': { status: 204, body: null },
   ...o,
 })

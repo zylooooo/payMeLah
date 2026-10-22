@@ -15,9 +15,10 @@ export function useGroup(id: number, enabled = true) {
   })
 }
 
-export function useGroupExpenses(id: number, category?: Category) {
+export function useGroupExpenses(id: number, category?: Category, enabled = true) {
   return useInfiniteQuery({
     queryKey: qk.expenses(id, category),
+    enabled,
     initialPageParam: 0,
     queryFn: ({ pageParam }) =>
       unwrap(
@@ -31,6 +32,35 @@ export function useGroupExpenses(id: number, category?: Category) {
     },
   })
 }
+
+export function useGroupPayments(id: number, enabled: boolean) {
+  return useInfiniteQuery({
+    queryKey: qk.payments(id),
+    enabled,
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) =>
+      unwrap(
+        client.GET('/api/groups/{group_id}/payments', {
+          params: { path: { group_id: id }, query: { limit: FEED_PAGE, offset: pageParam } },
+        }),
+      ),
+    getNextPageParam: (last, pages) => {
+      const loaded = pages.reduce((n, p) => n + p.items.length, 0)
+      return loaded < last.total ? loaded : undefined
+    },
+  })
+}
+
+// ponytail: "All" merges the newest 100 payments; older ones stay under the Payments chip.
+export function useRecentPayments(id: number, enabled: boolean) {
+  return useQuery({
+    queryKey: [...qk.payments(id), 'recent'],
+    enabled,
+    queryFn: () =>
+      unwrap(client.GET('/api/groups/{group_id}/payments', { params: { path: { group_id: id }, query: { limit: 100 } } })),
+  })
+}
+
 /** GET /groups/{id}/members. Plan 3's form reads id/display_name/role; Plan 5 adds balances and actions. */
 export function useMembers(groupId: number | undefined) {
   return useQuery({

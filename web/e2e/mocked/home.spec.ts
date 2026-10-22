@@ -1,4 +1,4 @@
-import { activityItem, expensePage, groupDetail, groupList, groupSummary, homeApi, me } from '../support/fixtures'
+import { activityItem, expensePage, groupDetail, groupList, groupSummary, homeApi, me, paymentPage } from '../support/fixtures'
 import { expect, openApp, test } from '../support/test'
 
 const OWED = { light: 'rgb(22, 135, 90)', dark: 'rgb(98, 214, 162)' }
@@ -120,7 +120,12 @@ for (const theme of ['light', 'dark'] as const) {
 
 test('tapping a group card opens Group home', async ({ page }) => {
   await openApp(page, {
-    api: { ...homeApi(), 'GET /api/groups/12': groupDetail(), 'GET /api/groups/12/expenses': expensePage([]) },
+    api: {
+      ...homeApi(),
+      'GET /api/groups/12': groupDetail(),
+      'GET /api/groups/12/expenses': expensePage([]),
+      'GET /api/groups/12/payments*': paymentPage([]),
+    },
   })
 
   await page.getByTestId('group-card').filter({ hasText: 'Bali Trip' }).click()
