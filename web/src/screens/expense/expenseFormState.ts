@@ -1,7 +1,7 @@
 import { ApiError, type Schemas } from '../../lib/api'
 import type { Category } from '../../lib/categories'
-import { formatMoney } from '../../lib/money'
-import { fromCents, recoverShares, toCents, type SplitResult, type SplitType } from './splitMath'
+import { formatMoney, fromCents } from '../../lib/money'
+import { recoverShares, toCents, type SplitResult, type SplitType } from './splitMath'
 
 export type ExpenseFormValues = {
   amount: string

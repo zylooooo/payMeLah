@@ -3,6 +3,8 @@
  * ROUND_HALF_UP per share, then the rounding difference goes to the FIRST participant.
  * splitCases.json is the shared table that both pytest and Vitest run.
  */
+import { fromCents } from '../../lib/money'
+
 export type SplitType = 'equal' | 'exact' | 'percentage' | 'custom'
 export type ParticipantIn = { user_id: number; value?: string }
 export type SplitIssue = 'under' | 'over' | 'nobody' | 'invalid'
@@ -20,11 +22,6 @@ export function toCents(s: string): number | null {
   const m = /^(\d{0,9})(?:\.(\d{0,2}))?$/.exec(s.trim())
   if (!m || (m[1] === '' && !m[2])) return null
   return Number(m[1] || '0') * 100 + Number((m[2] ?? '').padEnd(2, '0'))
-}
-
-export function fromCents(c: number): string {
-  const a = Math.abs(c)
-  return `${c < 0 ? '-' : ''}${Math.floor(a / 100)}.${String(a % 100).padStart(2, '0')}`
 }
 
 /** Python Decimal ROUND_HALF_UP of num/den (num ≥ 0, den > 0), exact on integers. */

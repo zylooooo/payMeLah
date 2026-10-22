@@ -42,9 +42,12 @@ export function sectionize<T extends { expense_date: string }>(items: T[], now: 
   return out
 }
 
+/** No expenses and no payments yet: Group home shows its empty state. */
+export const isEmptyGroup = (g: Group): boolean => g.expense_count === 0 && g.payment_count === 0
+
 /** Balance hero on Group home (Figma 02 / 30). */
 export function heroSummary(g: Group): { title: string; tone: MoneyTone; subtitle: string | null } {
-  if (g.expense_count === 0) return { title: 'Nothing yet', tone: 'settled', subtitle: null }
+  if (isEmptyGroup(g)) return { title: 'Nothing yet', tone: 'settled', subtitle: null }
   const tone = moneyTone(g.my_net)
   if (tone === 'owed') {
     const verb = g.owed_by_count === 1 ? 'owes' : 'owe'

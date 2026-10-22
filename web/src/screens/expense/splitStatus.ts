@@ -1,5 +1,5 @@
-import { formatMoney } from '../../lib/money'
-import { fromCents, halfUp, toCents, type SplitResult, type SplitType } from './splitMath'
+import { formatMoney, fromCents } from '../../lib/money'
+import { halfUp, toCents, type SplitResult, type SplitType } from './splitMath'
 
 export type SplitStatus = { tone: 'ok' | 'warn'; text: string; aside: string; cta: string }
 

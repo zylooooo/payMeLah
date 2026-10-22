@@ -9,6 +9,11 @@ export const qk = {
   expenses: (id: number, category?: string) => ['group', id, 'expenses', { category }] as const,
   expense: (id: number) => ['expense', id] as const,
   members: (id: number) => ['group', id, 'members'] as const,
+  /** Prefix of every balances view of a group (for invalidation). */
+  balancesAll: (id: number) => ['group', id, 'balances'] as const,
+  balances: (id: number, simplified: boolean | null) => ['group', id, 'balances', { simplified }] as const, // null = server default
+  payments: (id: number) => ['group', id, 'payments'] as const,
+  payment: (id: number) => ['payment', id] as const,
   /** Under the group prefix so a saved expense refreshes "Recent"; no group = the create-group form. */
   currencies: (groupId?: number) =>
     groupId ? (['group', groupId, 'currencies'] as const) : (['currencies'] as const),

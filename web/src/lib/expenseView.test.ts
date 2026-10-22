@@ -25,7 +25,7 @@ const item = (o: Partial<Schemas['ExpenseListItem']> = {}): Schemas['ExpenseList
 })
 const group = (o: Partial<Schemas['GroupDetail']> = {}): Schemas['GroupDetail'] => ({
   id: 12, name: 'Bali Trip', description: null, currency: 'SGD', role: 'owner', is_archived: false,
-  member_count: 5, expense_count: 6, my_net: '126.40', owed_by_count: 3, owes_to_count: 0, ...o,
+  member_count: 5, expense_count: 6, payment_count: 0, my_net: '126.40', owed_by_count: 3, owes_to_count: 0, ...o,
 })
 const detail = (o: Partial<Schemas['ExpenseDetail']> = {}): Schemas['ExpenseDetail'] => ({
   id: 7, group_id: 12, group_name: 'Bali Trip', description: 'Villa (3 nights)', amount: '7200000.00', currency: 'IDR',
@@ -72,8 +72,12 @@ describe('heroSummary', () => {
       .toEqual({ title: 'All square', tone: 'settled', subtitle: 'Nothing owed either way · SGD' })
   })
   test('empty group', () => {
-    expect(heroSummary(group({ expense_count: 0, my_net: '0.00' })))
+    expect(heroSummary(group({ expense_count: 0, payment_count: 0, my_net: '0.00' })))
       .toEqual({ title: 'Nothing yet', tone: 'settled', subtitle: null })
+  })
+  test('payments but no expenses still show the balance', () => {
+    expect(heroSummary(group({ expense_count: 0, payment_count: 1, my_net: '20.00', owed_by_count: 1 })))
+      .toEqual({ title: 'You’re owed', tone: 'owed', subtitle: '1 person owes you · SGD' })
   })
 })
 

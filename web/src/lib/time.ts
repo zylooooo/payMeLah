@@ -33,6 +33,9 @@ export function parseDate(iso: string): Date {
   return new Date(y, m - 1, d)
 }
 
+/** Timestamp → the local calendar day as "2026-09-26" (en-CA formats dates that way). */
+export const localDate = (iso: string): string => new Date(iso).toLocaleDateString('en-CA')
+
 /** "23 Sep", or "31 Dec 2025" when the year differs from now's. */
 export function dayMonth(iso: string, now: Date = new Date()): string {
   const d = parseDate(iso)

@@ -1,4 +1,4 @@
-import { currencySymbol, formatMoney, formatRate, moneyTone } from './money'
+import { centsOf, currencySymbol, formatMoney, formatRate, fromCents, moneyTone, parseAmountInput, sumMoney } from './money'
 
 test('currencySymbol matches formatMoney’s prefix', () => {
   expect(currencySymbol('SGD')).toBe('S$')
@@ -30,4 +30,24 @@ test.each([
   ['-0.00', 'settled'],
 ] as const)('moneyTone(%s) = %s', (amount, tone) => {
   expect(moneyTone(amount)).toBe(tone)
+})
+
+describe('amount input', () => {
+  it.each([
+    ['18.2', '18.20'],
+    [' 5 ', '5.00'],
+    ['1,234.5', '1234.50'],
+    ['1000000', '1000000.00'],
+  ])('accepts %s as %s', (raw, want) => expect(parseAmountInput(raw)).toBe(want))
+
+  it.each(['', '0', '0.00', '-1', '1.234', 'abc', '1e3', '1000000.01', '2000000', '.5.', '18,50', '1,5'])(
+    'rejects %j',
+    (raw) => expect(parseAmountInput(raw)).toBeNull(),
+  )
+
+  it('sums money exactly in cents', () => {
+    expect(sumMoney(['30.00', '42.40', '42.00', '12.00'])).toBe('126.40')
+    expect(sumMoney([])).toBe('0.00')
+    expect(fromCents(centsOf('0.1') + centsOf('0.2'))).toBe('0.30')
+  })
 })

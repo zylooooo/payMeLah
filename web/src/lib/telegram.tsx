@@ -14,8 +14,10 @@ import {
   on,
   openLink as sdkOpenLink,
   openTelegramLink,
+  popup,
   retrieveLaunchParams,
   retrieveRawInitData,
+  secondaryButton,
   swipeBehavior,
   themeParams,
   viewport,
@@ -95,6 +97,8 @@ export function initTelegram(): 'telegram' | 'mock' | 'outside' {
   mainButton.mount()
   closingBehavior.mount()
   mainButton.setParams({ bgColor: '#ffb059', textColor: '#4a2600' }) // brand MainButton
+  const secondary = secondaryButton.mount.isAvailable()
+  if (secondary) secondaryButton.mount()
   void viewport.mount().then(() => viewport.bindCssVars()) // --tg-viewport-*, --tg-safe-area-*
   if (swipeBehavior.mount.isAvailable()) {
     swipeBehavior.mount()
@@ -102,6 +106,10 @@ export function initTelegram(): 'telegram' | 'mock' | 'outside' {
   }
   const applyTheme = () => {
     document.documentElement.dataset.theme = miniApp.isDark() ? 'dark' : 'light'
+    if (secondary) {
+      const dark = miniApp.isDark()
+      secondaryButton.setParams({ bgColor: dark ? '#3b2c1a' : '#fff4e6', textColor: dark ? '#ffb059' : '#a85a00' })
+    }
   }
   applyTheme()
   miniApp.isDark.sub(applyTheme)
@@ -132,11 +140,9 @@ export function onActivated(fn: () => void): void {
 
 // ---- Bottom bar: native buttons in Telegram, DOM stand-ins in the mock env ----
 
-type BarState = {
-  main: (Required<Omit<BottomButtonSpec, 'onClick'>> & { onClick: () => void }) | null
-  back: (() => void) | null
-}
-let bar: BarState = { main: null, back: null }
+type BarButton = Required<Omit<BottomButtonSpec, 'onClick'>> & { onClick: () => void }
+type BarState = { main: BarButton | null; secondary: BarButton | null; back: (() => void) | null }
+let bar: BarState = { main: null, secondary: null, back: null }
 const listeners = new Set<() => void>()
 function setBar(patch: Partial<BarState>) {
   bar = { ...bar, ...patch }
@@ -147,8 +153,31 @@ const subscribe = (l: () => void) => {
   return () => listeners.delete(l)
 }
 
+type Native = (p: { text: string; enabled: boolean; loading: boolean }, fire: () => void) => () => void
+
+const nativeMain: Native = ({ text, enabled, loading }, fire) => {
+  mainButton.setParams({ text, isVisible: true, isEnabled: enabled && !loading, isLoaderVisible: loading })
+  const off = mainButton.onClick(fire)
+  return () => {
+    off()
+    mainButton.setParams({ isVisible: false, isLoaderVisible: false })
+  }
+}
+
+const nativeSecondary: Native = ({ text, enabled, loading }, fire) => {
+  if (!secondaryButton.isMounted()) return () => {} // Bot API < 7.10: no secondary button, Undo is simply absent
+  secondaryButton.setParams({
+    text, isVisible: true, isEnabled: enabled && !loading, isLoaderVisible: loading, position: 'left',
+  })
+  const off = secondaryButton.onClick(fire)
+  return () => {
+    off()
+    secondaryButton.setParams({ isVisible: false, isLoaderVisible: false })
+  }
+}
+
 // ponytail: one owner per button (last mounted screen wins); add a stack if screens ever nest.
-export function useMainButton(spec: BottomButtonSpec | null): void {
+function useBottomButton(slot: 'main' | 'secondary', spec: BottomButtonSpec | null, native: Native): void {
   const latest = useRef(spec?.onClick)
   useEffect(() => {
     latest.current = spec?.onClick
@@ -161,17 +190,18 @@ export function useMainButton(spec: BottomButtonSpec | null): void {
     if (!visible) return
     const fire = () => latest.current?.()
     if (isMockEnv()) {
-      setBar({ main: { text, enabled, loading, onClick: fire } })
-      return () => setBar({ main: null })
+      const button = { text, enabled, loading, onClick: fire }
+      setBar(slot === 'main' ? { main: button } : { secondary: button })
+      return () => setBar(slot === 'main' ? { main: null } : { secondary: null })
     }
-    mainButton.setParams({ text, isVisible: true, isEnabled: enabled && !loading, isLoaderVisible: loading })
-    const off = mainButton.onClick(fire)
-    return () => {
-      off()
-      mainButton.setParams({ isVisible: false, isLoaderVisible: false })
-    }
-  }, [visible, text, enabled, loading])
+    return native({ text, enabled, loading }, fire)
+  }, [slot, native, visible, text, enabled, loading])
 }
+
+export const useMainButton = (spec: BottomButtonSpec | null): void => useBottomButton('main', spec, nativeMain)
+/** Telegram's SecondaryButton (Bot API 7.10), shown left of the MainButton. */
+export const useSecondaryButton = (spec: BottomButtonSpec | null): void =>
+  useBottomButton('secondary', spec, nativeSecondary)
 
 /** `to` = this screen's parent path. Back always goes up one level, even after a deep link. */
 export function useBackButton(to: string | null): void {
@@ -192,6 +222,11 @@ export function useBackButton(to: string | null): void {
   }, [to, navigate])
 }
 
+const BAR_SLOTS = [
+  { slot: 'secondary', tone: 'bg-brand-tint text-brand-text' },
+  { slot: 'main', tone: 'bg-brand text-on-brand' },
+] as const
+
 export function BottomBarStandIn(): JSX.Element | null {
   const s = useSyncExternalStore(subscribe, () => bar)
   if (!isMockEnv()) return null
@@ -207,18 +242,26 @@ export function BottomBarStandIn(): JSX.Element | null {
           ‹ Back
         </button>
       )}
-      {s.main && (
-        <div className="fixed inset-x-0 bottom-0 z-50 bg-bg p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-          <button
-            type="button"
-            data-testid="main-button"
-            disabled={!s.main.enabled || s.main.loading}
-            aria-busy={s.main.loading}
-            onClick={s.main.onClick}
-            className="h-12 w-full rounded-xl bg-brand font-display text-button text-on-brand disabled:opacity-50"
-          >
-            {s.main.loading ? '…' : s.main.text}
-          </button>
+      {(s.main || s.secondary) && (
+        <div className="fixed inset-x-0 bottom-0 z-50 flex gap-2 bg-bg p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+          {BAR_SLOTS.map(({ slot, tone }) => {
+            const spec = s[slot]
+            return (
+              spec && (
+                <button
+                  key={slot}
+                  type="button"
+                  data-testid={`${slot}-button`}
+                  disabled={!spec.enabled || spec.loading}
+                  aria-busy={spec.loading}
+                  onClick={spec.onClick}
+                  className={`h-12 flex-1 rounded-xl font-display text-button disabled:opacity-50 ${tone}`}
+                >
+                  {spec.loading ? '…' : spec.text}
+                </button>
+              )
+            )
+          })}
         </div>
       )}
     </>
@@ -258,4 +301,31 @@ export function useClosingConfirmation(enabled: boolean): void {
     set(enabled)
     return () => set(false)
   }, [enabled])
+}
+
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
+
+/** Native confirm (Telegram limits: title/button ≤ 64, message ≤ 256). Resolves true on confirm. */
+export async function confirmPopup(o: {
+  title?: string
+  message: string
+  confirm: string
+  destructive?: boolean
+}): Promise<boolean> {
+  const title = o.title ? clip(o.title, 64) : undefined
+  const message = clip(o.message, 256)
+  if (isMockEnv()) return window.confirm(title ? `${title}\n\n${message}` : message)
+  try {
+    const id = await popup.show({
+      title,
+      message,
+      buttons: [
+        { id: 'ok', type: o.destructive ? 'destructive' : 'default', text: clip(o.confirm, 64) },
+        { id: 'cancel', type: 'cancel' },
+      ],
+    })
+    return id === 'ok'
+  } catch {
+    return false // e.g. "A popup is already opened"
+  }
 }

@@ -77,6 +77,7 @@ export const groupDetail = (o: Partial<S['GroupDetail']> = {}): S['GroupDetail']
   is_archived: false,
   member_count: 5,
   expense_count: 6,
+  payment_count: 0,
   my_net: '126.40',
   owed_by_count: 3,
   owes_to_count: 0,
@@ -154,5 +155,30 @@ export const addExpenseApi = (o: Record<string, unknown> = {}) => ({
   'GET /api/groups/12/members': BALI_MEMBERS,
   'GET /api/currencies': currenciesOut(),
   'GET /api/groups/12/expenses*': expensePage([]),
+  'GET /api/groups/12/payments*': paymentPage([]),
   ...o,
 })
+
+// ---------- Plan 4: balances + payments ----------
+export const WEN = userRef(1005, 'Wen')
+export const SAM = userRef(1006, 'Sam')
+export const PRIYA = userRef(1007, 'Priya')
+
+export const memberBalance = (user: S['UserRef'], balance: string): S['MemberBalance'] => ({ user, balance })
+export const debt = (
+  from_user: S['UserRef'], to_user: S['UserRef'], amount: string, nudge_retry_after_seconds: number | null = null,
+): S['DebtOut'] => ({ from_user, to_user, amount, nudge_retry_after_seconds })
+
+export const balances = (o: Partial<S['BalancesOut']> = {}): S['BalancesOut'] => ({
+  group_id: 12, group_name: 'Bali Trip', currency: 'SGD', simplified: true, default_simplified: true,
+  group_simplifies: true, simplified_count: 0, members: [], debts: [], conversion_warnings: [],
+  my: { total_paid: '0.00', total_share: '0.00', net_balance: '0.00' }, ...o,
+})
+
+export const payment = (o: Partial<S['PaymentOut']> = {}): S['PaymentOut'] => ({
+  kind: 'payment', id: 55, group_id: 12, group_name: 'Flat 12-34', from_user: ASH, to_user: WEN,
+  amount: '18.20', currency: 'SGD', payment_date: new Date().toISOString().slice(0, 10),
+  created_at: hoursAgo(2), can_delete: true, ...o,
+})
+
+export const paymentPage = (items: S['PaymentOut'][], total = items.length): S['PaymentPage'] => ({ items, total })

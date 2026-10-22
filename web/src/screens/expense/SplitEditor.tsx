@@ -3,8 +3,8 @@ import { useState, type ReactNode } from 'react'
 import { Avatar } from '../../components/Avatar'
 import { Card } from '../../components/Card'
 import type { Schemas } from '../../lib/api'
-import { currencySymbol, formatMoney } from '../../lib/money'
-import { fromCents, putRestOn, sanitizeMoney, type SplitResult, type SplitType } from './splitMath'
+import { currencySymbol, formatMoney, fromCents } from '../../lib/money'
+import { putRestOn, sanitizeMoney, type SplitResult, type SplitType } from './splitMath'
 import type { SplitStatus } from './splitStatus'
 
 type Member = Schemas['MemberOut']

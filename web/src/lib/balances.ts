@@ -1,0 +1,139 @@
+/** View logic and copy for Balances (11/12/16), Settle up (13), Payment recorded (14) and feed rows. */
+import type { Schemas } from './api'
+import { firstName } from './expenseView'
+import { centsOf, formatMoney, parseAmountInput, sumMoney } from './money'
+import { localDate } from './time'
+
+export type Balances = Schemas['BalancesOut']
+export type Debt = Schemas['DebtOut']
+export type Payment = Schemas['PaymentOut']
+export type Person = Schemas['UserRef']
+export type Direction = 'paid' | 'received'
+export type Candidate = { user: Person; youOwe: string | null; owesYou: string | null }
+type ExpenseItem = Schemas['ExpenseListItem']
+
+export function splitDebts(b: Balances, meId: number) {
+  const toMe = b.debts.filter((d) => d.to_user.id === meId)
+  const fromMe = b.debts.filter((d) => d.from_user.id === meId)
+  const others = b.debts.filter((d) => d.to_user.id !== meId && d.from_user.id !== meId)
+  return {
+    toMe, fromMe, others,
+    toMeTotal: sumMoney(toMe.map((d) => d.amount)),
+    fromMeTotal: sumMoney(fromMe.map((d) => d.amount)),
+  }
+}
+
+export type NetBar = { id: number; label: string; amount: string; share: number }
+
+/** Figma 11 "Everyone’s net": bar length relative to the largest |balance|. */
+export function netBars(b: Balances, meId: number): NetBar[] {
+  const max = Math.max(1, ...b.members.map((m) => Math.abs(centsOf(m.balance))))
+  return b.members.map((m) => ({
+    id: m.user.id,
+    label: m.user.id === meId ? 'You' : firstName(m.user),
+    amount: m.balance,
+    share: Math.abs(centsOf(m.balance)) / max,
+  }))
+}
+
+export function signedMoney(amount: string, currency: string): string {
+  const c = centsOf(amount)
+  return `${c > 0 ? '+' : c < 0 ? '−' : ''}${formatMoney(amount, currency)}`
+}
+
+export const nudgedLabel = (seconds: number) => `Nudged · ${Math.ceil(seconds / 3600)}h`
+
+export function bannerText(b: Balances): string {
+  if (!b.simplified) return 'Every debt as recorded, before simplifying. Totals are the same.'
+  if (!b.default_simplified) return 'Fewest payments, same totals.'
+  return b.group_simplifies
+    ? 'Fewest payments, same totals. On because this group simplifies debts.'
+    : 'Fewest payments, same totals. On because you prefer simplified debts.'
+}
+
+export const simplifyHint = (n: number) => `Simplifying would cut this to ${n} payment${n === 1 ? '' : 's'}.`
+
+export function paymentTitle(p: Payment, meId: number): string {
+  if (p.from_user.id === meId) return `You paid ${p.to_user.display_name}`
+  if (p.to_user.id === meId) return `${p.from_user.display_name} paid you`
+  return `${p.from_user.display_name} paid ${p.to_user.display_name}`
+}
+
+/** Settle up (13): everyone else, those with a debt in the chosen direction first. */
+export function settleCandidates(b: Balances, meId: number, direction: Direction): Candidate[] {
+  const owed = (from: number, to: number) =>
+    b.debts.find((d) => d.from_user.id === from && d.to_user.id === to)?.amount ?? null
+  const all = b.members
+    .filter((m) => m.user.id !== meId)
+    .map((m) => ({ user: m.user, youOwe: owed(meId, m.user.id), owesYou: owed(m.user.id, meId) }))
+  const has = (c: Candidate) => relevantDebt(c, direction) !== null
+  return [...all.filter(has), ...all.filter((c) => !has(c))]
+}
+
+export const relevantDebt = (c: Candidate, d: Direction) => (d === 'paid' ? c.youOwe : c.owesYou)
+
+export function amountHint(c: Candidate | null, d: Direction, raw: string): string | null {
+  if (raw.trim() && !parseAmountInput(raw)) return 'Use a number like 18.20.'
+  if (!c) return null
+  const debt = relevantDebt(c, d)
+  const name = c.user.display_name
+  if (debt === null)
+    return d === 'paid'
+      ? `You’re square with ${name}. Recording this means ${name} owes you.`
+      : `You’re square with ${name}. Recording this means you owe ${name}.`
+  if (parseAmountInput(raw) !== debt) return null
+  return d === 'paid' ? 'Full amount owed. Paying part? Just change it.' : 'Full amount they owe. Got part of it? Just change it.'
+}
+
+export const settleFooter = (name: string, d: Direction) =>
+  d === 'paid'
+    ? `PayMeLah only keeps score. Pay ${name} via PayNow, cash, whatever works.`
+    : 'PayMeLah only keeps score. Record it once the money’s with you.'
+
+/** Payment recorded (14), computed from the balances refetched after the write. */
+export function recordedCopy(p: Payment, after: Balances, meId: number) {
+  const other = p.from_user.id === meId ? p.to_user : p.from_user
+  const money = formatMoney(p.amount, p.currency)
+  const square = centsOf(after.my.net_balance) === 0
+  const left = after.debts.find(
+    (d) =>
+      (d.from_user.id === meId && d.to_user.id === other.id) ||
+      (d.from_user.id === other.id && d.to_user.id === meId),
+  )
+  const rest = left
+    ? left.from_user.id === meId
+      ? `You still owe ${other.display_name} ${formatMoney(left.amount, after.currency)}.`
+      : `${other.display_name} still owes you ${formatMoney(left.amount, after.currency)}.`
+    : null
+  return {
+    title: square ? 'Paid up, shiok!' : 'Payment recorded',
+    lines: [
+      p.from_user.id === meId ? `You paid ${other.display_name} ${money}.` : `${other.display_name} paid you ${money}.`,
+      ...(square ? [`${p.group_name} is all square for you now.`] : rest ? [rest] : []),
+    ],
+    chip: after.debts.length === 0 ? `All settled in ${p.group_name}` : null,
+    footnote: `We’ve told ${other.display_name} in the group chat.`,
+  }
+}
+
+export type FeedEntry = { key: string; expense_date: string; created_at: string } & (
+  | { kind: 'expense'; item: ExpenseItem }
+  | { kind: 'payment'; payment: Payment }
+)
+
+/**
+ * Group home "All" (02): expense pages + recent payments, newest first. While older expense
+ * pages remain, payments older than the last loaded expense wait, so they never jump ahead.
+ * `expense_date` is the sort/section key (Plan 2's sectionize reads it).
+ */
+export function mergeFeed(expenses: ExpenseItem[], payments: Payment[], moreExpenses: boolean): FeedEntry[] {
+  const cutoff = moreExpenses ? (expenses.at(-1)?.expense_date ?? '') : ''
+  const entries: FeedEntry[] = [
+    ...expenses.map((item) => ({ kind: 'expense' as const, key: `e${item.id}`, expense_date: item.expense_date, created_at: item.created_at, item })),
+    // The server's payment_date is a UTC day; the local day of created_at matches expense dates.
+    ...payments
+      .map((payment) => ({ kind: 'payment' as const, key: `p${payment.id}`, expense_date: localDate(payment.created_at), created_at: payment.created_at, payment }))
+      .filter((e) => e.expense_date >= cutoff),
+  ]
+  return entries.sort((a, b) => b.expense_date.localeCompare(a.expense_date) || b.created_at.localeCompare(a.created_at))
+}

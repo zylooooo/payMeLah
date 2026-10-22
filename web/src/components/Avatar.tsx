@@ -15,13 +15,14 @@ function initials(name: string): string {
 }
 
 /** Group tile (48px rounded square, one initial) or, with `round`, a user avatar (40px circle, two). */
-export function Avatar({ name, id, round = false, size }: { name: string; id: number; round?: boolean; size?: 'sm' }) {
+export function Avatar({ name, id, round = false, size }: { name: string; id: number; round?: boolean; size?: 'sm' | 'lg' }) {
   const i = Math.abs(id)
+  const roundSize = size === 'sm' ? 'size-7 text-caption ring-2 ring-section' : size === 'lg' ? 'size-14 text-h2' : 'size-10 text-callout'
   return round ? (
     <span
       aria-hidden
       style={{ backgroundColor: USER_FILLS[i % USER_FILLS.length] }}
-      className={`grid shrink-0 place-items-center rounded-full text-white ${size === 'sm' ? 'size-7 text-caption ring-2 ring-section' : 'size-10 text-callout'}`}
+      className={`grid shrink-0 place-items-center rounded-full text-white ${roundSize}`}
     >
       {initials(name)}
     </span>

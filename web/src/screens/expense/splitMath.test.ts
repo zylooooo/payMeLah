@@ -1,6 +1,7 @@
+import { fromCents } from '../../lib/money'
 import cases from './splitCases.json'
 import {
-  equalShares, fromCents, putRestOn, recoverShares, resolveSplit, sanitizeMoney, toCents, weightedShares,
+  equalShares, putRestOn, recoverShares, resolveSplit, sanitizeMoney, toCents, weightedShares,
   type SplitType,
 } from './splitMath'
 
