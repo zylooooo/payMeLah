@@ -16,6 +16,7 @@ from bot.utils import get_display_name, h, validate_chat_type
 from infrastructure import get_db
 from models import CATEGORY_DISPLAY, ExpenseCategory, ExpenseSplitType
 from services import ExpenseService, GroupService, SplitCalculator
+from shared import ExpenseNotEditableException
 from utils import (
     validate_currency_code,
     validate_custom_share,
@@ -986,6 +987,10 @@ async def _create_expense(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         _cleanup_conversation(context)
         return ConversationHandler.END
 
+    except ExpenseNotEditableException as e:
+        await query.edit_message_text(str(e))
+        _cleanup_conversation(context)
+        return ConversationHandler.END
     except Exception as e:
         logger.error(f"Error creating expense: {e}", exc_info=True)
         await query.edit_message_text(ERROR_MSG)

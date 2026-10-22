@@ -4,6 +4,7 @@ Tests for expense deletion behavior:
 - Settled expenses still CANNOT be edited.
 - Deletion cascades to participants so live balance computation stays correct.
 """
+
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -23,6 +24,12 @@ def _make_result(scalar_value):
     result = MagicMock()
     result.scalar_one_or_none.return_value = scalar_value
     return result
+
+
+def _group_result(archived=False):
+    group = MagicMock()
+    group.to_dict.return_value = {"id": 12, "is_archived": archived}
+    return _make_result(group)
 
 
 def _make_expense(expense_id=1, created_by=42, payer_id=42):
@@ -118,12 +125,13 @@ class TestEditStillBlockedWhenSettled:
         db = AsyncMock()
         db.execute.side_effect = [
             _make_result(expense),
+            _group_result(),
             _make_result(MagicMock()),  # settled non-payer participant
         ]
 
-        with pytest.raises(ExpenseNotEditableException):
+        with pytest.raises(ExpenseNotEditableException, match="settled"):
             await ExpenseService.update_expense(
-                db, expense_id=1, update_data={'description': 'x'}, requesting_user_id=42
+                db, expense_id=1, update_data={"description": "x"}, requesting_user_id=42
             )
 
     @pytest.mark.asyncio
@@ -132,6 +140,7 @@ class TestEditStillBlockedWhenSettled:
         db = AsyncMock()
         db.execute.side_effect = [
             _make_result(expense),
+            _group_result(),
             _make_result(MagicMock()),
         ]
 
@@ -141,6 +150,28 @@ class TestEditStillBlockedWhenSettled:
 
         assert can_modify is False
         assert "settled" in reason.lower()
+
+
+class TestArchivedGroup:
+    """Archived groups accept no new or edited expenses."""
+
+    @pytest.mark.asyncio
+    async def test_update_blocked_when_group_archived(self):
+        db = AsyncMock()
+        db.execute.side_effect = [_make_result(_make_expense()), _group_result(archived=True)]
+
+        with pytest.raises(ExpenseNotEditableException, match="archived"):
+            await ExpenseService.update_expense(
+                db, expense_id=1, update_data={"description": "x"}, requesting_user_id=42
+            )
+
+    @pytest.mark.asyncio
+    async def test_create_blocked_when_group_archived(self):
+        db = AsyncMock()
+        db.execute.side_effect = [_group_result(archived=True)]
+
+        with pytest.raises(ExpenseNotEditableException, match="archived"):
+            await ExpenseService.create_expense(db, {"group_id": 12, "created_by": 42})
 
 
 class TestHasRelatedSettlements:
@@ -217,6 +248,6 @@ class TestDeleteCascadesToParticipants:
     """
 
     def test_participants_relationship_has_delete_orphan_cascade(self):
-        rel = sa_inspect(Expense).relationships['participants']
+        rel = sa_inspect(Expense).relationships["participants"]
         assert rel.cascade.delete
         assert rel.cascade.delete_orphan

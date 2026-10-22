@@ -60,6 +60,10 @@ class ExpenseService:
         if not group:
             logger.warning(f"Group with ID {expense_data['group_id']} not found")
             raise GroupNotFoundException(f"Group with ID {expense_data['group_id']} not found")
+        if group.get("is_archived"):
+            raise ExpenseNotEditableException(
+                "This group is archived. Unarchive it to add expenses."
+            )
 
         if not await GroupService.is_member(
             db, expense_data["group_id"], expense_data["created_by"]
@@ -618,6 +622,12 @@ class ExpenseService:
         """
         expense = await ExpenseService._assert_authorized(db, expense_id, requesting_user_id)
 
+        group = await GroupService.get_group_by_id(db, expense.group_id)
+        if group and group.get("is_archived"):
+            raise ExpenseNotEditableException(
+                "This group is archived. Unarchive it to edit expenses."
+            )
+
         result = await db.execute(
             select(ExpenseParticipant).where(
                 and_(
@@ -754,6 +764,23 @@ class ExpenseService:
         return True
 
     @staticmethod
+    async def get_recent_currencies(
+        db: AsyncSession, group_id: int, exclude: str, limit: int = 3
+    ) -> List[str]:
+        """
+        Currencies this group has used, most recently used first, excluding `exclude`
+        (the group default). Feeds the Mini App currency picker's "Recent" section.
+        """
+        result = await db.execute(
+            select(Expense.currency)
+            .where(Expense.group_id == group_id, Expense.currency != exclude)
+            .group_by(Expense.currency)
+            .order_by(func.max(Expense.created_at).desc())
+            .limit(limit)
+        )
+        return list(result.scalars().all())
+
+    @staticmethod
     async def update_expense(
         db: AsyncSession, expense_id: int, update_data: Dict[str, Any], requesting_user_id: int
     ) -> dict:
@@ -766,7 +793,7 @@ class ExpenseService:
             expense_id: int - The expense ID to update.
             update_data: Dict[str, Any] - Dictionary containing fields to update.
                 Supported fields: description, amount, currency, expense_date, payer_id,
-                participant_ids, split_type, split_data
+                participant_ids, split_type, split_data, category
             requesting_user_id: int - The user requesting the update.
 
         Returns:
@@ -910,6 +937,8 @@ class ExpenseService:
             expense.payer_id = update_data["payer_id"]
         if "split_type" in update_data:
             expense.split_type = update_data["split_type"]
+        if "category" in update_data:
+            expense.category = update_data["category"]
 
         # Check if expense should be marked as settled
         # (all participants settled, which happens if only participant is payer)
