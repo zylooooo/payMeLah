@@ -81,7 +81,7 @@ export const splitHeading = (t: Detail['split_type'], n: number) => `${SPLIT[t]}
 /** Why Edit/Delete are missing. Mirrors ExpenseService: only the creator or the payer may modify. */
 export function permissionNote(e: Detail): string | null {
   if (e.can_edit) return null
-  if (e.can_delete) return 'Someone’s already settled up on this, so it can’t be edited. You can still delete it.'
+  if (e.can_delete) return 'This can’t be edited any more: someone’s settled up or left the group. You can still delete it.'
   const adder = e.created_by ? firstName(e.created_by) : null
   const payer = e.payer && e.payer.id !== e.created_by?.id ? firstName(e.payer) : null
   if (adder && payer) return `Only ${adder} (who added this) or ${payer} (who paid) can edit or delete it.`

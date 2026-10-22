@@ -11,7 +11,7 @@ import { haptic, useBackButton } from '../../lib/telegram'
 import { useGroup, useMembers } from '../group/queries'
 import { useMe } from '../home/queries'
 import { ExpenseForm } from './ExpenseForm'
-import { formFromExpense, involvesOnlyMembers, newExpenseForm, saveErrorCopy } from './expenseFormState'
+import { formFromExpense, newExpenseForm, saveErrorCopy } from './expenseFormState'
 import { useExpense } from './queries'
 
 /** One save at a time: the native MainButton can fire twice before React re-renders it disabled. */
@@ -119,9 +119,8 @@ export function EditExpenseScreen() {
   if (!expense.data || !me.data || !members.data) return <LoadingView />
   const e = expense.data
   const memberIds = members.data.members.map((m) => m.id)
-  // ponytail: someone in it left the group → editing would silently re-split; bounce to detail.
-  // Upgrade path: server sets can_edit=false so the Edit button never shows.
-  if (!e.can_edit || !involvesOnlyMembers(e, memberIds)) return <Redirect to={`/expenses/${expenseId}`} replace />
+  // The server sets can_edit=false when someone in the expense left the group, too.
+  if (!e.can_edit) return <Redirect to={`/expenses/${expenseId}`} replace />
   return (
     <ExpenseForm
       title="Edit expense"

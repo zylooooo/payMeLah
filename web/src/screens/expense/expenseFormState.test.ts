@@ -1,6 +1,6 @@
 import { ApiError, type Schemas } from '../../lib/api'
 import {
-  amountIsValid, formFromExpense, involvesOnlyMembers, newExpenseForm, saveErrorCopy, splitPhrase, toExpenseIn,
+  amountIsValid, formFromExpense, newExpenseForm, saveErrorCopy, splitPhrase, toExpenseIn,
 } from './expenseFormState'
 import { resolveSplit } from './splitMath'
 
@@ -85,12 +85,6 @@ test('saveErrorCopy', () => {
   expect(saveErrorCopy(new ApiError(404, 'not_found', 'x'))).toBe('This group or expense isn’t there any more.')
   expect(saveErrorCopy(new ApiError(422, 'validation', 'x'))).toBe('Something doesn’t add up. Check the amount and the split, then try again.')
   expect(saveErrorCopy(new TypeError('Failed to fetch'))).toBe('Couldn’t save. Check your connection and try again.')
-})
-
-test('involvesOnlyMembers: false when the payer or a participant left the group', () => {
-  expect(involvesOnlyMembers(detail(), IDS)).toBe(true)
-  expect(involvesOnlyMembers(detail({ payer: ref(4242, 'Gone') }), IDS)).toBe(false)
-  expect(involvesOnlyMembers(detail({ participants: [part(1001, '42.00'), part(4242, '42.00')] }), IDS)).toBe(false)
 })
 
 test('saveErrorCopy: a stranger in the split gets its own message', () => {

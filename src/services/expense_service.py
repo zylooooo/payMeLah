@@ -643,6 +643,19 @@ class ExpenseService:
                 "Cannot modify: one or more participants have already settled their share."
             )
 
+        # Re-splitting would silently drop an ex-member's share, and an ex-member can't edit.
+        participants = await db.execute(
+            select(ExpenseParticipant.user_id).where(ExpenseParticipant.expense_id == expense_id)
+        )
+        members = await db.execute(
+            select(GroupMember.user_id).where(GroupMember.group_id == expense.group_id)
+        )
+        involved = {expense.payer_id, requesting_user_id, *participants.scalars().all()} - {None}
+        if not involved <= set(members.scalars().all()):
+            raise ExpenseNotEditableException(
+                "Cannot modify: someone in this expense has left the group."
+            )
+
         return expense
 
     @staticmethod

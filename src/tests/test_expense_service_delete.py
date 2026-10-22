@@ -152,6 +152,45 @@ class TestEditStillBlockedWhenSettled:
         assert "settled" in reason.lower()
 
 
+def _ids_result(ids):
+    result = MagicMock()
+    result.scalars.return_value.all.return_value = ids
+    return result
+
+
+class TestEditBlockedWhenSomeoneLeft:
+    """Editing would re-split an ex-member's share, so the server refuses it."""
+
+    def _db(self, participant_ids, member_ids, payer_id=42):
+        db = AsyncMock()
+        db.execute.side_effect = [
+            _make_result(_make_expense(payer_id=payer_id)),
+            _group_result(),
+            _make_result(None),  # nobody settled
+            _ids_result(participant_ids),
+            _ids_result(member_ids),
+        ]
+        return db
+
+    @pytest.mark.asyncio
+    async def test_blocked_when_participant_left(self):
+        db = self._db(participant_ids=[42, 99], member_ids=[42])
+        can_modify, reason = await ExpenseService.can_modify_expense(db, 1, 42)
+        assert can_modify is False
+        assert "left the group" in reason
+
+    @pytest.mark.asyncio
+    async def test_blocked_when_payer_left(self):
+        db = self._db(participant_ids=[42], member_ids=[42], payer_id=77)
+        with pytest.raises(ExpenseNotEditableException, match="left the group"):
+            await ExpenseService.update_expense(db, 1, {"description": "x"}, 42)
+
+    @pytest.mark.asyncio
+    async def test_allowed_when_everyone_still_member(self):
+        db = self._db(participant_ids=[42, 99], member_ids=[42, 99, 100])
+        assert await ExpenseService.can_modify_expense(db, 1, 42) == (True, "")
+
+
 class TestArchivedGroup:
     """Archived groups accept no new or edited expenses."""
 

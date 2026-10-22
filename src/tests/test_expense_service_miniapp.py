@@ -31,6 +31,8 @@ def _db_for_update(expense):
         _result(expense),  # _assert_authorized: load the expense
         _result(MagicMock(to_dict=MagicMock(return_value={"is_archived": False}))),  # group
         _result(None),  # _assert_modifiable: no settled non-payer participant
+        _result(scalars=[42]),  # participant ids
+        _result(scalars=[42]),  # current member ids
         _result(expense),  # update_expense: load with participants
         _result(scalars=[]),  # re-fetch participants for is_settled
     ]

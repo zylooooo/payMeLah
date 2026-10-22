@@ -54,7 +54,7 @@ for (const theme of ['light', 'dark'] as const) {
     test('settled expense can be deleted but not edited', async ({ page }) => {
       await openApp(page, { path: '/expenses/7', theme, api: { 'GET /api/me': me(), 'GET /api/expenses/7': expenseDetail({ can_edit: false }) } })
 
-      await expect(page.getByText('Someone’s already settled up on this, so it can’t be edited. You can still delete it.')).toBeVisible()
+      await expect(page.getByText('This can’t be edited any more: someone’s settled up or left the group. You can still delete it.')).toBeVisible()
       await expect(page.getByRole('link', { name: 'Edit' })).toHaveCount(0)
       await expect(page.getByRole('button', { name: 'Delete' })).toBeVisible()
     })

@@ -101,7 +101,7 @@ describe('detail copy', () => {
   test('permissionNote follows the service rule: creator or payer', () => {
     expect(permissionNote(detail())).toBeNull()
     expect(permissionNote(detail({ can_edit: false })))
-      .toBe('Someone’s already settled up on this, so it can’t be edited. You can still delete it.')
+      .toBe('This can’t be edited any more: someone’s settled up or left the group. You can still delete it.')
     const ro = { can_edit: false, can_delete: false }
     expect(permissionNote(detail({ ...ro, payer: MEI, created_by: MEI }))).toBe('Only Mei (who added this) can edit or delete it.')
     expect(permissionNote(detail({ ...ro, payer: JUN, created_by: MEI })))

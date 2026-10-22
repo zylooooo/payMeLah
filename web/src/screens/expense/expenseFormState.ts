@@ -41,11 +41,6 @@ export function newExpenseForm(memberIds: number[], payerId: number, currency: s
 }
 
 /** Edit prefill from Plan 2's ExpenseDetail. People who have left the group drop out. */
-/** False when the payer or a participant has left the group: an edit would re-split their share. */
-export function involvesOnlyMembers(e: Detail, memberIds: number[]): boolean {
-  return [e.payer?.id, ...e.participants.map((p) => p.user.id)].every((id) => id == null || memberIds.includes(id))
-}
-
 export function formFromExpense(e: Detail, memberIds: number[]): ExpenseFormValues {
   const base = newExpenseForm(memberIds, e.payer?.id ?? memberIds[0], e.currency, e.expense_date)
   const mine = e.participants
