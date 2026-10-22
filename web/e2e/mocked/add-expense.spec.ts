@@ -1,0 +1,105 @@
+import { addExpenseApi, apiError, me } from '../support/fixtures'
+import { expect, openApp, test } from '../support/test'
+
+const PATH = '/groups/12/expenses/new'
+const CREATED = { 'POST /api/groups/12/expenses': { status: 201, body: { id: 99, group_id: 12 } } }
+const isPost = (r: { method(): string; url(): string }) => r.method() === 'POST' && r.url().endsWith('/api/groups/12/expenses')
+
+for (const theme of ['light', 'dark'] as const) {
+  test.describe(`Add expense (${theme})`, () => {
+    test('fresh form: everyone in, me paying, Save disabled until an amount (03)', async ({ page }) => {
+      await openApp(page, { path: PATH, theme, api: addExpenseApi() })
+      const main = page.getByTestId('main-button')
+      await expect(page.getByRole('heading', { name: 'Add expense' })).toBeVisible()
+      await expect(page.getByText('Bali Trip')).toBeVisible()
+      await expect(main).toHaveText('Save expense')
+      await expect(main).toBeDisabled()
+      await expect(page.getByTestId('back-button')).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Currency SGD, change' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Paid by you, change' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Split equally, change' })).toBeVisible()
+      await expect(page.getByRole('button', { name: '4 people in, change' })).toBeVisible()
+      await expect(page.getByRole('radio', { name: 'Other' })).toBeChecked()
+      await expect(page.getByText('Tip: tap any orange word to change it.')).toBeVisible()
+      await expect(page.locator('html')).toHaveAttribute('data-closing-confirmation', 'false')
+
+      await page.getByLabel('Amount').fill('84')
+      await expect(page.getByText('Split 4 ways ≈ S$21.00 each')).toBeVisible()
+      await expect(main).toBeEnabled()
+      await expect(page.locator('html')).toHaveAttribute('data-closing-confirmation', 'true')
+      await page.screenshot({ path: `test-results/03-add-expense-${theme}.png`, fullPage: true })
+    })
+
+    test('saves the Figma 03 expense and lands on Group home', async ({ page }) => {
+      await openApp(page, { path: PATH, theme, api: addExpenseApi(CREATED) })
+      await page.getByLabel('Amount').fill('84.00')
+      await page.getByLabel('What was it for?').fill('Chicken rice & kopi')
+      await page.getByRole('radio', { name: 'Food & Drink' }).check({ force: true }) // sr-only radio inside its label chip
+      const posted = page.waitForRequest(isPost)
+      await page.getByTestId('main-button').click()
+      expect((await posted).postDataJSON()).toEqual({
+        description: 'Chicken rice & kopi', amount: '84.00', currency: 'SGD', category: 'food_and_drink',
+        expense_date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), payer_id: 1001, split_type: 'equal',
+        participants: [{ user_id: 1001 }, { user_id: 1002 }, { user_id: 1003 }, { user_id: 1004 }],
+      })
+      await expect(page).toHaveURL(/\/groups\/12$/)
+      await expect(page.locator('html')).toHaveAttribute('data-closing-confirmation', 'false')
+    })
+
+    test('someone else paid', async ({ page }) => {
+      await openApp(page, { path: PATH, theme, api: addExpenseApi(CREATED) })
+      await page.getByRole('button', { name: 'Paid by you, change' }).click()
+      await page.getByRole('dialog').getByRole('button', { name: /Mei Ling/ }).click()
+      await expect(page.getByRole('button', { name: 'Paid by Mei Ling, change' })).toBeVisible()
+      await page.getByLabel('Amount').fill('30')
+      const posted = page.waitForRequest(isPost)
+      await page.getByTestId('main-button').click()
+      expect((await posted).postDataJSON().payer_id).toBe(1002)
+    })
+
+    test('a double-fired Save creates exactly one expense', async ({ page }) => {
+      await openApp(page, { path: PATH, theme, api: addExpenseApi() })
+      let posts = 0
+      await page.route('**/api/groups/12/expenses', async (route) => {
+        if (route.request().method() !== 'POST') return route.fallback()
+        posts += 1
+        await new Promise((r) => setTimeout(r, 300))
+        return route.fulfill({ status: 201, json: { id: 99, group_id: 12 } })
+      })
+      await page.getByLabel('Amount').fill('84')
+      // Two clicks in one task, before React re-renders: what a native MainButton double-fire looks like.
+      await page.getByTestId('main-button').evaluate((b: HTMLButtonElement) => { b.click(); b.click() })
+      await expect(page).toHaveURL(/\/groups\/12$/)
+      expect(posts).toBe(1)
+    })
+
+    test('a failed save explains and keeps everything', async ({ page }) => {
+      await openApp(page, {
+        path: PATH, theme,
+        api: addExpenseApi({ 'POST /api/groups/12/expenses': apiError(422, 'validation', 'Payer and participants must be members of this group.') }),
+      })
+      await page.getByLabel('Amount').fill('84')
+      await page.getByTestId('main-button').click()
+      await expect(page.getByRole('alert')).toHaveText('Something doesn’t add up. Check the amount and the split, then try again.')
+      await expect(page.getByLabel('Amount')).toHaveValue('84')
+      await expect(page).toHaveURL(/\/expenses\/new$/)
+      await expect(page.locator('html')).toHaveAttribute('data-closing-confirmation', 'true')
+    })
+
+    test('a pasted amount keeps the number the user meant', async ({ page }) => {
+      await openApp(page, { path: PATH, theme, api: addExpenseApi() })
+      await page.getByLabel('Amount').fill('S$1,234.50')
+      await expect(page.getByLabel('Amount')).toHaveValue('1234.50')
+    })
+
+    test('unknown group shows the not-found view', async ({ page }) => {
+      await openApp(page, {
+        path: '/groups/404/expenses/new', theme,
+        api: { 'GET /api/me': me(), 'GET /api/groups/404': apiError(404, 'not_found'), 'GET /api/groups/404/members': apiError(404, 'not_found') },
+      })
+      await expect(page.getByRole('heading', { name: 'Can’t find this group' })).toBeVisible()
+      await expect(page.getByLabel('Amount')).toHaveCount(0) // Plan 2's NotFoundView, not a dead form
+      await expect(page.getByRole('heading', { name: 'Add expense' })).toHaveCount(0)
+    })
+  })
+}

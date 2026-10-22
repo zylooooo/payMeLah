@@ -1,0 +1,76 @@
+import {
+  ASH, BALI_MEMBERS, JUN, KAI, MEI, apiError, expenseDetail, expensePage, groupDetail, me, participant,
+} from '../support/fixtures'
+import { expect, openApp, test } from '../support/test'
+
+const SHARES = expenseDetail({
+  id: 7, description: 'Chicken rice & kopi', amount: '84.00', currency: 'SGD', category: 'food_and_drink',
+  split_type: 'custom', expense_date: '2026-09-25', payer: ASH, created_by: ASH, conversion: null,
+  participants: [participant(ASH, '33.60'), participant(MEI, '16.80'), participant(JUN, '16.80'), participant(KAI, '16.80')],
+})
+const api = (o: Record<string, unknown> = {}) => ({
+  'GET /api/me': me(),
+  'GET /api/expenses/7': SHARES,
+  'GET /api/groups/12/members': BALI_MEMBERS,
+  'GET /api/groups/12': groupDetail(),
+  'GET /api/groups/12/expenses*': expensePage([]),
+  ...o,
+})
+
+for (const theme of ['light', 'dark'] as const) {
+  test.describe(`Edit expense (${theme})`, () => {
+    test('prefills a shares split and saves the whole expense', async ({ page }) => {
+      await openApp(page, { path: '/expenses/7/edit', theme, api: api({ 'PATCH /api/expenses/7': { id: 7, group_id: 12 } }) })
+      const main = page.getByTestId('main-button')
+      await expect(page.getByRole('heading', { name: 'Edit expense' })).toBeVisible()
+      await expect(page.getByLabel('Amount')).toHaveValue('84.00')
+      await expect(page.getByLabel('What was it for?')).toHaveValue('Chicken rice & kopi')
+      await expect(page.getByRole('radio', { name: 'Food & Drink' })).toBeChecked()
+      await expect(page.getByLabel('Date')).toHaveValue('2026-09-25')
+      await expect(page.getByText('Split 4 ways · by shares')).toBeVisible()
+      await expect(main).toHaveText('Save changes')
+      await expect(page.locator('html')).toHaveAttribute('data-closing-confirmation', 'false')
+      await page.screenshot({ path: `test-results/03-edit-expense-${theme}.png`, fullPage: true })
+
+      await page.getByRole('button', { name: 'Split by shares, change' }).click()
+      await expect(page.getByRole('status')).toContainText('5 shares · S$16.80 per share')
+      await page.getByTestId('back-button').click()
+
+      await page.getByLabel('What was it for?').fill('Chicken rice, kopi & teh')
+      await expect(page.locator('html')).toHaveAttribute('data-closing-confirmation', 'true')
+      const patched = page.waitForRequest((r) => r.method() === 'PATCH' && r.url().endsWith('/api/expenses/7'))
+      await main.click()
+      expect((await patched).postDataJSON()).toEqual({
+        description: 'Chicken rice, kopi & teh', amount: '84.00', currency: 'SGD', category: 'food_and_drink',
+        expense_date: '2026-09-25', payer_id: 1001, split_type: 'custom',
+        participants: [
+          { user_id: 1001, value: '2' }, { user_id: 1002, value: '1' }, { user_id: 1003, value: '1' }, { user_id: 1004, value: '1' },
+        ],
+      })
+      await expect(page).toHaveURL(/\/expenses\/7$/)
+    })
+
+    test('someone settled meanwhile (409): explains and keeps the edit', async ({ page }) => {
+      await openApp(page, {
+        path: '/expenses/7/edit', theme,
+        api: api({ 'PATCH /api/expenses/7': apiError(409, 'conflict', 'Cannot modify: one or more participants have already settled their share.') }),
+      })
+      await page.getByLabel('Amount').fill('90')
+      await page.getByTestId('main-button').click()
+      await expect(page.getByRole('alert')).toHaveText('Someone has already settled part of this, so it can’t be edited any more.')
+      await expect(page.getByLabel('Amount')).toHaveValue('90')
+      await expect(page).toHaveURL(/\/expenses\/7\/edit$/)
+    })
+
+    test('read-only expense redirects to its detail', async ({ page }) => {
+      await openApp(page, { path: '/expenses/7/edit', theme, api: api({ 'GET /api/expenses/7': expenseDetail({ ...SHARES, can_edit: false }) }) })
+      await expect(page).toHaveURL(/\/expenses\/7$/)
+    })
+
+    test('a bad id shows the not-found view', async ({ page }) => {
+      await openApp(page, { path: '/expenses/abc/edit', theme, api: api() })
+      await expect(page.getByRole('heading', { name: 'Can’t find this expense' })).toBeVisible()
+      await expect(page.getByTestId('back-button')).toBeVisible()
+    })
+  })
+}

@@ -1,0 +1,134 @@
+/**
+ * Split maths in integer cents, mirroring src/services/split_calculator.py exactly:
+ * ROUND_HALF_UP per share, then the rounding difference goes to the FIRST participant.
+ * splitCases.json is the shared table that both pytest and Vitest run.
+ */
+export type SplitType = 'equal' | 'exact' | 'percentage' | 'custom'
+export type ParticipantIn = { user_id: number; value?: string }
+export type SplitIssue = 'under' | 'over' | 'nobody' | 'invalid'
+export type SplitResult = {
+  participants: ParticipantIn[] // request body: member order, skipped people removed
+  shares: Map<number, number> // cents each participant owes, as the backend will store them
+  assigned: number // exact: cents entered · percentage: basis points · custom: total shares · equal: people ticked
+  target: number // exact: amount in cents · percentage: 10000 · custom/equal: same as assigned
+  issue: SplitIssue | null // null = ready to save
+  invalidId?: number // the member whose input can't be read
+}
+
+/** "12.3" → 1230, ".5" → 50. null unless it's a non-negative number with ≤ 2 decimals. */
+export function toCents(s: string): number | null {
+  const m = /^(\d{0,9})(?:\.(\d{0,2}))?$/.exec(s.trim())
+  if (!m || (m[1] === '' && !m[2])) return null
+  return Number(m[1] || '0') * 100 + Number((m[2] ?? '').padEnd(2, '0'))
+}
+
+export function fromCents(c: number): string {
+  const a = Math.abs(c)
+  return `${c < 0 ? '-' : ''}${Math.floor(a / 100)}.${String(a % 100).padStart(2, '0')}`
+}
+
+/** Python Decimal ROUND_HALF_UP of num/den (num ≥ 0, den > 0), exact on integers. */
+export const halfUp = (num: number, den: number): number => Math.floor((2 * num + den) / (2 * den))
+
+/** SplitCalculator.calculate_equal_split */
+export function equalShares(totalCents: number, n: number): number[] {
+  const base = halfUp(totalCents, n)
+  const rem = totalCents - base * n
+  return Array.from({ length: n }, (_, i) => base + (i < Math.abs(rem) ? Math.sign(rem) : 0))
+}
+
+/**
+ * calculate_percentage_split (weights = basis points, denom 10000) and calculate_custom_split
+ * (weights = shares, denom = their sum). The backend hands the rounding difference to the first
+ * participant; we do that only once the weights are complete, since an incomplete split can't be
+ * saved and its per-row preview shouldn't swing.
+ */
+export function weightedShares(totalCents: number, weights: number[], denom: number): number[] {
+  const shares = weights.map((w) => halfUp(totalCents * w, denom))
+  if (shares.length && weights.reduce((a, b) => a + b, 0) === denom) {
+    shares[0] += totalCents - shares.reduce((a, b) => a + b, 0)
+  }
+  return shares
+}
+
+/**
+ * What a money/percent field may hold: digits and one decimal point, ≤ 2 decimals, ≤ 7 integer
+ * digits. "S$1,234.50" and "1,234" drop thousands commas; a lone "12,5" comma is a decimal point.
+ */
+export function sanitizeMoney(raw: string): string {
+  const dropCommas = raw.includes('.') || /^\D*\d{1,3}(,\d{3})+\D*$/.test(raw)
+  const s = (dropCommas ? raw.replace(/,/g, '') : raw.replace(',', '.')).replace(/[^\d.]/g, '')
+  const [int, ...frac] = s.split('.')
+  return frac.length ? `${int.slice(0, 7)}.${frac.join('').slice(0, 2)}` : int.slice(0, 7)
+}
+
+function parseValue(type: SplitType, raw: string): number | null {
+  if (type === 'custom') return /^\d{1,3}$/.test(raw) && Number(raw) <= 100 ? Number(raw) : null
+  const c = toCents(raw)
+  return c === null || (type === 'percentage' && c > 10000) ? null : c
+}
+
+export function resolveSplit(
+  type: SplitType,
+  amount: string,
+  memberIds: number[],
+  values: Record<number, string>,
+): SplitResult {
+  const total = toCents(amount) ?? 0
+  if (type === 'equal') {
+    const ids = memberIds.filter((id) => values[id] === 'on')
+    const cents = ids.length ? equalShares(total, ids.length) : []
+    return {
+      participants: ids.map((user_id) => ({ user_id })),
+      shares: new Map(ids.map((id, i) => [id, cents[i]])),
+      assigned: ids.length,
+      target: ids.length,
+      issue: ids.length ? null : 'nobody',
+    }
+  }
+  const parsed = memberIds.map((id) => ({ id, units: parseValue(type, (values[id] ?? '').trim() || '0') }))
+  const bad = parsed.find((p) => p.units === null)
+  if (bad) return { participants: [], shares: new Map(), assigned: 0, target: 0, issue: 'invalid', invalidId: bad.id }
+  const inn = parsed.filter((p): p is { id: number; units: number } => (p.units ?? 0) > 0)
+  const units = inn.map((p) => p.units)
+  const assigned = units.reduce((a, b) => a + b, 0)
+  const target = type === 'exact' ? total : type === 'percentage' ? 10000 : assigned
+  const cents = type === 'exact' ? units : weightedShares(total, units, type === 'percentage' ? 10000 : assigned)
+  return {
+    participants: inn.map((p) => ({ user_id: p.id, value: type === 'custom' ? String(p.units) : fromCents(p.units) })),
+    shares: new Map(inn.map((p, i) => [p.id, cents[i]])),
+    assigned,
+    target,
+    issue: assigned < target ? 'under' : assigned > target ? 'over' : inn.length ? null : 'nobody',
+  }
+}
+
+/** Figma 05 "Put the rest on Kai": give `userId` whatever the others leave of the total. */
+export function putRestOn(
+  amount: string,
+  memberIds: number[],
+  values: Record<number, string>,
+  userId: number,
+): Record<number, string> {
+  const cents = memberIds.filter((id) => id !== userId).map((id) => toCents(values[id] || '0'))
+  if (cents.some((c) => c === null)) return values // unreadable value → don't guess
+  const others = cents.reduce<number>((sum, c) => sum + (c ?? 0), 0)
+  const rest = (toCents(amount) ?? 0) - others
+  return rest > 0 ? { ...values, [userId]: fromCents(rest) } : values
+}
+
+/**
+ * Edit prefill for a shares split. The backend stores only amounts, so look for whole-number
+ * ratios that reproduce them exactly (in member order); null → the form falls back to Exact.
+ * ponytail: only finds ratios that are multiples of the smallest share (2:1:1 yes, 2:3 no).
+ */
+export function recoverShares(amount: string, amounts: string[]): number[] | null {
+  const total = toCents(amount)
+  const cents = amounts.map(toCents)
+  if (total === null || !cents.length || cents.some((c) => c === null || c <= 0)) return null
+  const min = Math.min(...(cents as number[]))
+  const ratios = (cents as number[]).map((c) => Math.round(c / min))
+  if (ratios.some((r) => r > 100)) return null
+  const back = weightedShares(total, ratios, ratios.reduce((a, b) => a + b, 0))
+  return back.every((c, i) => c === cents[i]) ? ratios : null
+}

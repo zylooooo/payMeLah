@@ -135,3 +135,24 @@ export const expenseDetail = (o: Partial<S['ExpenseDetail']> = {}): S['ExpenseDe
   may_be_settled: false,
   ...o,
 })
+
+// ---------- Plan 3: add / edit expense ----------
+export const memberOut = (u: S['UserRef'], role: S['MemberOut']['role'] = 'member'): S['MemberOut'] => ({ ...u, role })
+export const BALI_MEMBERS: S['MembersOut'] = {
+  members: [memberOut(ASH, 'owner'), memberOut(MEI), memberOut(JUN), memberOut(KAI)],
+}
+export const currenciesOut = (o: Partial<S['CurrenciesOut']> = {}): S['CurrenciesOut'] => ({
+  default: 'SGD',
+  recent: [{ code: 'IDR', rate: '11765.12' }, { code: 'JPY', rate: '109.53' }, { code: 'MYR', rate: '3.29' }],
+  all: ['AED', 'AUD', 'IDR', 'JPY', 'MYR', 'SGD', 'USD'],
+  ...o,
+})
+/** Everything /groups/12/expenses/new loads, plus Group home (where a save lands). */
+export const addExpenseApi = (o: Record<string, unknown> = {}) => ({
+  'GET /api/me': me(),
+  'GET /api/groups/12': groupDetail(),
+  'GET /api/groups/12/members': BALI_MEMBERS,
+  'GET /api/currencies': currenciesOut(),
+  'GET /api/groups/12/expenses*': expensePage([]),
+  ...o,
+})

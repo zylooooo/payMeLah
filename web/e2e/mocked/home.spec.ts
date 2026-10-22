@@ -45,11 +45,11 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(rice).toContainText('S$63.00')
     })
 
-    test('Home has neither back button nor main button yet', async ({ page }) => {
+    test('Home has no back button; its main button is Add expense', async ({ page }) => {
       await openApp(page, { theme, api: homeApi() })
       await expect(page.getByRole('heading', { name: /Hey Ash,/ })).toBeVisible()
       await expect(page.getByTestId('back-button')).toHaveCount(0)
-      await expect(page.getByTestId('main-button')).toHaveCount(0)
+      await expect(page.getByTestId('main-button')).toHaveText('Add expense')
     })
 
     test('no activity yet shows a friendly empty line', async ({ page }) => {
@@ -106,7 +106,7 @@ for (const theme of ['light', 'dark'] as const) {
       app.setApi('GET /api/groups', homeApi()['GET /api/groups'])
       await page.getByTestId('main-button').click()
       await expect(page.getByRole('heading', { name: /Hey Ash,/ })).toBeVisible()
-      await expect(page.getByTestId('main-button')).toHaveCount(0)
+      await expect(page.getByTestId('main-button')).toHaveText('Add expense')
     })
 
     test('network failure (no response) also shows the error state', async ({ page }) => {

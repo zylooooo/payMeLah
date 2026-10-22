@@ -5,9 +5,12 @@ import { LoadingView } from '../../components/LoadingView'
 import { QueryErrorView } from '../../components/QueryErrorView'
 import { Screen } from '../../components/Screen'
 import { SectionHeader } from '../../components/SectionHeader'
-import { useBackButton } from '../../lib/telegram'
+import { useState } from 'react'
+import { useLocation } from 'wouter'
+import { useBackButton, useMainButton } from '../../lib/telegram'
 import { todayLabel } from '../../lib/time'
 import { ActivityRow } from './ActivityRow'
+import { AddExpenseGroupSheet } from './AddExpenseGroupSheet'
 import { FirstRun } from './FirstRun'
 import { GroupCard } from './GroupCard'
 import { useActivity, useGroups, useMe } from './queries'
@@ -42,6 +45,21 @@ export function Home() {
   const groups = useGroups(false)
   const activity = useActivity()
   const failed = me.error ?? groups.error ?? activity.error
+  const [, navigate] = useLocation()
+  const [picking, setPicking] = useState(false)
+  // Only once everything loaded: QueryErrorView owns the MainButton ("Try again") on error, and
+  // the button must not float over LoadingView.
+  const loaded = !failed && me.data && activity.data
+  const activeGroups = (loaded && groups.data?.groups) || []
+  useMainButton(
+    activeGroups.length === 0 || picking
+      ? null // first run / archived-only / loading / error / sheet open
+      : {
+          text: 'Add expense',
+          onClick: () =>
+            activeGroups.length === 1 ? navigate(`/groups/${activeGroups[0].id}/expenses/new`) : setPicking(true),
+        },
+  )
   if (failed)
     return (
       <QueryErrorView
@@ -117,6 +135,7 @@ export function Home() {
           )}
         </Card>
       </div>
+      <AddExpenseGroupSheet groups={activeGroups} open={picking} onOpenChange={setPicking} />
     </Screen>
   )
 }
