@@ -9,13 +9,12 @@ from bot.keyboards.balance_keyboard import BalanceKeyboard
 from bot.utils import (
     ERROR_MSG,
     can_nudge,
-    cooldown_remaining,
     get_display_name,
     h,
     rate_limit,
-    record_nudge,
     validate_chat_type,
 )
+from bot.utils.nudge import NotOwed, NudgeCooldown, NudgeUndeliverable, send_nudge, short_name
 from infrastructure import get_db
 from services import GroupService, UserService
 from services.balance_service import BalanceService
@@ -43,21 +42,14 @@ async def _get_effective_simplify(
 ) -> bool:
     """
     Determine whether to show simplified debts for this balance view.
-    Priority: in-view toggle (context) > group default > user preference.
+    Priority: in-view toggle (context) > BalanceService.effective_simplify (group, then user).
     """
-    # In-view toggle always takes precedence (set when user clicks toggle button)
     override = context.user_data.get(f"balance_simplify_{group_id}")
     if override is not None:
         return override
-
-    # No override — use the group's default setting
     group = await GroupService.get_group_by_id(db, group_id)
-    if group and group.get("simplify_debts", True):
-        return True
-
-    # Group default is off — fall back to the user's own preference
     user = await UserService.get_user_by_id(db, user_id)
-    return user.get("simplify_debts", True) if user else True
+    return BalanceService.effective_simplify(group or {}, user or {})
 
 
 @rate_limit
@@ -685,7 +677,7 @@ async def _handle_nudge_picker(query, context, data: str, user_id: int) -> None:
 
 
 async def _handle_nudge_send(query, context, data: str, nudger_id: int) -> None:
-    """Send a nudge to the selected person. DM first, group chat fallback."""
+    """Send a nudge to the selected person via the shared path (bot.utils.nudge.send_nudge)."""
     if not data or ":" not in data:
         await query.answer("Invalid nudge data.", show_alert=True)
         return
@@ -698,100 +690,44 @@ async def _handle_nudge_send(query, context, data: str, nudger_id: int) -> None:
         await query.answer("Invalid nudge data.", show_alert=True)
         return
 
-    if not can_nudge(nudger_id, nudgee_id, group_id):
-        remaining = cooldown_remaining(nudger_id, nudgee_id, group_id)
-        hours = int(remaining.total_seconds() // 3600) if remaining else 0
+    try:
+        async with get_db() as db:
+            group = await GroupService.get_group_by_id(db, group_id)
+            nudger = await UserService.get_user_by_id(db, nudger_id)
+            if not group or not nudger:
+                await query.answer("Could not load user or group info.", show_alert=True)
+                return
+            simplify = await _get_effective_simplify(db, group_id, nudger_id, context)
+            nudgee = await send_nudge(
+                db, context.bot, group=group, nudger=nudger, nudgee_id=nudgee_id, simplify=simplify
+            )
+    except NudgeCooldown as e:
+        hours = int(e.remaining.total_seconds() // 3600)
         await query.answer(
             f"You already nudged this person recently. Try again in ~{hours}h.", show_alert=True
         )
         return
+    except NotOwed:
+        await query.answer("This person doesn't currently owe you in this group.", show_alert=True)
+        return
+    except NudgeUndeliverable as e:
+        await query.answer(
+            f"Couldn't reach {e.name} — they may need to start the bot first.", show_alert=True
+        )
+        return
+    except Exception as e:
+        logger.error(f"Error sending nudge: {e}", exc_info=True)
+        await query.answer(ERROR_MSG, show_alert=True)
+        return
+
+    all_nudged = context.user_data.setdefault("recently_nudged", {})
+    recently_nudged = all_nudged.setdefault(group_id, [])
+    if nudgee_id not in recently_nudged:
+        recently_nudged.append(nudgee_id)
+
+    await query.answer(f"Nudge sent to {short_name(nudgee)}!")
 
     try:
-        async with get_db() as db:
-            group = await GroupService.get_group_by_id(db, group_id)
-            nudgee_user = await UserService.get_user_by_id(db, nudgee_id)
-            nudger_user = await UserService.get_user_by_id(db, nudger_id)
-
-        if not group or not nudgee_user or not nudger_user:
-            await query.answer("Could not load user or group info.", show_alert=True)
-            return
-
-        group_name = group.get("name", "the group")
-        nudger_name = (
-            nudger_user.get("first_name") or nudger_user.get("username") or f"User {nudger_id}"
-        )
-        nudgee_name = (
-            nudgee_user.get("first_name") or nudgee_user.get("username") or f"User {nudgee_id}"
-        )
-        currency = group.get("default_currency", "SGD")
-
-        async with get_db() as db:
-            simplify = await _get_effective_simplify(db, group_id, nudger_id, context)
-            balance = await BalanceService.get_user_balance_in_group(
-                db, group_id, nudger_id, simplify=simplify
-            )
-        owed_entry = next(
-            (d for d in balance.get("owed_by", []) if d["user_id"] == nudgee_id), None
-        )
-        if not owed_entry:
-            await query.answer(
-                "This person doesn't currently owe you in this group.", show_alert=True
-            )
-            return
-        amount_str = f"{currency} {owed_entry['amount']:,.2f}"
-
-        dm_text = (
-            f"👋 Hey! Just a reminder — you owe <b>{h(nudger_name)}</b> "
-            f"<b>{amount_str}</b> in the group <b>{h(group_name)}</b>.\n\n"
-            "Use /balances to check the group balance and settle up!"
-        )
-
-        sent_dm = False
-        try:
-            await context.bot.send_message(chat_id=nudgee_id, text=dm_text, parse_mode="HTML")
-            sent_dm = True
-        except Exception as e:
-            logger.debug(f"DM nudge to {nudgee_id} failed: {e}")
-
-        if not sent_dm:
-            telegram_chat_id = group.get("telegram_chat_id")
-            if telegram_chat_id:
-                nudgee_username = nudgee_user.get("username")
-                mention = f"@{nudgee_username}" if nudgee_username else h(nudgee_name)
-                group_text = (
-                    f"{mention} Hey! Just a reminder that you have a pending "
-                    f"balance in <b>{h(group_name)}</b>. "
-                    "Use /balances to check the group balance!"
-                )
-                try:
-                    await context.bot.send_message(
-                        chat_id=telegram_chat_id, text=group_text, parse_mode="HTML"
-                    )
-                except Exception as e:
-                    logger.debug(
-                        f"Group chat nudge to {nudgee_id} in chat {telegram_chat_id} failed: {e}"
-                    )
-                    await query.answer(
-                        f"Couldn't reach {nudgee_name} — they may need to start the bot first.",
-                        show_alert=True,
-                    )
-                    return
-            else:
-                await query.answer(
-                    f"Couldn't reach {nudgee_name} — they may need to start the bot first.",
-                    show_alert=True,
-                )
-                return
-
-        record_nudge(nudger_id, nudgee_id, group_id)
-        all_nudged = context.user_data.setdefault("recently_nudged", {})
-        recently_nudged = all_nudged.setdefault(group_id, [])
-        if nudgee_id not in recently_nudged:
-            recently_nudged.append(nudgee_id)
-
-        await query.answer(f"Nudge sent to {nudgee_name}!")
-
-        # Re-render picker with updated state
         async with get_db() as db:
             simplify_rerender = await _get_effective_simplify(db, group_id, nudger_id, context)
             balance = await BalanceService.get_user_balance_in_group(
@@ -810,10 +746,8 @@ async def _handle_nudge_send(query, context, data: str, nudger_id: int) -> None:
         await query.edit_message_text(
             "<b>Who would you like to nudge?</b>", parse_mode="HTML", reply_markup=keyboard
         )
-
     except Exception as e:
-        logger.error(f"Error sending nudge: {e}", exc_info=True)
-        await query.answer(ERROR_MSG, show_alert=True)
+        logger.error(f"Error re-rendering nudge picker: {e}", exc_info=True)
 
 
 def create_balance_callback_handler() -> CallbackQueryHandler:
