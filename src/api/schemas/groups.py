@@ -32,6 +32,7 @@ class GroupDetail(BaseModel):
     is_archived: bool
     member_count: int
     expense_count: int
+    payment_count: int
     my_net: Money  # + I'm owed, - I owe, in the group's currency
     owed_by_count: int  # people who owe me
     owes_to_count: int  # people I owe

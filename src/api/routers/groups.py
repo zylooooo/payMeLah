@@ -2,7 +2,7 @@ from fastapi import APIRouter
 
 from api.deps import CurrentUser, DbSession, Member
 from api.schemas.groups import GroupDetail, GroupList, GroupSummary
-from services import BalanceService, ExpenseService, GroupService
+from services import BalanceService, ExpenseService, GroupService, PaymentService
 
 router = APIRouter(prefix="/api", tags=["groups"])
 
@@ -22,6 +22,7 @@ async def get_group(member: Member, db: DbSession) -> GroupDetail:
     )
     members = await GroupService.get_group_members(db, group["id"])
     expense_count = await ExpenseService.get_expense_count_by_group_id(db, group["id"], user["id"])
+    payment_count = await PaymentService.count_payments(db, group["id"])
     return GroupDetail(
         id=group["id"],
         name=group["name"],
@@ -31,6 +32,7 @@ async def get_group(member: Member, db: DbSession) -> GroupDetail:
         is_archived=group["is_archived"],
         member_count=len(members),
         expense_count=expense_count,
+        payment_count=payment_count,
         my_net=balance["net_balance"],
         owed_by_count=len(balance["owed_by"]),
         owes_to_count=len(balance["owes_to"]),

@@ -86,6 +86,78 @@
         "title": "ActivityItem",
         "type": "object"
       },
+      "BalancesOut": {
+        "description": "Figma 11/12/16.",
+        "properties": {
+          "conversion_warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Conversion Warnings",
+            "type": "array"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "debts": {
+            "items": {
+              "$ref": "#/components/schemas/DebtOut"
+            },
+            "title": "Debts",
+            "type": "array"
+          },
+          "default_simplified": {
+            "title": "Default Simplified",
+            "type": "boolean"
+          },
+          "group_id": {
+            "title": "Group Id",
+            "type": "integer"
+          },
+          "group_name": {
+            "title": "Group Name",
+            "type": "string"
+          },
+          "group_simplifies": {
+            "title": "Group Simplifies",
+            "type": "boolean"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/MemberBalance"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "my": {
+            "$ref": "#/components/schemas/MyBalanceStats"
+          },
+          "simplified": {
+            "title": "Simplified",
+            "type": "boolean"
+          },
+          "simplified_count": {
+            "title": "Simplified Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "group_id",
+          "group_name",
+          "currency",
+          "simplified",
+          "default_simplified",
+          "group_simplifies",
+          "simplified_count",
+          "members",
+          "debts",
+          "my",
+          "conversion_warnings"
+        ],
+        "title": "BalancesOut",
+        "type": "object"
+      },
       "Conversion": {
         "properties": {
           "amount": {
@@ -162,6 +234,39 @@
           "rate"
         ],
         "title": "CurrencyRate",
+        "type": "object"
+      },
+      "DebtOut": {
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "from_user": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "nudge_retry_after_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nudge Retry After Seconds"
+          },
+          "to_user": {
+            "$ref": "#/components/schemas/UserRef"
+          }
+        },
+        "required": [
+          "from_user",
+          "to_user",
+          "amount",
+          "nudge_retry_after_seconds"
+        ],
+        "title": "DebtOut",
         "type": "object"
       },
       "ExpenseCategory": {
@@ -566,6 +671,10 @@
             "title": "Owes To Count",
             "type": "integer"
           },
+          "payment_count": {
+            "title": "Payment Count",
+            "type": "integer"
+          },
           "role": {
             "$ref": "#/components/schemas/GroupMemberRole"
           }
@@ -579,6 +688,7 @@
           "is_archived",
           "member_count",
           "expense_count",
+          "payment_count",
           "my_net",
           "owed_by_count",
           "owes_to_count"
@@ -738,6 +848,23 @@
         "title": "MeOut",
         "type": "object"
       },
+      "MemberBalance": {
+        "properties": {
+          "balance": {
+            "title": "Balance",
+            "type": "string"
+          },
+          "user": {
+            "$ref": "#/components/schemas/UserRef"
+          }
+        },
+        "required": [
+          "user",
+          "balance"
+        ],
+        "title": "MemberBalance",
+        "type": "object"
+      },
       "MemberOut": {
         "properties": {
           "display_name": {
@@ -788,6 +915,54 @@
         "title": "MembersOut",
         "type": "object"
       },
+      "MyBalanceStats": {
+        "properties": {
+          "net_balance": {
+            "title": "Net Balance",
+            "type": "string"
+          },
+          "total_paid": {
+            "title": "Total Paid",
+            "type": "string"
+          },
+          "total_share": {
+            "title": "Total Share",
+            "type": "string"
+          }
+        },
+        "required": [
+          "total_paid",
+          "total_share",
+          "net_balance"
+        ],
+        "title": "MyBalanceStats",
+        "type": "object"
+      },
+      "NudgeIn": {
+        "additionalProperties": false,
+        "properties": {
+          "simplified": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Simplified"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "user_id"
+        ],
+        "title": "NudgeIn",
+        "type": "object"
+      },
       "ParticipantOut": {
         "properties": {
           "is_settled": {
@@ -820,6 +995,135 @@
           "is_settled"
         ],
         "title": "ParticipantOut",
+        "type": "object"
+      },
+      "PaymentIn": {
+        "additionalProperties": false,
+        "description": "Figma 13. The caller must be one of the two (enforced by PaymentService).",
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1000000.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d{0,2}0*$",
+                "type": "string"
+              }
+            ],
+            "title": "Amount"
+          },
+          "currency": {
+            "maxLength": 3,
+            "minLength": 3,
+            "title": "Currency",
+            "type": "string"
+          },
+          "from_user_id": {
+            "title": "From User Id",
+            "type": "integer"
+          },
+          "to_user_id": {
+            "title": "To User Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "from_user_id",
+          "to_user_id",
+          "amount",
+          "currency"
+        ],
+        "title": "PaymentIn",
+        "type": "object"
+      },
+      "PaymentOut": {
+        "description": "Figma 14/15, and the payment rows in Home activity and the group feed.",
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "can_delete": {
+            "title": "Can Delete",
+            "type": "boolean"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "from_user": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "group_id": {
+            "title": "Group Id",
+            "type": "integer"
+          },
+          "group_name": {
+            "title": "Group Name",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "kind": {
+            "const": "payment",
+            "default": "payment",
+            "title": "Kind",
+            "type": "string"
+          },
+          "payment_date": {
+            "format": "date",
+            "title": "Payment Date",
+            "type": "string"
+          },
+          "to_user": {
+            "$ref": "#/components/schemas/UserRef"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "group_id",
+          "group_name",
+          "from_user",
+          "to_user",
+          "amount",
+          "currency",
+          "payment_date",
+          "created_at",
+          "can_delete"
+        ],
+        "title": "PaymentOut",
+        "type": "object"
+      },
+      "PaymentPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PaymentOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "PaymentPage",
         "type": "object"
       },
       "SplitParticipantIn": {
@@ -953,7 +1257,21 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/ActivityItem"
+                    "discriminator": {
+                      "mapping": {
+                        "expense": "#/components/schemas/ActivityItem",
+                        "payment": "#/components/schemas/PaymentOut"
+                      },
+                      "propertyName": "kind"
+                    },
+                    "oneOf": [
+                      {
+                        "$ref": "#/components/schemas/ActivityItem"
+                      },
+                      {
+                        "$ref": "#/components/schemas/PaymentOut"
+                      }
+                    ]
                   },
                   "title": "Response List Activity",
                   "type": "array"
@@ -1248,6 +1566,66 @@
         ]
       }
     },
+    "/api/groups/{group_id}/balances": {
+      "get": {
+        "operationId": "get_balances",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Group Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "simplified",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Simplified"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BalancesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Balances",
+        "tags": [
+          "balances"
+        ]
+      }
+    },
     "/api/groups/{group_id}/expenses": {
       "get": {
         "operationId": "list_group_expenses",
@@ -1427,6 +1805,172 @@
         ]
       }
     },
+    "/api/groups/{group_id}/nudges": {
+      "post": {
+        "operationId": "create_nudge",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Group Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NudgeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Nudge",
+        "tags": [
+          "balances"
+        ]
+      }
+    },
+    "/api/groups/{group_id}/payments": {
+      "get": {
+        "operationId": "list_group_payments",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Group Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Group Payments",
+        "tags": [
+          "payments"
+        ]
+      },
+      "post": {
+        "operationId": "create_payment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Group Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Payment",
+        "tags": [
+          "payments"
+        ]
+      }
+    },
     "/api/me": {
       "get": {
         "operationId": "get_me",
@@ -1445,6 +1989,85 @@
         "summary": "Get Me",
         "tags": [
           "me"
+        ]
+      }
+    },
+    "/api/payments/{payment_id}": {
+      "delete": {
+        "operationId": "delete_payment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "payment_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Payment Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Payment",
+        "tags": [
+          "payments"
+        ]
+      },
+      "get": {
+        "operationId": "get_payment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "payment_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Payment Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Payment",
+        "tags": [
+          "payments"
         ]
       }
     }

@@ -2,6 +2,8 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from unittest.mock import AsyncMock, patch
 
+import pytest
+
 from tests.api_helpers import USER, api_client
 
 ROW = {
@@ -16,6 +18,41 @@ ROW = {
     "my_net": Decimal("-8.1"),
     "created_at": datetime(2026, 9, 26, 8, tzinfo=timezone.utc),
 }
+
+
+@pytest.fixture(autouse=True)
+def payments():
+    """Plan 4: /activity also reads payments; empty unless a test says otherwise."""
+    with patch("api.routers.me.PaymentService.list_payments", AsyncMock(return_value=[])) as m:
+        yield m
+
+
+@patch("api.routers.me.ExpenseService.get_user_activity", new_callable=AsyncMock)
+async def test_activity_merges_payments_newest_first(svc, payments):
+    svc.return_value = [ROW]  # created 2026-09-26 08:00 UTC
+    payments.return_value = [
+        {
+            "id": 55,
+            "group_id": 14,
+            "group_name": "Friday Makan",
+            "from_user_id": 1002,
+            "to_user_id": 1001,
+            "from_user": {"id": 1002, "first_name": "Jun", "last_name": None, "username": None},
+            "to_user": {"id": 1001, "first_name": "Ash", "last_name": None, "username": "ash"},
+            "amount": Decimal("24"),
+            "currency": "SGD",
+            "payment_date": "2026-09-26",
+            "created_at": datetime(2026, 9, 26, 9, tzinfo=timezone.utc),
+        }
+    ]
+    async with api_client(USER) as c:
+        r = await c.get("/api/activity", params={"limit": 5})
+    first, second = r.json()
+    assert (first["kind"], first["id"], first["amount"]) == ("payment", 55, "24.00")
+    assert first["from_user"]["display_name"] == "Jun"
+    assert first["can_delete"] is True
+    assert second["kind"] == "expense"
+    assert payments.await_args.kwargs == {"limit": 5, "member_id": 1001}
 
 
 @patch("api.routers.me.ExpenseService.get_user_activity", new_callable=AsyncMock)

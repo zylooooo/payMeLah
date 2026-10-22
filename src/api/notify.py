@@ -100,3 +100,29 @@ def expense_saved_message(
             payer = h(names.get(expense["payer_id"], "someone"))
             lines.append(f"Each owes {payer} {money_text(shares[0], currency)}")
     return "\n".join(lines), group_buttons(group)
+
+
+def _party(payment: dict, side: str) -> str:
+    """Escaped name of the payer ("from") or recipient ("to"); tolerates a missing user row."""
+    return get_display_name(payment[f"{side}_user"] or {"id": payment[f"{side}_user_id"]})
+
+
+def payment_recorded_message(
+    payment: dict, payer_settled: bool
+) -> tuple[str, list[tuple[str, str]]]:
+    payer = _party(payment, "from")
+    text = f"<b>{payer} paid {_party(payment, 'to')} {money_text(payment['amount'], payment['currency'])}</b>"
+    if payer_settled:
+        text += f"\n{payer} is all square now. Shiok."
+    return text, [("View payment", startapp_url(f"p{payment['id']}"))]
+
+
+def payment_undone_message(
+    group: dict, actor: dict, payment: dict
+) -> tuple[str, list[tuple[str, str]]]:
+    text = (
+        f"<b>{get_display_name(actor)} undid a payment</b>\n"
+        f"{_party(payment, 'from')} → {_party(payment, 'to')} "
+        f"{money_text(payment['amount'], payment['currency'])} is back in the balances."
+    )
+    return text, [("Balances", startapp_url(f"g{group['id']}_bal"))]

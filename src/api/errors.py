@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from shared import (
+    DuplicatePaymentException,
     ExpenseNotEditableException,
     ExpenseNotFoundException,
     ExpenseValidationException,
@@ -16,6 +17,8 @@ from shared import (
     GroupNotFoundException,
     InvalidSplitException,
     OutstandingBalanceException,
+    PaymentNotFoundException,
+    PaymentValidationException,
     UnauthorizedActionException,
     UnauthorizedGroupJoinException,
     UserNotFoundException,
@@ -49,6 +52,9 @@ EXCEPTION_MAP: dict[type[Exception], tuple[int, str]] = {
     GroupMemberAlreadyExistsException: (409, "conflict"),
     InvalidSplitException: (422, "validation"),
     ExpenseValidationException: (422, "validation"),
+    PaymentNotFoundException: (404, "not_found"),
+    PaymentValidationException: (422, "validation"),
+    DuplicatePaymentException: (409, "conflict"),
 }
 
 _HTTP_CODES = {401: "unauthorized", 403: "forbidden", 404: "not_found", 405: "method_not_allowed"}

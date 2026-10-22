@@ -91,6 +91,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/groups/{group_id}/balances": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Balances */
+        get: operations["get_balances"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/groups/{group_id}/expenses": {
         parameters: {
             query?: never;
@@ -126,6 +143,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/groups/{group_id}/nudges": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Nudge */
+        post: operations["create_nudge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/groups/{group_id}/payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Group Payments */
+        get: operations["list_group_payments"];
+        put?: never;
+        /** Create Payment */
+        post: operations["create_payment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/me": {
         parameters: {
             query?: never;
@@ -138,6 +190,24 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/payments/{payment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Payment */
+        get: operations["get_payment"];
+        put?: never;
+        post?: never;
+        /** Delete Payment */
+        delete: operations["delete_payment"];
         options?: never;
         head?: never;
         patch?: never;
@@ -169,13 +239,40 @@ export interface components {
             /** Id */
             id: number;
             /**
-             * Kind
-             * @constant
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
              */
             kind: "expense";
             /** My Net */
             my_net: string;
             payer: components["schemas"]["UserRef"] | null;
+        };
+        /**
+         * BalancesOut
+         * @description Figma 11/12/16.
+         */
+        BalancesOut: {
+            /** Conversion Warnings */
+            conversion_warnings: string[];
+            /** Currency */
+            currency: string;
+            /** Debts */
+            debts: components["schemas"]["DebtOut"][];
+            /** Default Simplified */
+            default_simplified: boolean;
+            /** Group Id */
+            group_id: number;
+            /** Group Name */
+            group_name: string;
+            /** Group Simplifies */
+            group_simplifies: boolean;
+            /** Members */
+            members: components["schemas"]["MemberBalance"][];
+            my: components["schemas"]["MyBalanceStats"];
+            /** Simplified */
+            simplified: boolean;
+            /** Simplified Count */
+            simplified_count: number;
         };
         /** Conversion */
         Conversion: {
@@ -201,6 +298,15 @@ export interface components {
             code: string;
             /** Rate */
             rate: string | null;
+        };
+        /** DebtOut */
+        DebtOut: {
+            /** Amount */
+            amount: string;
+            from_user: components["schemas"]["UserRef"];
+            /** Nudge Retry After Seconds */
+            nudge_retry_after_seconds: number | null;
+            to_user: components["schemas"]["UserRef"];
         };
         /**
          * ExpenseCategory
@@ -351,6 +457,8 @@ export interface components {
             owed_by_count: number;
             /** Owes To Count */
             owes_to_count: number;
+            /** Payment Count */
+            payment_count: number;
             role: components["schemas"]["GroupMemberRole"];
         };
         /** GroupList */
@@ -408,6 +516,12 @@ export interface components {
             /** Username */
             username: string | null;
         };
+        /** MemberBalance */
+        MemberBalance: {
+            /** Balance */
+            balance: string;
+            user: components["schemas"]["UserRef"];
+        };
         /** MemberOut */
         MemberOut: {
             /** Display Name */
@@ -426,6 +540,22 @@ export interface components {
             /** Members */
             members: components["schemas"]["MemberOut"][];
         };
+        /** MyBalanceStats */
+        MyBalanceStats: {
+            /** Net Balance */
+            net_balance: string;
+            /** Total Paid */
+            total_paid: string;
+            /** Total Share */
+            total_share: string;
+        };
+        /** NudgeIn */
+        NudgeIn: {
+            /** Simplified */
+            simplified?: boolean | null;
+            /** User Id */
+            user_id: number;
+        };
         /** ParticipantOut */
         ParticipantOut: {
             /** Is Settled */
@@ -435,6 +565,62 @@ export interface components {
             /** Share */
             share: string;
             user: components["schemas"]["UserRef"];
+        };
+        /**
+         * PaymentIn
+         * @description Figma 13. The caller must be one of the two (enforced by PaymentService).
+         */
+        PaymentIn: {
+            /** Amount */
+            amount: number | string;
+            /** Currency */
+            currency: string;
+            /** From User Id */
+            from_user_id: number;
+            /** To User Id */
+            to_user_id: number;
+        };
+        /**
+         * PaymentOut
+         * @description Figma 14/15, and the payment rows in Home activity and the group feed.
+         */
+        PaymentOut: {
+            /** Amount */
+            amount: string;
+            /** Can Delete */
+            can_delete: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Currency */
+            currency: string;
+            from_user: components["schemas"]["UserRef"];
+            /** Group Id */
+            group_id: number;
+            /** Group Name */
+            group_name: string;
+            /** Id */
+            id: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "payment";
+            /**
+             * Payment Date
+             * Format: date
+             */
+            payment_date: string;
+            to_user: components["schemas"]["UserRef"];
+        };
+        /** PaymentPage */
+        PaymentPage: {
+            /** Items */
+            items: components["schemas"]["PaymentOut"][];
+            /** Total */
+            total: number;
         };
         /** SplitParticipantIn */
         SplitParticipantIn: {
@@ -491,7 +677,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ActivityItem"][];
+                    "application/json": (components["schemas"]["ActivityItem"] | components["schemas"]["PaymentOut"])[];
                 };
             };
             /** @description Validation Error */
@@ -693,6 +879,39 @@ export interface operations {
             };
         };
     };
+    get_balances: {
+        parameters: {
+            query?: {
+                simplified?: boolean | null;
+            };
+            header?: never;
+            path: {
+                group_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BalancesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_group_expenses: {
         parameters: {
             query?: {
@@ -794,6 +1013,108 @@ export interface operations {
             };
         };
     };
+    create_nudge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NudgeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_group_payments: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                group_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_payment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaymentIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_me: {
         parameters: {
             query?: never;
@@ -810,6 +1131,66 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MeOut"];
+                };
+            };
+        };
+    };
+    get_payment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                payment_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_payment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                payment_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
