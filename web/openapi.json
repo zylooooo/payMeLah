@@ -109,6 +109,61 @@
         "title": "Conversion",
         "type": "object"
       },
+      "CurrenciesOut": {
+        "properties": {
+          "all": {
+            "items": {
+              "type": "string"
+            },
+            "title": "All",
+            "type": "array"
+          },
+          "default": {
+            "title": "Default",
+            "type": "string"
+          },
+          "recent": {
+            "items": {
+              "$ref": "#/components/schemas/CurrencyRate"
+            },
+            "title": "Recent",
+            "type": "array"
+          }
+        },
+        "required": [
+          "default",
+          "recent",
+          "all"
+        ],
+        "title": "CurrenciesOut",
+        "type": "object"
+      },
+      "CurrencyRate": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "rate": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate"
+          }
+        },
+        "required": [
+          "code",
+          "rate"
+        ],
+        "title": "CurrencyRate",
+        "type": "object"
+      },
       "ExpenseCategory": {
         "description": "Enumeration of possible categories for an expense.",
         "enum": [
@@ -259,6 +314,72 @@
         "title": "ExpenseDetail",
         "type": "object"
       },
+      "ExpenseIn": {
+        "additionalProperties": false,
+        "description": "Body of POST /groups/{id}/expenses and PATCH /expenses/{id} (edit sends the whole expense).",
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1000000.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d{0,2}0*$",
+                "type": "string"
+              }
+            ],
+            "title": "Amount"
+          },
+          "category": {
+            "$ref": "#/components/schemas/ExpenseCategory"
+          },
+          "currency": {
+            "maxLength": 3,
+            "minLength": 3,
+            "title": "Currency",
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "maxLength": 1000,
+            "title": "Description",
+            "type": "string"
+          },
+          "expense_date": {
+            "format": "date",
+            "title": "Expense Date",
+            "type": "string"
+          },
+          "participants": {
+            "items": {
+              "$ref": "#/components/schemas/SplitParticipantIn"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Participants",
+            "type": "array"
+          },
+          "payer_id": {
+            "title": "Payer Id",
+            "type": "integer"
+          },
+          "split_type": {
+            "$ref": "#/components/schemas/ExpenseSplitType"
+          }
+        },
+        "required": [
+          "amount",
+          "currency",
+          "category",
+          "payer_id",
+          "split_type",
+          "participants"
+        ],
+        "title": "ExpenseIn",
+        "type": "object"
+      },
       "ExpenseListItem": {
         "description": "One row of the Group home feed (Figma 02).",
         "properties": {
@@ -364,6 +485,24 @@
           "total"
         ],
         "title": "ExpensePage",
+        "type": "object"
+      },
+      "ExpenseSavedOut": {
+        "properties": {
+          "group_id": {
+            "title": "Group Id",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "group_id"
+        ],
+        "title": "ExpenseSavedOut",
         "type": "object"
       },
       "ExpenseSplitType": {
@@ -599,6 +738,56 @@
         "title": "MeOut",
         "type": "object"
       },
+      "MemberOut": {
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "role": {
+            "$ref": "#/components/schemas/GroupMemberRole"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          }
+        },
+        "required": [
+          "id",
+          "display_name",
+          "role"
+        ],
+        "title": "MemberOut",
+        "type": "object"
+      },
+      "MembersOut": {
+        "description": "Plan 3 needs only the people; Plan 5 adds currency, invite link and balances.",
+        "properties": {
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/MemberOut"
+            },
+            "title": "Members",
+            "type": "array"
+          }
+        },
+        "required": [
+          "members"
+        ],
+        "title": "MembersOut",
+        "type": "object"
+      },
       "ParticipantOut": {
         "properties": {
           "is_settled": {
@@ -631,6 +820,37 @@
           "is_settled"
         ],
         "title": "ParticipantOut",
+        "type": "object"
+      },
+      "SplitParticipantIn": {
+        "additionalProperties": false,
+        "properties": {
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1000000.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d{0,2}0*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "user_id"
+        ],
+        "title": "SplitParticipantIn",
         "type": "object"
       },
       "UserRef": {
@@ -759,6 +979,57 @@
         ]
       }
     },
+    "/api/currencies": {
+      "get": {
+        "operationId": "list_currencies",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "group_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2147483647,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Group Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CurrenciesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Currencies",
+        "tags": [
+          "currencies"
+        ]
+      }
+    },
     "/api/expenses/{expense_id}": {
       "delete": {
         "operationId": "delete_expense",
@@ -833,6 +1104,58 @@
           }
         },
         "summary": "Get Expense",
+        "tags": [
+          "expenses"
+        ]
+      },
+      "patch": {
+        "operationId": "update_expense",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "expense_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Expense Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpenseIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExpenseSavedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Expense",
         "tags": [
           "expenses"
         ]
@@ -1005,6 +1328,102 @@
         "summary": "List Group Expenses",
         "tags": [
           "expenses"
+        ]
+      },
+      "post": {
+        "operationId": "create_expense",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Group Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpenseIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExpenseSavedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Expense",
+        "tags": [
+          "expenses"
+        ]
+      }
+    },
+    "/api/groups/{group_id}/members": {
+      "get": {
+        "operationId": "list_members",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Group Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MembersOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Members",
+        "tags": [
+          "members"
         ]
       }
     },

@@ -6,6 +6,7 @@ import json
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, contextmanager
+from decimal import Decimal
 from unittest.mock import AsyncMock, patch
 from urllib.parse import urlencode
 
@@ -65,6 +66,26 @@ def group_row(id: int = 12, **overrides) -> dict:
         "is_archived": False,
         **overrides,
     }
+
+
+def expense_row(id: int = 1, **overrides) -> dict:
+    """ExpenseService.get_expense_by_id / get_expenses_by_group_id-shaped dict."""
+    row = {
+        "id": id,
+        "group_id": 12,
+        "description": "Grab to airport",
+        "amount": Decimal("32.40"),
+        "currency": "SGD",
+        "payer_id": OTHER["id"],
+        "expense_date": "2026-09-26",
+        "category": "transport",
+        "split_type": "equal",
+        "created_by": OTHER["id"],
+        "created_at": "2026-09-26T06:40:00+00:00",
+        "updated_at": "2026-09-26T06:40:00+00:00",
+        "is_settled": False,
+    }
+    return {**row, **overrides}
 
 
 @asynccontextmanager

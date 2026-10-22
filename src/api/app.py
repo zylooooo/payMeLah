@@ -11,7 +11,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from telegram import Update
 
 from api.errors import register_error_handlers
-from api.routers import expenses, groups, me
+from api.routers import currencies, expenses, groups, me, members
 from bot.bot import build_application
 from bot.config import setup_commands
 from config import BOT_DISABLED, ENV, WEB_DIST, WEBHOOK_SECRET, WEBHOOK_URL
@@ -19,7 +19,13 @@ from infrastructure import close_db
 
 logger = logging.getLogger(__name__)
 
-ROUTERS: list[APIRouter] = [me.router, groups.router, expenses.router]
+ROUTERS: list[APIRouter] = [
+    me.router,
+    groups.router,
+    expenses.router,
+    members.router,
+    currencies.router,
+]
 
 # frame-ancestors: Telegram Web (K/A) iframes the app; native clients use a webview.
 # img-src t.me: Telegram profile photos.

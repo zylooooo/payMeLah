@@ -7,6 +7,7 @@ from telegram import Bot, InlineKeyboardButton, InlineKeyboardMarkup
 
 from bot.utils import get_display_name, h
 from config import BOT_NAME, MINIAPP_SHORT_NAME
+from services import SplitCalculator
 
 logger = logging.getLogger(__name__)
 
@@ -61,3 +62,41 @@ def expense_deleted_message(
         f"{money_text(expense['amount'], expense['currency'])} · balances updated"
     )
     return text, group_buttons(group)
+
+
+_SPLIT_WORDS = {
+    "equal": "split equally",
+    "exact": "split by exact amounts",
+    "percentage": "split by percentage",
+    "custom": "split by shares",
+}
+
+
+def expense_saved_message(
+    verb: str,
+    group: dict,
+    actor: dict,
+    expense: dict,
+    names: dict[int, str],
+    participant_ids: list[int],
+) -> tuple[str, list[tuple[str, str]]]:
+    """Figma 32: '<b>Mei added Grab to airport</b>'. `names` are plain text; escaped here."""
+    amount, currency = Decimal(expense["amount"]), expense["currency"]
+    split_type = str(getattr(expense["split_type"], "value", expense["split_type"]))
+    what = h(expense["description"]) if expense.get("description") else "an expense"
+    n = len(participant_ids)
+    how = (
+        f"all on {h(names.get(participant_ids[0], 'someone'))}"
+        if n == 1
+        else f"{_SPLIT_WORDS[split_type]} between {n}"
+    )
+    lines = [
+        f"<b>{get_display_name(actor)} {verb} {what}</b>",
+        f"{money_text(amount, currency)} · {how}",
+    ]
+    if split_type == "equal" and n > 1:
+        shares = SplitCalculator.calculate_equal_split(amount, n)
+        if len(set(shares)) == 1:  # skip "each" when remainder cents make shares differ
+            payer = h(names.get(expense["payer_id"], "someone"))
+            lines.append(f"Each owes {payer} {money_text(shares[0], currency)}")
+    return "\n".join(lines), group_buttons(group)

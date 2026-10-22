@@ -21,6 +21,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/currencies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Currencies */
+        get: operations["list_currencies"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/expenses/{expense_id}": {
         parameters: {
             query?: never;
@@ -36,7 +53,8 @@ export interface paths {
         delete: operations["delete_expense"];
         options?: never;
         head?: never;
-        patch?: never;
+        /** Update Expense */
+        patch: operations["update_expense"];
         trace?: never;
     };
     "/api/groups": {
@@ -82,6 +100,24 @@ export interface paths {
         };
         /** List Group Expenses */
         get: operations["list_group_expenses"];
+        put?: never;
+        /** Create Expense */
+        post: operations["create_expense"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/groups/{group_id}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Members */
+        get: operations["list_members"];
         put?: never;
         post?: never;
         delete?: never;
@@ -150,6 +186,22 @@ export interface components {
             /** Rate */
             rate: string;
         };
+        /** CurrenciesOut */
+        CurrenciesOut: {
+            /** All */
+            all: string[];
+            /** Default */
+            default: string;
+            /** Recent */
+            recent: components["schemas"]["CurrencyRate"][];
+        };
+        /** CurrencyRate */
+        CurrencyRate: {
+            /** Code */
+            code: string;
+            /** Rate */
+            rate: string | null;
+        };
         /**
          * ExpenseCategory
          * @description Enumeration of possible categories for an expense.
@@ -200,6 +252,32 @@ export interface components {
             split_type: components["schemas"]["ExpenseSplitType"];
         };
         /**
+         * ExpenseIn
+         * @description Body of POST /groups/{id}/expenses and PATCH /expenses/{id} (edit sends the whole expense).
+         */
+        ExpenseIn: {
+            /** Amount */
+            amount: number | string;
+            category: components["schemas"]["ExpenseCategory"];
+            /** Currency */
+            currency: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /**
+             * Expense Date
+             * Format: date
+             */
+            expense_date?: string;
+            /** Participants */
+            participants: components["schemas"]["SplitParticipantIn"][];
+            /** Payer Id */
+            payer_id: number;
+            split_type: components["schemas"]["ExpenseSplitType"];
+        };
+        /**
          * ExpenseListItem
          * @description One row of the Group home feed (Figma 02).
          */
@@ -234,6 +312,13 @@ export interface components {
             items: components["schemas"]["ExpenseListItem"][];
             /** Total */
             total: number;
+        };
+        /** ExpenseSavedOut */
+        ExpenseSavedOut: {
+            /** Group Id */
+            group_id: number;
+            /** Id */
+            id: number;
         };
         /**
          * ExpenseSplitType
@@ -323,6 +408,24 @@ export interface components {
             /** Username */
             username: string | null;
         };
+        /** MemberOut */
+        MemberOut: {
+            /** Display Name */
+            display_name: string;
+            /** Id */
+            id: number;
+            role: components["schemas"]["GroupMemberRole"];
+            /** Username */
+            username?: string | null;
+        };
+        /**
+         * MembersOut
+         * @description Plan 3 needs only the people; Plan 5 adds currency, invite link and balances.
+         */
+        MembersOut: {
+            /** Members */
+            members: components["schemas"]["MemberOut"][];
+        };
         /** ParticipantOut */
         ParticipantOut: {
             /** Is Settled */
@@ -332,6 +435,13 @@ export interface components {
             /** Share */
             share: string;
             user: components["schemas"]["UserRef"];
+        };
+        /** SplitParticipantIn */
+        SplitParticipantIn: {
+            /** User Id */
+            user_id: number;
+            /** Value */
+            value?: number | string | null;
         };
         /** UserRef */
         UserRef: {
@@ -395,6 +505,37 @@ export interface operations {
             };
         };
     };
+    list_currencies: {
+        parameters: {
+            query?: {
+                group_id?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CurrenciesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_expense: {
         parameters: {
             query?: never;
@@ -443,6 +584,41 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_expense: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                expense_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExpenseIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExpenseSavedOut"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -539,6 +715,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ExpensePage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_expense: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExpenseIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExpenseSavedOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_members: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MembersOut"];
                 };
             };
             /** @description Validation Error */

@@ -3,31 +3,11 @@ from unittest.mock import ANY, AsyncMock, patch
 
 from models import GroupMemberRole
 from shared import ExpenseNotFoundException, UnauthorizedActionException
-from tests.api_helpers import OTHER, USER, api_client, as_member, user_row
+from tests.api_helpers import OTHER, USER, api_client, as_member, expense_row, user_row
 
 SVC = "api.routers.expenses.ExpenseService"
 USERS = "api.routers.expenses.UserService.get_user_by_id"
 CURRENCY = "api.routers.expenses.CurrencyService.describe_conversion"
-
-
-def expense_row(id: int = 1, **overrides) -> dict:
-    """ExpenseService.get_expense_by_id / get_expenses_by_group_id-shaped dict."""
-    row = {
-        "id": id,
-        "group_id": 12,
-        "description": "Grab to airport",
-        "amount": Decimal("32.40"),
-        "currency": "SGD",
-        "payer_id": OTHER["id"],
-        "expense_date": "2026-09-26",
-        "category": "transport",
-        "split_type": "equal",
-        "created_by": OTHER["id"],
-        "created_at": "2026-09-26T06:40:00+00:00",
-        "updated_at": "2026-09-26T06:40:00+00:00",
-        "is_settled": False,
-    }
-    return {**row, **overrides}
 
 
 # ---------- GET /api/groups/{group_id}/expenses ----------

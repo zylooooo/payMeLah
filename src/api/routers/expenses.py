@@ -2,11 +2,18 @@ from fastapi import APIRouter, BackgroundTasks
 
 from api.deps import CurrentUser, DbSession, Member, TgBot, require_member
 from api.errors import ApiError, not_found
-from api.notify import expense_deleted_message, notify_group
-from api.schemas.common import Limit, Offset, PathId, UserRef
-from api.schemas.expenses import ExpenseDetail, ExpenseListItem, ExpensePage, ParticipantOut
+from api.notify import expense_deleted_message, expense_saved_message, notify_group
+from api.schemas.common import Limit, Offset, PathId, UserRef, display_name
+from api.schemas.expenses import (
+    ExpenseDetail,
+    ExpenseIn,
+    ExpenseListItem,
+    ExpensePage,
+    ExpenseSavedOut,
+    ParticipantOut,
+)
 from models import ExpenseCategory
-from services import CurrencyService, ExpenseService, UserService
+from services import CurrencyService, ExpenseService, GroupService, UserService
 from shared import ExpenseNotFoundException
 
 router = APIRouter(prefix="/api", tags=["expenses"])
@@ -112,3 +119,58 @@ async def delete_expense(
     await ExpenseService.delete_expense(db, expense_id, user["id"])
     text, buttons = expense_deleted_message(member.group, user, expense)
     background_tasks.add_task(notify_group, bot, member.group["telegram_chat_id"], text, buttons)
+
+
+async def _member_names(db, group_id: int, body: ExpenseIn) -> dict[int, str]:
+    """Plain-text names of the group's members; 422 if the payer or a participant isn't one."""
+    rows = await GroupService.get_group_members_with_details(db, group_id)
+    names = {row["user_id"]: display_name(row) for row in rows}
+    strangers = ({body.payer_id} | {p.user_id for p in body.participants}) - names.keys()
+    if strangers:
+        raise ApiError(
+            422,
+            "validation",
+            "Payer and participants must be members of this group.",
+            {"user_ids": sorted(strangers)},
+        )
+    return names
+
+
+@router.post("/groups/{group_id}/expenses", response_model=ExpenseSavedOut, status_code=201)
+async def create_expense(
+    group_id: PathId,
+    body: ExpenseIn,
+    member: Member,
+    db: DbSession,
+    bot: TgBot,
+    background_tasks: BackgroundTasks,
+) -> dict:
+    names = await _member_names(db, group_id, body)
+    # ponytail: returns {id, group_id}, not ExpenseDetail; return ExpenseDetail if a screen needs it without a refetch
+    expense = await ExpenseService.create_expense(
+        db, {**body.to_service(), "group_id": group_id, "created_by": member.user["id"]}
+    )
+    text, buttons = expense_saved_message(
+        "added", member.group, member.user, expense, names, [p.user_id for p in body.participants]
+    )
+    background_tasks.add_task(notify_group, bot, member.group["telegram_chat_id"], text, buttons)
+    return expense
+
+
+@router.patch("/expenses/{expense_id}", response_model=ExpenseSavedOut)
+async def update_expense(
+    expense_id: PathId,
+    body: ExpenseIn,
+    user: CurrentUser,
+    db: DbSession,
+    bot: TgBot,
+    background_tasks: BackgroundTasks,
+) -> dict:
+    current, member = await _member_expense(db, expense_id, user)
+    names = await _member_names(db, current["group_id"], body)
+    expense = await ExpenseService.update_expense(db, expense_id, body.to_service(), user["id"])
+    text, buttons = expense_saved_message(
+        "edited", member.group, user, expense, names, [p.user_id for p in body.participants]
+    )
+    background_tasks.add_task(notify_group, bot, member.group["telegram_chat_id"], text, buttons)
+    return expense
