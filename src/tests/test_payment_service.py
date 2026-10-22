@@ -2,16 +2,24 @@
 Unit tests for PaymentService.record_payment and delete_payment.
 Tests validation rules and authorization without a real database.
 """
+
 from decimal import Decimal
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 from services.payment_service import PaymentService
-from shared import GroupMemberNotFoundException, UnauthorizedActionException
+from shared import (
+    DuplicatePaymentException,
+    GroupMemberNotFoundException,
+    PaymentNotFoundException,
+    PaymentValidationException,
+    UnauthorizedActionException,
+)
 
 PAYER_ID = 1
 RECIPIENT_ID = 2
+STRANGER_ID = 3
 GROUP_ID = 10
 CURRENCY = "SGD"
 
@@ -22,11 +30,18 @@ def _make_member_mock(user_id: int) -> MagicMock:
     return m
 
 
-def _make_payment_mock(payment_id: int, from_user_id: int) -> MagicMock:
+def _make_payment_mock(
+    payment_id: int, from_user_id: int, to_user_id: int = RECIPIENT_ID
+) -> MagicMock:
     p = MagicMock()
     p.id = payment_id
     p.from_user_id = from_user_id
-    p.to_dict.return_value = {'id': payment_id, 'from_user_id': from_user_id}
+    p.to_user_id = to_user_id
+    p.to_dict.return_value = {
+        "id": payment_id,
+        "from_user_id": from_user_id,
+        "to_user_id": to_user_id,
+    }
     return p
 
 
@@ -50,28 +65,28 @@ def _make_db(payer_member=None, recipient_member=None) -> AsyncMock:
     recipient_result.scalar_one_or_none.return_value = recipient_member
 
     db.execute.side_effect = [no_dup_result, payer_result, recipient_result]
+    db.add = MagicMock()  # Session.add is sync; an AsyncMock here warns "never awaited"
     return db
 
 
 class TestRecordPayment:
-
     @pytest.mark.asyncio
     async def test_records_valid_payment(self):
         """Happy path: both users are members, amount is positive."""
         db = _make_db(
             payer_member=_make_member_mock(PAYER_ID),
-            recipient_member=_make_member_mock(RECIPIENT_ID)
+            recipient_member=_make_member_mock(RECIPIENT_ID),
         )
         # db.refresh is a no-op; Payment.__init__ sets attributes so to_dict() works
         db.refresh = AsyncMock(return_value=None)
 
         result = await PaymentService.record_payment(
-            db, GROUP_ID, PAYER_ID, RECIPIENT_ID, Decimal('50.00'), CURRENCY
+            db, GROUP_ID, PAYER_ID, RECIPIENT_ID, Decimal("50.00"), CURRENCY
         )
 
         db.add.assert_called_once()
         db.commit.assert_awaited_once()
-        assert result['from_user_id'] == PAYER_ID
+        assert result["from_user_id"] == PAYER_ID
 
     @pytest.mark.asyncio
     async def test_raises_if_paying_self(self):
@@ -79,7 +94,7 @@ class TestRecordPayment:
         db = AsyncMock()
         with pytest.raises(ValueError, match="yourself"):
             await PaymentService.record_payment(
-                db, GROUP_ID, PAYER_ID, PAYER_ID, Decimal('10.00'), CURRENCY
+                db, GROUP_ID, PAYER_ID, PAYER_ID, Decimal("10.00"), CURRENCY
             )
         db.execute.assert_not_called()
 
@@ -89,7 +104,7 @@ class TestRecordPayment:
         db = AsyncMock()
         with pytest.raises(ValueError, match="greater than zero"):
             await PaymentService.record_payment(
-                db, GROUP_ID, PAYER_ID, RECIPIENT_ID, Decimal('0.00'), CURRENCY
+                db, GROUP_ID, PAYER_ID, RECIPIENT_ID, Decimal("0.00"), CURRENCY
             )
         db.execute.assert_not_called()
 
@@ -98,7 +113,7 @@ class TestRecordPayment:
         db = AsyncMock()
         with pytest.raises(ValueError, match="greater than zero"):
             await PaymentService.record_payment(
-                db, GROUP_ID, PAYER_ID, RECIPIENT_ID, Decimal('-5.00'), CURRENCY
+                db, GROUP_ID, PAYER_ID, RECIPIENT_ID, Decimal("-5.00"), CURRENCY
             )
 
     @pytest.mark.asyncio
@@ -107,7 +122,7 @@ class TestRecordPayment:
         db = _make_db(payer_member=None, recipient_member=_make_member_mock(RECIPIENT_ID))
         with pytest.raises(GroupMemberNotFoundException, match=str(PAYER_ID)):
             await PaymentService.record_payment(
-                db, GROUP_ID, PAYER_ID, RECIPIENT_ID, Decimal('20.00'), CURRENCY
+                db, GROUP_ID, PAYER_ID, RECIPIENT_ID, Decimal("20.00"), CURRENCY
             )
         db.commit.assert_not_awaited()
 
@@ -117,13 +132,61 @@ class TestRecordPayment:
         db = _make_db(payer_member=_make_member_mock(PAYER_ID), recipient_member=None)
         with pytest.raises(GroupMemberNotFoundException, match=str(RECIPIENT_ID)):
             await PaymentService.record_payment(
-                db, GROUP_ID, PAYER_ID, RECIPIENT_ID, Decimal('20.00'), CURRENCY
+                db, GROUP_ID, PAYER_ID, RECIPIENT_ID, Decimal("20.00"), CURRENCY
             )
         db.commit.assert_not_awaited()
 
+    async def test_self_payment_is_a_payment_validation_error(self):
+        db = AsyncMock()
+        with pytest.raises(PaymentValidationException, match="yourself"):
+            await PaymentService.record_payment(
+                db, GROUP_ID, PAYER_ID, PAYER_ID, Decimal("10.00"), CURRENCY
+            )
+
+    async def test_duplicate_is_a_duplicate_payment_error(self):
+        db = AsyncMock()
+        dup = MagicMock()
+        dup.scalar_one_or_none.return_value = _make_payment_mock(9, PAYER_ID)
+        db.execute.return_value = dup
+        with pytest.raises(DuplicatePaymentException, match="identical payment"):
+            await PaymentService.record_payment(
+                db, GROUP_ID, PAYER_ID, RECIPIENT_ID, Decimal("10.00"), CURRENCY
+            )
+        db.commit.assert_not_awaited()
+
+    async def test_recorder_must_be_payer_or_recipient(self):
+        db = AsyncMock()
+        with pytest.raises(UnauthorizedActionException, match="made or received"):
+            await PaymentService.record_payment(
+                db,
+                GROUP_ID,
+                PAYER_ID,
+                RECIPIENT_ID,
+                Decimal("10.00"),
+                CURRENCY,
+                recorded_by=STRANGER_ID,
+            )
+        db.execute.assert_not_called()
+
+    async def test_recipient_may_record_what_they_received(self):
+        db = _make_db(
+            payer_member=_make_member_mock(PAYER_ID),
+            recipient_member=_make_member_mock(RECIPIENT_ID),
+        )
+        result = await PaymentService.record_payment(
+            db,
+            GROUP_ID,
+            PAYER_ID,
+            RECIPIENT_ID,
+            Decimal("18.20"),
+            CURRENCY,
+            recorded_by=RECIPIENT_ID,
+        )
+        assert result["to_user_id"] == RECIPIENT_ID
+        db.commit.assert_awaited_once()
+
 
 class TestDeletePayment:
-
     def _make_delete_db(self, payment=None) -> AsyncMock:
         db = AsyncMock()
         result = MagicMock()
@@ -131,35 +194,112 @@ class TestDeletePayment:
         db.execute.return_value = result
         return db
 
-    @pytest.mark.asyncio
     async def test_payer_can_delete_own_payment(self):
-        """The payer (from_user_id) can delete their own payment."""
         payment = _make_payment_mock(1, PAYER_ID)
         db = self._make_delete_db(payment)
 
-        result = await PaymentService.delete_payment(db, payment_id=1, requesting_user_id=PAYER_ID)
-
-        assert result is True
+        assert (
+            await PaymentService.delete_payment(db, payment_id=1, requesting_user_id=PAYER_ID)
+            is True
+        )
         db.delete.assert_awaited_once_with(payment)
         db.commit.assert_awaited_once()
 
-    @pytest.mark.asyncio
-    async def test_non_payer_cannot_delete(self):
-        """Only the payer can delete a payment."""
-        payment = _make_payment_mock(1, PAYER_ID)
+    async def test_recipient_can_delete(self):
+        """'Someone paid me' is recorded by the recipient, so they must be able to undo it."""
+        payment = _make_payment_mock(1, PAYER_ID, RECIPIENT_ID)
         db = self._make_delete_db(payment)
 
-        with pytest.raises(UnauthorizedActionException, match="Only the payer"):
+        assert (
             await PaymentService.delete_payment(db, payment_id=1, requesting_user_id=RECIPIENT_ID)
+            is True
+        )
+        db.delete.assert_awaited_once_with(payment)
 
+    async def test_third_party_cannot_delete(self):
+        payment = _make_payment_mock(1, PAYER_ID, RECIPIENT_ID)
+        db = self._make_delete_db(payment)
+
+        with pytest.raises(UnauthorizedActionException, match="payer or the recipient"):
+            await PaymentService.delete_payment(db, payment_id=1, requesting_user_id=STRANGER_ID)
         db.delete.assert_not_awaited()
 
-    @pytest.mark.asyncio
     async def test_raises_if_payment_not_found(self):
-        """Deleting a non-existent payment raises ValueError."""
         db = self._make_delete_db(payment=None)
 
-        with pytest.raises(ValueError, match="not found"):
+        with pytest.raises(PaymentNotFoundException, match="not found"):
             await PaymentService.delete_payment(db, payment_id=999, requesting_user_id=PAYER_ID)
-
         db.delete.assert_not_awaited()
+
+
+class TestCanDelete:
+    def test_either_party(self):
+        assert PaymentService.can_delete(PAYER_ID, RECIPIENT_ID, PAYER_ID) is True
+        assert PaymentService.can_delete(PAYER_ID, RECIPIENT_ID, RECIPIENT_ID) is True
+
+    def test_nobody_else(self):
+        assert PaymentService.can_delete(PAYER_ID, RECIPIENT_ID, STRANGER_ID) is False
+
+
+class TestGetPayment:
+    def _db(self, payment) -> AsyncMock:
+        db = AsyncMock()
+        result = MagicMock()
+        result.scalar_one_or_none.return_value = payment
+        db.execute.return_value = result
+        return db
+
+    async def test_returns_payment_with_people_and_group_name(self):
+        payment = _make_payment_mock(55, PAYER_ID)
+        payment.from_user.to_dict.return_value = {"id": PAYER_ID, "first_name": "Ash"}
+        payment.to_user.to_dict.return_value = {"id": RECIPIENT_ID, "first_name": "Mei"}
+        payment.group.name = "Bali Trip"
+
+        data = await PaymentService.get_payment(self._db(payment), 55)
+
+        assert data["id"] == 55
+        assert data["from_user"] == {"id": PAYER_ID, "first_name": "Ash"}
+        assert data["to_user"] == {"id": RECIPIENT_ID, "first_name": "Mei"}
+        assert data["group_name"] == "Bali Trip"
+
+    async def test_missing_payment_is_none(self):
+        assert await PaymentService.get_payment(self._db(None), 999) is None
+
+
+class TestListPayments:
+    def _db(self, payments) -> AsyncMock:
+        db = AsyncMock()
+        result = MagicMock()
+        result.scalars.return_value.all.return_value = payments
+        db.execute.return_value = result
+        return db
+
+    def _sql(self, db) -> str:
+        return str(db.execute.await_args.args[0].compile(compile_kwargs={"literal_binds": True}))
+
+    async def test_group_feed_is_newest_first_and_paged(self):
+        p = _make_payment_mock(55, PAYER_ID)
+        p.group.name = "Bali Trip"
+        db = self._db([p])
+
+        rows = await PaymentService.list_payments(db, limit=20, offset=40, group_id=GROUP_ID)
+
+        assert [r["id"] for r in rows] == [55]
+        assert rows[0]["group_name"] == "Bali Trip"
+        sql = self._sql(db)
+        assert f"payments.group_id = {GROUP_ID}" in sql
+        assert "ORDER BY payments.created_at DESC, payments.id DESC" in sql
+        assert "LIMIT 20 OFFSET 40" in sql
+
+    async def test_member_feed_covers_my_groups_and_my_payments_only(self):
+        db = self._db([])
+        await PaymentService.list_payments(db, limit=20, member_id=PAYER_ID)
+        sql = self._sql(db)
+        assert "group_members.user_id = 1" in sql
+        assert "payments.group_id IN" in sql
+        assert f"payments.from_user_id = {PAYER_ID} OR payments.to_user_id = {PAYER_ID}" in sql
+
+    async def test_count_payments(self):
+        db = AsyncMock()
+        db.execute.return_value = MagicMock(scalar_one=MagicMock(return_value=3))
+        assert await PaymentService.count_payments(db, GROUP_ID) == 3

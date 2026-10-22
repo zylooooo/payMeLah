@@ -3,11 +3,18 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import List, Optional
 
-from sqlalchemy import and_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import joinedload
 
 from models import GroupMember, Payment
-from shared import GroupMemberNotFoundException, UnauthorizedActionException
+from shared import (
+    DuplicatePaymentException,
+    GroupMemberNotFoundException,
+    PaymentNotFoundException,
+    PaymentValidationException,
+    UnauthorizedActionException,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -23,10 +30,14 @@ class PaymentService:
         to_user_id: int,
         amount: Decimal,
         currency: str,
-        description: Optional[str] = None
+        description: Optional[str] = None,
+        recorded_by: Optional[int] = None,
     ) -> dict:
         """
         Record a payment from one group member to another.
+
+        recorded_by: the user doing the recording (Mini App). When given, they must be the
+        payer or the recipient. The bot's group-mode settle flow passes None.
 
         Args:
             db: Database session.
@@ -36,22 +47,30 @@ class PaymentService:
             amount: The payment amount (must be > 0).
             currency: The currency code (e.g. "SGD").
             description: Optional note about the payment.
+            recorded_by: The user doing the recording; must be the payer or recipient when given.
 
         Returns:
             The created Payment as a dict.
 
         Raises:
-            ValueError: If amount <= 0 or payer == recipient.
-            GroupMemberNotFoundException: If either user is not in the group.
+            UnauthorizedActionException: recorded_by is neither payer nor recipient.
+            PaymentValidationException: payer == recipient, or amount <= 0.
+            DuplicatePaymentException: the same payment was recorded in the last 30 seconds.
+            GroupMemberNotFoundException: either user is not in the group.
         """
-        logger.info(f"Recording payment: user {from_user_id} pays {to_user_id} "
-                    f"{currency} {amount} in group {group_id}")
+        logger.info(
+            f"Recording payment: user {from_user_id} pays {to_user_id} "
+            f"{currency} {amount} in group {group_id}"
+        )
+
+        if recorded_by is not None and recorded_by not in (from_user_id, to_user_id):
+            raise UnauthorizedActionException("You can only record a payment you made or received.")
 
         if from_user_id == to_user_id:
-            raise ValueError("Cannot record a payment to yourself.")
+            raise PaymentValidationException("Cannot record a payment to yourself.")
 
         if amount <= 0:
-            raise ValueError("Payment amount must be greater than zero.")
+            raise PaymentValidationException("Payment amount must be greater than zero.")
 
         # Deduplication: reject identical payment within the last 30 seconds
         dedup_cutoff = datetime.now(timezone.utc) - timedelta(seconds=30)
@@ -63,12 +82,12 @@ class PaymentService:
                     Payment.to_user_id == to_user_id,
                     Payment.amount == amount,
                     Payment.currency == currency,
-                    Payment.created_at >= dedup_cutoff
+                    Payment.created_at >= dedup_cutoff,
                 )
             )
         )
         if dup_result.scalar_one_or_none():
-            raise ValueError(
+            raise DuplicatePaymentException(
                 "An identical payment was just recorded. "
                 "Please wait a moment before recording another."
             )
@@ -101,7 +120,7 @@ class PaymentService:
             amount=amount,
             currency=currency,
             description=description,
-            created_at=datetime.now(timezone.utc)
+            created_at=datetime.now(timezone.utc),
         )
         db.add(payment)
         await db.commit()
@@ -114,36 +133,107 @@ class PaymentService:
     async def get_payments_in_group(db: AsyncSession, group_id: int) -> List[dict]:
         """Return all payments in a group, newest first."""
         result = await db.execute(
-            select(Payment)
-            .where(Payment.group_id == group_id)
-            .order_by(Payment.created_at.desc())
+            select(Payment).where(Payment.group_id == group_id).order_by(Payment.created_at.desc())
         )
         return [p.to_dict() for p in result.scalars().all()]
 
     @staticmethod
-    async def delete_payment(
-        db: AsyncSession,
-        payment_id: int,
-        requesting_user_id: int
-    ) -> bool:
+    def can_delete(from_user_id: Optional[int], to_user_id: Optional[int], user_id: int) -> bool:
+        """Either side of a payment can undo it; whoever recorded it is always one of them."""
+        return user_id in (from_user_id, to_user_id)
+
+    @staticmethod
+    async def delete_payment(db: AsyncSession, payment_id: int, requesting_user_id: int) -> bool:
         """
-        Delete a recorded payment. Only the payer (from_user_id) can delete it.
+        Delete a recorded payment (undo). The payer or the recipient may delete it.
 
         Raises:
-            ValueError: If payment not found.
-            UnauthorizedActionException: If requester is not the payer.
+            PaymentNotFoundException: If payment not found.
+            UnauthorizedActionException: If requester is neither payer nor recipient.
         """
         result = await db.execute(select(Payment).where(Payment.id == payment_id))
         payment = result.scalar_one_or_none()
 
         if not payment:
-            raise ValueError(f"Payment {payment_id} not found.")
+            raise PaymentNotFoundException(f"Payment {payment_id} not found.")
 
-        if payment.from_user_id != requesting_user_id:
-            raise UnauthorizedActionException("Only the payer can delete this payment.")
+        if not PaymentService.can_delete(
+            payment.from_user_id, payment.to_user_id, requesting_user_id
+        ):
+            raise UnauthorizedActionException(
+                "Only the payer or the recipient can delete this payment."
+            )
 
         await db.delete(payment)
         await db.commit()
 
         logger.info(f"Payment {payment_id} deleted by user {requesting_user_id}")
         return True
+
+    @staticmethod
+    def _with_people(payment: Payment) -> dict:
+        """to_dict() plus payer/recipient User dicts and the group name (relationships must be loaded)."""
+        data = payment.to_dict()
+        data["from_user"] = payment.from_user.to_dict() if payment.from_user else None
+        data["to_user"] = payment.to_user.to_dict() if payment.to_user else None
+        data["group_name"] = payment.group.name if payment.group else None
+        return data
+
+    @staticmethod
+    async def get_payment(db: AsyncSession, payment_id: int) -> Optional[dict]:
+        """One payment with its people and group name, or None."""
+        result = await db.execute(
+            select(Payment)
+            .options(
+                joinedload(Payment.from_user),
+                joinedload(Payment.to_user),
+                joinedload(Payment.group),
+            )
+            .where(Payment.id == payment_id)
+        )
+        payment = result.scalar_one_or_none()
+        return PaymentService._with_people(payment) if payment else None
+
+    @staticmethod
+    async def list_payments(
+        db: AsyncSession,
+        *,
+        limit: int,
+        offset: int = 0,
+        group_id: Optional[int] = None,
+        member_id: Optional[int] = None,
+    ) -> List[dict]:
+        """
+        Newest payments with people and group name. group_id: one group's feed.
+        member_id: payments that user paid or received, in groups they still belong to
+        (Home activity, mirroring expense activity).
+        """
+        query = (
+            select(Payment)
+            .options(
+                joinedload(Payment.from_user),
+                joinedload(Payment.to_user),
+                joinedload(Payment.group),
+            )
+            .order_by(Payment.created_at.desc(), Payment.id.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        if group_id is not None:
+            query = query.where(Payment.group_id == group_id)
+        if member_id is not None:
+            query = query.where(
+                Payment.group_id.in_(
+                    select(GroupMember.group_id).where(GroupMember.user_id == member_id)
+                ),
+                or_(Payment.from_user_id == member_id, Payment.to_user_id == member_id),
+            )
+        result = await db.execute(query)
+        return [PaymentService._with_people(p) for p in result.scalars().all()]
+
+    @staticmethod
+    async def count_payments(db: AsyncSession, group_id: int) -> int:
+        result = await db.execute(
+            select(func.count()).select_from(Payment).where(Payment.group_id == group_id)
+        )
+        return result.scalar_one()

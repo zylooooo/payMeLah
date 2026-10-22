@@ -12,6 +12,11 @@ from shared.exceptions.group_exceptions import (
     UnauthorizedActionException,
     UnauthorizedGroupJoinException,
 )
+from shared.exceptions.payment_exceptions import (
+    DuplicatePaymentException,
+    PaymentNotFoundException,
+    PaymentValidationException,
+)
 from shared.exceptions.user_service_exceptions import (
     UserAlreadyExistsException,
     UserNotFoundException,
@@ -31,5 +36,8 @@ __all__ = [
     "InvalidSplitException",
     "ExpenseNotFoundException",
     "ExpenseValidationException",
-    "ExpenseNotEditableException"
+    "ExpenseNotEditableException",
+    "PaymentNotFoundException",
+    "PaymentValidationException",
+    "DuplicatePaymentException",
 ]

@@ -31,10 +31,7 @@ class BalanceService:
 
     @staticmethod
     async def get_group_balances(
-        db: AsyncSession,
-        group_id: int,
-        requesting_user_id: int,
-        simplify: bool = True
+        db: AsyncSession, group_id: int, requesting_user_id: int, simplify: bool = True
     ) -> Dict[str, any]:
         """
         Calculate all balances within a group.
@@ -46,7 +43,7 @@ class BalanceService:
             simplify: If True, apply min-transactions simplification to debts.
 
         Returns:
-            Dict with keys: group, members, debts, currency, conversion_warnings,
+            Dict with keys: group, members, debts, simplified_count, currency, conversion_warnings,
             total_spend, per_currency_totals, requesting_user_stats.
             members: sorted list of {user_id, username, first_name, last_name, balance}.
             debts: list of {from_user_id, to_user_id, amount} — simplified or raw.
@@ -67,8 +64,8 @@ class BalanceService:
             )
 
         members = await GroupService.get_group_members_with_details(db, group_id)
-        member_ids = [m['user_id'] for m in members]
-        group_currency = group['default_currency']
+        member_ids = [m["user_id"] for m in members]
+        group_currency = group["default_currency"]
 
         # Calculate raw net debts (expense debts minus payments already made).
         # All amounts are converted to the group's default currency before summing.
@@ -86,59 +83,72 @@ class BalanceService:
             debts_list = BalanceService._simplify_debts(net_debts, member_ids)
         else:
             debts_list = [
-                {'from_user_id': from_id, 'to_user_id': to_id, 'amount': amount}
+                {"from_user_id": from_id, "to_user_id": to_id, "amount": amount}
                 for (from_id, to_id), amount in net_debts.items()
                 if amount > 0
             ]
+
+        # Figma 12: "Simplifying would cut this to N payments." (cheap: net_debts is already built)
+        simplified_count = (
+            len(debts_list)
+            if simplify
+            else len(BalanceService._simplify_debts(net_debts, member_ids))
+        )
 
         # Net balance per member (positive = owed money, negative = owes money)
         member_balances = BalanceService._calculate_member_balances(net_debts, member_ids)
 
         members_with_balances = []
         for member in members:
-            uid = member['user_id']
-            members_with_balances.append({
-                'user_id': uid,
-                'username': member.get('username'),
-                'first_name': member.get('first_name'),
-                'last_name': member.get('last_name'),
-                'balance': member_balances.get(uid, Decimal('0'))
-            })
-        members_with_balances.sort(key=lambda x: x['balance'], reverse=True)
+            uid = member["user_id"]
+            members_with_balances.append(
+                {
+                    "user_id": uid,
+                    "username": member.get("username"),
+                    "first_name": member.get("first_name"),
+                    "last_name": member.get("last_name"),
+                    "balance": member_balances.get(uid, Decimal("0")),
+                }
+            )
+        members_with_balances.sort(key=lambda x: x["balance"], reverse=True)
 
-        total_spend, per_currency_totals, spend_warnings = await BalanceService._get_expense_currency_data(
-            db, group_id, group_currency
-        )
+        (
+            total_spend,
+            per_currency_totals,
+            spend_warnings,
+        ) = await BalanceService._get_expense_currency_data(db, group_id, group_currency)
         conversion_warnings = list(dict.fromkeys(conversion_warnings + spend_warnings))
 
-        user_paid, user_share, user_spend_warnings = await BalanceService._calculate_user_spend_stats(
+        (
+            user_paid,
+            user_share,
+            user_spend_warnings,
+        ) = await BalanceService._calculate_user_spend_stats(
             db, group_id, requesting_user_id, group_currency
         )
         requesting_user_stats = {
-            'total_paid': user_paid,
-            'total_share': user_share,
-            'net_balance': member_balances.get(requesting_user_id, Decimal('0')),
+            "total_paid": user_paid,
+            "total_share": user_share,
+            "net_balance": member_balances.get(requesting_user_id, Decimal("0")),
         }
         conversion_warnings = list(dict.fromkeys(conversion_warnings + user_spend_warnings))
 
         logger.info(f"Calculated balances for group {group_id}: {len(debts_list)} debt(s)")
         return {
-            'group': group,
-            'members': members_with_balances,
-            'debts': debts_list,
-            'currency': group_currency,
-            'conversion_warnings': conversion_warnings,
-            'total_spend': total_spend,
-            'per_currency_totals': per_currency_totals,
-            'requesting_user_stats': requesting_user_stats,
+            "group": group,
+            "members": members_with_balances,
+            "debts": debts_list,
+            "simplified_count": simplified_count,
+            "currency": group_currency,
+            "conversion_warnings": conversion_warnings,
+            "total_spend": total_spend,
+            "per_currency_totals": per_currency_totals,
+            "requesting_user_stats": requesting_user_stats,
         }
 
     @staticmethod
     async def get_user_balance_in_group(
-        db: AsyncSession,
-        group_id: int,
-        user_id: int,
-        simplify: bool = True
+        db: AsyncSession, group_id: int, user_id: int, simplify: bool = True
     ) -> Dict[str, any]:
         """
         Get a specific user's balance details in a group.
@@ -161,54 +171,54 @@ class BalanceService:
             db, group_id, user_id, simplify=simplify
         )
 
-        user_balance = next(
-            (m for m in group_balances['members'] if m['user_id'] == user_id),
-            None
-        )
-        members_lookup = {m['user_id']: m for m in group_balances['members']}
+        user_balance = next((m for m in group_balances["members"] if m["user_id"] == user_id), None)
+        members_lookup = {m["user_id"]: m for m in group_balances["members"]}
 
         owes_to = []
         owed_by = []
-        for debt in group_balances['debts']:
-            if debt['from_user_id'] == user_id:
-                to_user = members_lookup.get(debt['to_user_id'], {})
-                owes_to.append({
-                    'user_id': debt['to_user_id'],
-                    'username': to_user.get('username'),
-                    'first_name': to_user.get('first_name'),
-                    'last_name': to_user.get('last_name'),
-                    'amount': debt['amount']
-                })
-            elif debt['to_user_id'] == user_id:
-                from_user = members_lookup.get(debt['from_user_id'], {})
-                owed_by.append({
-                    'user_id': debt['from_user_id'],
-                    'username': from_user.get('username'),
-                    'first_name': from_user.get('first_name'),
-                    'last_name': from_user.get('last_name'),
-                    'amount': debt['amount']
-                })
+        for debt in group_balances["debts"]:
+            if debt["from_user_id"] == user_id:
+                to_user = members_lookup.get(debt["to_user_id"], {})
+                owes_to.append(
+                    {
+                        "user_id": debt["to_user_id"],
+                        "username": to_user.get("username"),
+                        "first_name": to_user.get("first_name"),
+                        "last_name": to_user.get("last_name"),
+                        "amount": debt["amount"],
+                    }
+                )
+            elif debt["to_user_id"] == user_id:
+                from_user = members_lookup.get(debt["from_user_id"], {})
+                owed_by.append(
+                    {
+                        "user_id": debt["from_user_id"],
+                        "username": from_user.get("username"),
+                        "first_name": from_user.get("first_name"),
+                        "last_name": from_user.get("last_name"),
+                        "amount": debt["amount"],
+                    }
+                )
 
-        stats = group_balances.get('requesting_user_stats') or {}
-        total_paid = stats.get('total_paid', Decimal('0'))
-        total_share = stats.get('total_share', Decimal('0'))
+        stats = group_balances.get("requesting_user_stats") or {}
+        total_paid = stats.get("total_paid", Decimal("0"))
+        total_share = stats.get("total_share", Decimal("0"))
 
         return {
-            'group': group_balances['group'],
-            'net_balance': user_balance['balance'] if user_balance else Decimal('0'),
-            'owes_to': owes_to,
-            'owed_by': owed_by,
-            'currency': group_balances['currency'],
-            'conversion_warnings': group_balances.get('conversion_warnings', []),
-            'total_paid': total_paid,
-            'total_share': total_share,
-            'total_spend': group_balances.get('total_spend', Decimal('0')),
+            "group": group_balances["group"],
+            "net_balance": user_balance["balance"] if user_balance else Decimal("0"),
+            "owes_to": owes_to,
+            "owed_by": owed_by,
+            "currency": group_balances["currency"],
+            "conversion_warnings": group_balances.get("conversion_warnings", []),
+            "total_paid": total_paid,
+            "total_share": total_share,
+            "total_spend": group_balances.get("total_spend", Decimal("0")),
         }
 
     @staticmethod
     def _simplify_debts(
-        net_debts: Dict[Tuple[int, int], Decimal],
-        member_ids: List[int]
+        net_debts: Dict[Tuple[int, int], Decimal], member_ids: List[int]
     ) -> List[Dict]:
         """
         Reduce the number of transactions needed to settle all debts using
@@ -236,12 +246,12 @@ class BalanceService:
             balances[to_user] += amount
 
         # Work only with non-zero balances (threshold to handle floating-point noise)
-        EPSILON = Decimal('0.005')
+        EPSILON = Decimal("0.005")
         non_zero = {uid: bal for uid, bal in balances.items() if abs(bal) > EPSILON}
 
         simplified = []
         while len(non_zero) >= 2:
-            debtor = min(non_zero, key=lambda x: non_zero[x])    # most negative
+            debtor = min(non_zero, key=lambda x: non_zero[x])  # most negative
             creditor = max(non_zero, key=lambda x: non_zero[x])  # most positive
 
             # Both sides must be non-trivially non-zero
@@ -249,14 +259,12 @@ class BalanceService:
                 break
 
             transfer = min(abs(non_zero[debtor]), non_zero[creditor])
-            transfer = transfer.quantize(Decimal('0.01'))
+            transfer = transfer.quantize(Decimal("0.01"))
 
             if transfer > 0:
-                simplified.append({
-                    'from_user_id': debtor,
-                    'to_user_id': creditor,
-                    'amount': transfer
-                })
+                simplified.append(
+                    {"from_user_id": debtor, "to_user_id": creditor, "amount": transfer}
+                )
 
             non_zero[debtor] += transfer
             non_zero[creditor] -= transfer
@@ -279,7 +287,7 @@ class BalanceService:
         Returns:
             Tuple of (total_spend, per_currency_totals, conversion_warning_strings).
         """
-        total = Decimal('0')
+        total = Decimal("0")
         per_currency: dict = {}
         warnings: set = set()
 
@@ -288,7 +296,7 @@ class BalanceService:
         )
         for amount, currency in result.all():
             amount = Decimal(str(amount))
-            per_currency[currency] = per_currency.get(currency, Decimal('0')) + amount
+            per_currency[currency] = per_currency.get(currency, Decimal("0")) + amount
             if currency != group_currency:
                 try:
                     amount = await CurrencyService.convert(amount, currency, group_currency)
@@ -312,13 +320,14 @@ class BalanceService:
         Returns:
             Tuple of (total_paid, total_share, conversion_warning_strings).
         """
-        total_paid = Decimal('0')
-        total_share = Decimal('0')
+        total_paid = Decimal("0")
+        total_share = Decimal("0")
         warnings: set = set()
 
         paid_result = await db.execute(
-            select(Expense.amount, Expense.currency)
-            .where(and_(Expense.group_id == group_id, Expense.payer_id == user_id))
+            select(Expense.amount, Expense.currency).where(
+                and_(Expense.group_id == group_id, Expense.payer_id == user_id)
+            )
         )
         for amount, currency in paid_result.all():
             amount = Decimal(str(amount))
@@ -368,10 +377,7 @@ class BalanceService:
             select(ExpenseParticipant, Expense.payer_id, Expense.currency)
             .join(Expense, ExpenseParticipant.expense_id == Expense.id)
             .where(
-                and_(
-                    Expense.group_id == group_id,
-                    ExpenseParticipant.user_id != Expense.payer_id
-                )
+                and_(Expense.group_id == group_id, ExpenseParticipant.user_id != Expense.payer_id)
             )
         )
         for participation, payer_id, expense_currency in result.all():
@@ -380,7 +386,9 @@ class BalanceService:
                 try:
                     amount = await CurrencyService.convert(amount, expense_currency, group_currency)
                 except ValueError as e:
-                    logger.warning(f"Currency conversion failed ({expense_currency}→{group_currency}): {e}")
+                    logger.warning(
+                        f"Currency conversion failed ({expense_currency}→{group_currency}): {e}"
+                    )
                     warnings.add(f"{expense_currency} → {group_currency}")
             debts[(participation.user_id, payer_id)] += amount
 
@@ -403,17 +411,19 @@ class BalanceService:
         credits: Dict[Tuple[int, int], Decimal] = defaultdict(Decimal)
         warnings: set = set()
 
-        result = await db.execute(
-            select(Payment).where(Payment.group_id == group_id)
-        )
+        result = await db.execute(select(Payment).where(Payment.group_id == group_id))
         for payment in result.scalars().all():
             if payment.from_user_id and payment.to_user_id:
                 amount = Decimal(str(payment.amount))
                 if payment.currency != group_currency:
                     try:
-                        amount = await CurrencyService.convert(amount, payment.currency, group_currency)
+                        amount = await CurrencyService.convert(
+                            amount, payment.currency, group_currency
+                        )
                     except ValueError as e:
-                        logger.warning(f"Payment currency conversion failed ({payment.currency}→{group_currency}): {e}")
+                        logger.warning(
+                            f"Payment currency conversion failed ({payment.currency}→{group_currency}): {e}"
+                        )
                         warnings.add(f"{payment.currency} → {group_currency}")
                 credits[(payment.from_user_id, payment.to_user_id)] += amount
 
@@ -421,8 +431,7 @@ class BalanceService:
 
     @staticmethod
     def _combine_debts_and_payments(
-        debts: Dict[Tuple[int, int], Decimal],
-        payments: Dict[Tuple[int, int], Decimal]
+        debts: Dict[Tuple[int, int], Decimal], payments: Dict[Tuple[int, int], Decimal]
     ) -> Dict[Tuple[int, int], Decimal]:
         """
         Combine expense debts and payment credits into net pairwise debts.
@@ -440,7 +449,7 @@ class BalanceService:
         for (from_user, to_user), amount in net.items():
             if (from_user, to_user) in processed:
                 continue
-            reverse = net.get((to_user, from_user), Decimal('0'))
+            reverse = net.get((to_user, from_user), Decimal("0"))
             net_amount = amount - reverse
             if net_amount > 0:
                 consolidated[(from_user, to_user)] = net_amount
@@ -453,14 +462,13 @@ class BalanceService:
 
     @staticmethod
     def _calculate_member_balances(
-        debts: Dict[Tuple[int, int], Decimal],
-        member_ids: List[int]
+        debts: Dict[Tuple[int, int], Decimal], member_ids: List[int]
     ) -> Dict[int, Decimal]:
         """
         Compute net balance per member.
         Positive = they are owed money. Negative = they owe money.
         """
-        balances = {uid: Decimal('0') for uid in member_ids}
+        balances = {uid: Decimal("0") for uid in member_ids}
         for (from_user, to_user), amount in debts.items():
             if from_user in balances:
                 balances[from_user] -= amount
