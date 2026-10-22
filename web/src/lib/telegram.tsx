@@ -3,6 +3,7 @@ import { type JSX, useEffect, useRef, useSyncExternalStore } from 'react'
 import { useLocation } from 'wouter'
 import {
   backButton,
+  closingBehavior,
   emitEvent,
   hapticFeedback,
   init,
@@ -92,6 +93,7 @@ export function initTelegram(): 'telegram' | 'mock' | 'outside' {
   themeParams.bindCssVars() // --tg-theme-*-color
   backButton.mount()
   mainButton.mount()
+  closingBehavior.mount()
   mainButton.setParams({ bgColor: '#ffb059', textColor: '#4a2600' }) // brand MainButton
   void viewport.mount().then(() => viewport.bindCssVars()) // --tg-viewport-*, --tg-safe-area-*
   if (swipeBehavior.mount.isAvailable()) {
@@ -239,4 +241,21 @@ export function openLink(url: string): void {
   if (isMockEnv()) window.open(url, '_blank', 'noopener')
   else if (url.startsWith('https://t.me/')) openTelegramLink(url)
   else sdkOpenLink(url)
+}
+
+/** While `enabled` (a dirty form), Telegram asks before closing the Mini App. Mounted in initTelegram. */
+export function useClosingConfirmation(enabled: boolean): void {
+  useEffect(() => {
+    const set = (on: boolean) => {
+      if (isMockEnv()) {
+        document.documentElement.dataset.closingConfirmation = String(on) // for Playwright
+        return
+      }
+      if (!closingBehavior.isMounted()) return // outside Telegram / old client
+      if (on) closingBehavior.enableConfirmation()
+      else closingBehavior.disableConfirmation()
+    }
+    set(enabled)
+    return () => set(false)
+  }, [enabled])
 }

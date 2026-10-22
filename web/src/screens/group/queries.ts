@@ -31,3 +31,11 @@ export function useGroupExpenses(id: number, category?: Category) {
     },
   })
 }
+/** GET /groups/{id}/members. Plan 3's form reads id/display_name/role; Plan 5 adds balances and actions. */
+export function useMembers(groupId: number | undefined) {
+  return useQuery({
+    queryKey: qk.members(groupId ?? 0),
+    enabled: groupId !== undefined,
+    queryFn: () => unwrap(client.GET('/api/groups/{group_id}/members', { params: { path: { group_id: groupId! } } })),
+  })
+}

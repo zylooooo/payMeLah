@@ -1,4 +1,15 @@
-import { formatMoney, moneyTone } from './money'
+import { currencySymbol, formatMoney, formatRate, moneyTone } from './money'
+
+test('currencySymbol matches formatMoney’s prefix', () => {
+  expect(currencySymbol('SGD')).toBe('S$')
+  expect(currencySymbol('MYR')).toBe('RM')
+})
+
+test.each([
+  ['11765.12', '11,765'], ['109.53', '109.5'], ['3.2891', '3.29'], ['1', '1'], ['0.0000754', '0.0000754'],
+])('formatRate(%s) = %s', (rate, shown) => {
+  expect(formatRate(rate)).toBe(shown)
+})
 
 test.each([
   ['126.40', 'SGD', 'S$126.40'],

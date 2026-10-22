@@ -1,10 +1,27 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, render, renderHook, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { vi } from 'vitest'
 import { Router } from 'wouter'
 import { memoryLocation } from 'wouter/memory-location'
-import { BottomBarStandIn, type BottomButtonSpec, isMockEnv, useBackButton, useMainButton } from './telegram'
+import {
+  BottomBarStandIn,
+  type BottomButtonSpec,
+  isMockEnv,
+  useBackButton,
+  useClosingConfirmation,
+  useMainButton,
+} from './telegram'
+
+test('useClosingConfirmation mirrors the flag in the mock env and clears it on unmount', () => {
+  const flag = () => document.documentElement.dataset.closingConfirmation
+  const { rerender, unmount } = renderHook(({ on }) => useClosingConfirmation(on), { initialProps: { on: false } })
+  expect(flag()).toBe('false')
+  rerender({ on: true })
+  expect(flag()).toBe('true')
+  unmount()
+  expect(flag()).toBe('false')
+})
 
 function Page({ spec, back }: { spec: BottomButtonSpec | null; back?: string | null }) {
   useMainButton(spec)
