@@ -1,7 +1,8 @@
 """
-Unit tests for GroupService.update_member_role.
-Tests all authorization rules and valid role transitions without a real database.
+Unit tests for GroupService role, membership and settings rules.
+Tests authorization rules and valid transitions without a real database.
 """
+
 from decimal import Decimal
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -23,9 +24,9 @@ def _make_member_mock(role: GroupMemberRole, user_id: int, group_id: int = 1) ->
     member.user_id = user_id
     member.group_id = group_id
     member.to_dict.return_value = {
-        'user_id': user_id,
-        'group_id': group_id,
-        'role': role.value,
+        "user_id": user_id,
+        "group_id": group_id,
+        "role": role.value,
     }
     return member
 
@@ -46,9 +47,8 @@ GROUP_ID = 1
 
 
 class TestUpdateMemberRole:
-
     @pytest.mark.asyncio
-    @patch.object(GroupService, 'get_member_role', new_callable=AsyncMock)
+    @patch.object(GroupService, "get_member_role", new_callable=AsyncMock)
     async def test_owner_promotes_member_to_admin(self, mock_get_role):
         """Owner can promote a regular member to admin."""
         mock_get_role.return_value = GroupMemberRole.OWNER
@@ -62,10 +62,10 @@ class TestUpdateMemberRole:
         assert target.role == GroupMemberRole.ADMIN
         db.commit.assert_awaited_once()
         db.refresh.assert_awaited_once_with(target)
-        assert result['user_id'] == MEMBER_ID
+        assert result["user_id"] == MEMBER_ID
 
     @pytest.mark.asyncio
-    @patch.object(GroupService, 'get_member_role', new_callable=AsyncMock)
+    @patch.object(GroupService, "get_member_role", new_callable=AsyncMock)
     async def test_owner_demotes_admin_to_member(self, mock_get_role):
         """Owner can demote an admin back to member."""
         mock_get_role.return_value = GroupMemberRole.OWNER
@@ -80,7 +80,7 @@ class TestUpdateMemberRole:
         db.commit.assert_awaited_once()
 
     @pytest.mark.asyncio
-    @patch.object(GroupService, 'get_member_role', new_callable=AsyncMock)
+    @patch.object(GroupService, "get_member_role", new_callable=AsyncMock)
     async def test_admin_cannot_change_roles(self, mock_get_role):
         """An admin trying to change roles should be rejected."""
         mock_get_role.return_value = GroupMemberRole.ADMIN
@@ -94,7 +94,7 @@ class TestUpdateMemberRole:
         db.commit.assert_not_awaited()
 
     @pytest.mark.asyncio
-    @patch.object(GroupService, 'get_member_role', new_callable=AsyncMock)
+    @patch.object(GroupService, "get_member_role", new_callable=AsyncMock)
     async def test_member_cannot_change_roles(self, mock_get_role):
         """A regular member trying to change roles should be rejected."""
         mock_get_role.return_value = GroupMemberRole.MEMBER
@@ -108,7 +108,7 @@ class TestUpdateMemberRole:
         db.commit.assert_not_awaited()
 
     @pytest.mark.asyncio
-    @patch.object(GroupService, 'get_member_role', new_callable=AsyncMock)
+    @patch.object(GroupService, "get_member_role", new_callable=AsyncMock)
     async def test_owner_cannot_change_own_role(self, mock_get_role):
         """Owner cannot change their own role."""
         mock_get_role.return_value = GroupMemberRole.OWNER
@@ -122,7 +122,7 @@ class TestUpdateMemberRole:
         db.commit.assert_not_awaited()
 
     @pytest.mark.asyncio
-    @patch.object(GroupService, 'get_member_role', new_callable=AsyncMock)
+    @patch.object(GroupService, "get_member_role", new_callable=AsyncMock)
     async def test_cannot_promote_to_owner(self, mock_get_role):
         """Ownership transfer should be rejected regardless of requester."""
         mock_get_role.return_value = GroupMemberRole.OWNER
@@ -136,7 +136,7 @@ class TestUpdateMemberRole:
         db.commit.assert_not_awaited()
 
     @pytest.mark.asyncio
-    @patch.object(GroupService, 'get_member_role', new_callable=AsyncMock)
+    @patch.object(GroupService, "get_member_role", new_callable=AsyncMock)
     async def test_target_not_a_member_raises(self, mock_get_role):
         """Attempting to change the role of a non-member raises GroupMemberNotFoundException."""
         mock_get_role.return_value = GroupMemberRole.OWNER
@@ -150,7 +150,7 @@ class TestUpdateMemberRole:
         db.commit.assert_not_awaited()
 
     @pytest.mark.asyncio
-    @patch.object(GroupService, 'get_member_role', new_callable=AsyncMock)
+    @patch.object(GroupService, "get_member_role", new_callable=AsyncMock)
     async def test_cannot_change_another_owners_role(self, mock_get_role):
         """Cannot change the role of a user who is already an owner (edge case: multiple owners)."""
         mock_get_role.return_value = GroupMemberRole.OWNER
@@ -241,7 +241,6 @@ def _make_db_members(*members) -> AsyncMock:
 
 
 class TestTransferOwnership:
-
     @pytest.mark.asyncio
     async def test_owner_transfers_to_member(self):
         owner = _make_member_mock(GroupMemberRole.OWNER, OWNER_ID)
@@ -279,3 +278,67 @@ class TestTransferOwnership:
 
         with pytest.raises(UnauthorizedActionException):
             await GroupService.transfer_ownership(db, GROUP_ID, OWNER_ID, OWNER_ID)
+
+
+class TestUpdateGroup:
+    @staticmethod
+    def _group():
+        group = MagicMock()
+        group.name, group.description = "Old", "keep me"
+        group.default_currency, group.simplify_debts = "SGD", True
+        group.to_dict.return_value = {"id": GROUP_ID}
+        return group
+
+    @pytest.mark.asyncio
+    @patch.object(GroupService, "get_member_role", new_callable=AsyncMock)
+    async def test_admin_updates_only_given_fields(self, mock_get_role):
+        mock_get_role.return_value = GroupMemberRole.ADMIN
+        group = self._group()
+        db = _make_db(group)
+
+        await GroupService.update_group(db, GROUP_ID, ADMIN_ID, name="New", simplify_debts=False)
+
+        assert group.name == "New"
+        assert group.simplify_debts is False
+        assert group.description == "keep me"
+        assert group.default_currency == "SGD"
+        db.commit.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    @patch.object(GroupService, "get_member_role", new_callable=AsyncMock)
+    async def test_member_cannot_update(self, mock_get_role):
+        mock_get_role.return_value = GroupMemberRole.MEMBER
+        db = _make_db(self._group())
+
+        with pytest.raises(UnauthorizedActionException):
+            await GroupService.update_group(db, GROUP_ID, MEMBER_ID, name="Nope")
+        db.commit.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    @patch.object(GroupService, "get_member_role", new_callable=AsyncMock)
+    async def test_simplify_setting_still_works(self, mock_get_role):
+        mock_get_role.return_value = GroupMemberRole.OWNER
+        group = self._group()
+        db = _make_db(group)
+
+        await GroupService.update_simplify_setting(db, GROUP_ID, False, OWNER_ID)
+
+        assert group.simplify_debts is False
+        assert group.name == "Old"
+
+
+class TestMemberActions:
+    @pytest.mark.parametrize(
+        "viewer, target, expected",
+        [
+            (GroupMemberRole.OWNER, "member", ["role", "owner", "remove"]),
+            (GroupMemberRole.OWNER, "admin", ["role", "owner", "remove"]),
+            (GroupMemberRole.ADMIN, "member", ["remove"]),
+            (GroupMemberRole.ADMIN, "admin", []),
+            (GroupMemberRole.MEMBER, "member", []),
+            (GroupMemberRole.OWNER, "owner", []),
+            (GroupMemberRole.ADMIN, GroupMemberRole.OWNER, []),
+        ],
+    )
+    def test_matrix(self, viewer, target, expected):
+        assert GroupService.member_actions(viewer, target) == expected

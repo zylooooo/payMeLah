@@ -674,28 +674,23 @@ class GroupService:
         return groups_list
 
     @staticmethod
-    async def update_simplify_setting(
-        db: AsyncSession, group_id: int, simplify_debts: bool, requesting_user_id: int
+    async def update_group(
+        db: AsyncSession,
+        group_id: int,
+        requesting_user_id: int,
+        *,
+        name: Optional[str] = None,
+        description: Optional[str] = None,
+        default_currency: Optional[str] = None,
+        simplify_debts: Optional[bool] = None,
     ) -> dict:
         """
-        Update a group's default debt simplification setting.
-        Only admins and owners may change this setting.
-
-        Args:
-            db: Database session.
-            group_id: The group ID.
-            simplify_debts: New value for the simplify_debts flag.
-            requesting_user_id: Must be an admin or owner of the group.
-
-        Returns:
-            Updated group dict.
+        Update group settings. Only admins and owners may do this. None means "leave as is".
 
         Raises:
-            GroupNotFoundException, UnauthorizedActionException.
+            UnauthorizedActionException, GroupNotFoundException.
         """
-        logger.info(
-            f"Updating simplify_debts={simplify_debts} for group {group_id} by user {requesting_user_id}"
-        )
+        logger.info(f"User {requesting_user_id} updating settings of group {group_id}")
 
         member_role = await GroupService.get_member_role(db, group_id, requesting_user_id)
         if member_role not in [GroupMemberRole.ADMIN, GroupMemberRole.OWNER]:
@@ -706,8 +701,40 @@ class GroupService:
         if not group:
             raise GroupNotFoundException(f"Group {group_id} not found")
 
-        group.simplify_debts = simplify_debts
+        changes = {
+            "name": name,
+            "description": description,
+            "default_currency": default_currency,
+            "simplify_debts": simplify_debts,
+        }
+        for field, value in changes.items():
+            if value is not None:
+                setattr(group, field, value)
         await db.commit()
         await db.refresh(group)
-        logger.info(f"Updated simplify_debts for group {group_id}")
+        logger.info(f"Updated settings for group {group_id}")
         return group.to_dict()
+
+    @staticmethod
+    async def update_simplify_setting(
+        db: AsyncSession, group_id: int, simplify_debts: bool, requesting_user_id: int
+    ) -> dict:
+        """Update only the debt simplification default (the bot's toggle button)."""
+        return await GroupService.update_group(
+            db, group_id, requesting_user_id, simplify_debts=simplify_debts
+        )
+
+    @staticmethod
+    def member_actions(viewer_role, target_role) -> List[str]:
+        """
+        Which actions the viewer may take on a target member.
+        Owner: change role, make owner, remove. Admin: remove plain members only.
+        Nobody can act on the owner. Roles may be GroupMemberRole or their string values.
+        """
+        if target_role == GroupMemberRole.OWNER:
+            return []
+        if viewer_role == GroupMemberRole.OWNER:
+            return ["role", "owner", "remove"]
+        if viewer_role == GroupMemberRole.ADMIN and target_role == GroupMemberRole.MEMBER:
+            return ["remove"]
+        return []
