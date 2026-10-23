@@ -183,7 +183,7 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
         </p>
         {/* The "≈ S$x each" figure lives only in splitPhrase, under the amount. */}
         {people > 0 && (
-          <div className="mt-2 flex -space-x-2">
+          <div className="mt-2 flex -space-x-1">
             {members.filter((m) => split.shares.has(m.id)).map((m) => (
               <Avatar key={m.id} name={m.display_name} id={m.id} size="sm" round />
             ))}

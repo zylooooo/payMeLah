@@ -5,6 +5,10 @@ import { ExpenseDetail } from './screens/expense/ExpenseDetail'
 import { GroupHome } from './screens/group/GroupHome'
 import { Home } from './screens/home/Home'
 import { PaymentDetailScreen } from './screens/settle/PaymentDetailScreen'
+import { CreateGroupScreen } from './screens/settings/CreateGroupScreen'
+import { JoinScreen } from './screens/settings/JoinScreen'
+import { MembersScreen } from './screens/settings/MembersScreen'
+import { SettingsScreen } from './screens/settings/SettingsScreen'
 import { SettleScreen } from './screens/settle/SettleScreen'
 
 /** Each plan adds its routes above the fallback (contract route table). */
@@ -12,11 +16,15 @@ export function AppRoutes() {
   return (
     <Switch>
       <Route path="/" component={Home} />
-      {/* Plan 5's /groups/new goes above /groups/:id; Plan 3's /expenses/:id/edit above /expenses/:id. */}
+      {/* /groups/new must stay above /groups/:id; /expenses/:id/edit above /expenses/:id. */}
+      <Route path="/groups/new" component={CreateGroupScreen} />
+      <Route path="/groups/:id/settings" component={SettingsScreen} />
+      <Route path="/groups/:id/members" component={MembersScreen} />
       <Route path="/groups/:id/balances" component={BalancesScreen} />
       <Route path="/groups/:id/settle" component={SettleScreen} />
       <Route path="/groups/:id/expenses/new" component={AddExpenseScreen} />
       <Route path="/groups/:id" component={GroupHome} />
+      <Route path="/join/:id" component={JoinScreen} />
       <Route path="/expenses/:id/edit" component={EditExpenseScreen} />
       <Route path="/expenses/:id" component={ExpenseDetail} />
       <Route path="/payments/:id" component={PaymentDetailScreen} />

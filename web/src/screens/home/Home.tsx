@@ -8,7 +8,7 @@ import { Screen } from '../../components/Screen'
 import { SectionHeader } from '../../components/SectionHeader'
 import { useState } from 'react'
 import { useLocation } from 'wouter'
-import { useBackButton, useMainButton } from '../../lib/telegram'
+import { useBackButton, useMainButton, useSecondaryButton } from '../../lib/telegram'
 import { timeAgo, todayLabel } from '../../lib/time'
 import { ActivityRow } from './ActivityRow'
 import { AddExpenseGroupSheet } from './AddExpenseGroupSheet'
@@ -61,6 +61,9 @@ export function Home() {
             activeGroups.length === 1 ? navigate(`/groups/${activeGroups[0].id}/expenses/new`) : setPicking(true),
         },
   )
+  // Figma 01: "New group" (left, tint) beside "Add expense". Archived-only users get it too; first run uses FirstRun's MainButton.
+  const hasGroups = !!loaded && !!groups.data && (groups.data.groups.length > 0 || groups.data.archived_count > 0)
+  useSecondaryButton(hasGroups && !picking ? { text: 'New group', onClick: () => navigate('/groups/new') } : null)
   if (failed)
     return (
       <QueryErrorView

@@ -1,5 +1,7 @@
+import { useLocation } from 'wouter'
 import { Card } from '../../components/Card'
 import { StateView } from '../../components/StateView'
+import { useMainButton } from '../../lib/telegram'
 
 const STEPS = [
   ['Create a group', 'Trip, flat, makan kaki, whatever.'],
@@ -8,6 +10,8 @@ const STEPS = [
 ] as const
 
 export function FirstRun() {
+  const [, navigate] = useLocation()
+  useMainButton({ text: 'Create your first group', onClick: () => navigate('/groups/new') })
   return (
     <StateView
       image="waving_hand"

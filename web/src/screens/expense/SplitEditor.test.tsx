@@ -7,10 +7,10 @@ import { resolveSplit, type SplitType } from './splitMath'
 import { splitStatus } from './splitStatus'
 
 const MEMBERS: Schemas['MemberOut'][] = [
-  { id: 1001, display_name: 'Ash Loo', username: 'ash', role: 'owner' },
-  { id: 1002, display_name: 'Mei Ling', username: 'mei', role: 'member' },
-  { id: 1003, display_name: 'Jun Wei', username: null, role: 'member' },
-  { id: 1004, display_name: 'Kai', username: null, role: 'member' },
+  { id: 1001, display_name: 'Ash Loo', username: 'ash', role: 'owner', balance: '0.00', is_me: true, actions: [] },
+  { id: 1002, display_name: 'Mei Ling', username: 'mei', role: 'member', balance: '0.00', is_me: false, actions: [] },
+  { id: 1003, display_name: 'Jun Wei', username: null, role: 'member', balance: '0.00', is_me: false, actions: [] },
+  { id: 1004, display_name: 'Kai', username: null, role: 'member', balance: '0.00', is_me: false, actions: [] },
 ]
 const IDS = MEMBERS.map((m) => m.id)
 const all = (v: string) => Object.fromEntries(IDS.map((id) => [id, v]))

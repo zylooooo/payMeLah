@@ -1,0 +1,128 @@
+import { BALI_MEMBERS, groupDetail, homeApi, memberOut, userRef } from '../support/fixtures'
+import { expect, openApp, test } from '../support/test'
+
+const bali = groupDetail({
+  id: 12, name: 'Bali Trip', description: 'Villa, beach club, too much nasi goreng.',
+  currency: 'SGD', simplify_debts: true, is_archived: false, created_at: '2026-09-12T08:00:00Z',
+})
+const baliMembers = (myRole: 'owner' | 'admin' | 'member') => ({
+  ...BALI_MEMBERS,
+  members: [
+    memberOut(userRef(1001, 'Ash Loo', 'ashloo'), myRole, { is_me: true, balance: '126.40' }),
+    memberOut(userRef(1002, 'Mei Ling', 'meiling'), myRole === 'owner' ? 'admin' : 'owner', { balance: '-30.00' }),
+    memberOut(userRef(1003, 'Jun Wei', 'junwei'), 'member', { balance: '-42.40' }),
+    memberOut(userRef(1004, 'Kai', 'kai.tan'), 'member', { balance: '-42.00' }),
+    memberOut(userRef(1005, 'Priya', 'priya'), 'member', { balance: '-12.00' }),
+  ],
+})
+const api = (myRole: 'owner' | 'admin' | 'member', group = bali) => ({
+  ...homeApi(),
+  'GET /api/groups/12': group,
+  'GET /api/groups/12/members': baliMembers(myRole),
+})
+const noContent = { status: 204, body: null }
+
+for (const theme of ['light', 'dark'] as const) {
+  test.describe(`settings (${theme})`, () => {
+    test('owner sees the owner zone and no leave (17)', async ({ page }) => {
+      await openApp(page, { theme, path: '/groups/12/settings', api: api('owner') })
+      await expect(page.getByRole('heading', { name: 'Bali Trip' })).toBeVisible()
+      await expect(page.getByText('Villa, beach club, too much nasi goreng.')).toBeVisible()
+      await expect(page.getByText(/^SGD default · 5 members · since 12 Sept?$/)).toBeVisible() // ICU may print "Sept"
+      await expect(page.getByTestId('invite-link')).toHaveText('t.me/payMeLahzDevBot/app?startapp=j12')
+      await expect(page.getByRole('switch', { name: 'Simplify debts' })).toBeEnabled()
+      await expect(page.getByRole('button', { name: 'Archive group' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Delete group' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Leave group' })).toHaveCount(0)
+      await expect(page.getByText(/You’re the owner\. To leave, make someone else owner first/)).toBeVisible()
+      await expect(page.getByTestId('back-button')).toBeVisible()
+    })
+
+    test('member cannot toggle simplify and can leave (18)', async ({ page }) => {
+      await openApp(page, { theme, path: '/groups/12/settings', api: api('member') })
+      await expect(page.getByRole('switch', { name: 'Simplify debts' })).toBeDisabled()
+      await expect(page.getByText('Only the owner or admins can change this.')).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Leave group' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Archive group' })).toHaveCount(0)
+      await expect(page.getByRole('button', { name: 'Delete group' })).toHaveCount(0)
+    })
+
+    test('admin can toggle simplify but has no owner zone', async ({ page }) => {
+      await openApp(page, { theme, path: '/groups/12/settings', api: { ...api('admin'), 'PATCH /api/groups/12': noContent } })
+      const sent = page.waitForRequest((r) => r.method() === 'PATCH' && r.url().endsWith('/api/groups/12'))
+      await page.getByRole('switch', { name: 'Simplify debts' }).click()
+      expect((await sent).postDataJSON()).toEqual({ simplify_debts: false })
+      await expect(page.getByRole('button', { name: 'Delete group' })).toHaveCount(0)
+      await expect(page.getByRole('button', { name: 'Leave group' })).toBeVisible()
+    })
+
+    test('owner archives after confirming, then lands Home', async ({ page }) => {
+      await openApp(page, { theme, path: '/groups/12/settings', api: { ...api('owner'), 'POST /api/groups/12/archive': noContent } })
+      page.once('dialog', (d) => d.accept())
+      const sent = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/archive'))
+      await page.getByRole('button', { name: 'Archive group' }).click()
+      await sent
+      await expect(page).toHaveURL(/\/$/)
+    })
+
+    test('archived group offers Unarchive without a confirm', async ({ page }) => {
+      await openApp(page, {
+        theme, path: '/groups/12/settings',
+        api: { ...api('owner', { ...bali, is_archived: true }), 'POST /api/groups/12/unarchive': noContent },
+      })
+      const sent = page.waitForRequest((r) => r.url().endsWith('/unarchive'))
+      await page.getByRole('button', { name: 'Unarchive group' }).click()
+      await sent
+      await expect(page).toHaveURL(/\/groups\/12\/settings$/)
+    })
+
+    test('double tap on Unarchive sends one request', async ({ page }) => {
+      await openApp(page, {
+        theme, path: '/groups/12/settings',
+        api: { ...api('owner', { ...bali, is_archived: true }), 'POST /api/groups/12/unarchive': noContent },
+      })
+      const posts: string[] = []
+      page.on('request', (r) => r.url().endsWith('/unarchive') && posts.push(r.url()))
+      await page.getByRole('button', { name: 'Unarchive group' }).dblclick()
+      await page.waitForTimeout(300)
+      expect(posts).toHaveLength(1)
+    })
+
+    test('owner deletes only after confirming', async ({ page }) => {
+      await openApp(page, { theme, path: '/groups/12/settings', api: { ...api('owner'), 'DELETE /api/groups/12': noContent } })
+      const deletes: string[] = []
+      page.on('request', (r) => r.method() === 'DELETE' && deletes.push(r.url()))
+      page.once('dialog', (d) => d.dismiss())
+      await page.getByRole('button', { name: 'Delete group' }).click()
+      await expect(page).toHaveURL(/\/settings$/)
+      expect(deletes).toEqual([])
+      page.once('dialog', (d) => d.accept())
+      await page.getByRole('button', { name: 'Delete group' }).click()
+      await expect(page).toHaveURL(/\/$/)
+      expect(deletes).toHaveLength(1)
+    })
+
+    test('a refused write shows the server message', async ({ page }) => {
+      await openApp(page, {
+        theme, path: '/groups/12/settings',
+        api: { ...api('admin'), 'PATCH /api/groups/12': { status: 403, body: { error: { code: 'forbidden', message: 'Only admins and owners can change group settings.', details: null } } } },
+      })
+      await page.getByRole('switch', { name: 'Simplify debts' }).click()
+      await expect(page.getByRole('alert')).toHaveText('Only admins and owners can change group settings.')
+    })
+
+    test('Share invite link opens Telegram’s share sheet', async ({ page }) => {
+      await page.addInitScript(() => {
+        window.open = ((url: string) => {
+          ;(window as unknown as { __opened: string }).__opened = url
+          return null
+        }) as typeof window.open
+      })
+      await openApp(page, { theme, path: '/groups/12/settings', api: api('member') })
+      await page.getByRole('button', { name: 'Share invite link' }).click()
+      expect(await page.evaluate(() => (window as unknown as { __opened: string }).__opened)).toContain(
+        'https://t.me/share/url?url=https%3A%2F%2Ft.me%2FpayMeLahzDevBot%2Fapp%3Fstartapp%3Dj12',
+      )
+    })
+  })
+}

@@ -81,7 +81,7 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page.getByText('Create a group')).toBeVisible()
       await expect(page.getByText('Pick your group chat')).toBeVisible()
       await expect(page.getByText('Add expenses')).toBeVisible()
-      await expect(page.getByTestId('main-button')).toHaveCount(0) // arrives with Plan 5
+      await expect(page.getByTestId('main-button')).toHaveText('Create your first group')
     })
 
     test('archived-only user sees Home, not the welcome', async ({ page }) => {

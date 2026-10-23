@@ -14,6 +14,9 @@ export const TONE_CLASS: Record<MoneyTone, string> = { owed: 'text-owed', owe: '
 /** Same wording as Plan 1's ActivityRow, so Home and Group home read alike. */
 export const ROW_LABELS: Record<MoneyTone, string> = { owed: 'you lent', owe: 'you borrowed', settled: 'all even' }
 
+/** Amount labels for a member's balance in a group: + gets back, - owes. */
+export const MEMBER_LABELS: Record<MoneyTone, string> = { owed: 'gets back', owe: 'owes', settled: 'settled up' }
+
 const people = (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`
 
 export const firstName = (u: UserRef) => u.display_name.split(' ')[0]
@@ -107,7 +110,14 @@ export function conversionLine(e: Detail): string | null {
   return `≈ ${formatMoney(c.amount, c.currency)} at 1 ${c.currency} = ${rate} ${e.currency}`
 }
 
-export const deleteBody = (e: Detail) =>
+/** A bill-currency amount in the group currency, scaled by the bill's own conversion so rows add up to its total. */
+export function convertedAmount(e: Detail, amount: string): string | null {
+  const c = e.conversion
+  if (!c || Number(e.amount) === 0) return null
+  return `≈ ${formatMoney(String((Number(amount) * Number(c.amount)) / Number(e.amount)), c.currency)}`
+}
+
+export const deleteBody =(e: Detail) =>
   `${e.description ? `“${e.description}”` : 'This expense'} will be removed and everyone’s balances recalculated. Can’t undo this one.`
 
 export const MAY_BE_SETTLED = 'Heads up: someone may have already paid this back. That payment stays, so balances might shift.'

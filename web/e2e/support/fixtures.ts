@@ -81,6 +81,8 @@ export const groupDetail = (o: Partial<S['GroupDetail']> = {}): S['GroupDetail']
   my_net: '126.40',
   owed_by_count: 3,
   owes_to_count: 0,
+  simplify_debts: true,
+  created_at: '2026-09-01T00:00:00Z',
   ...o,
 })
 
@@ -138,8 +140,14 @@ export const expenseDetail = (o: Partial<S['ExpenseDetail']> = {}): S['ExpenseDe
 })
 
 // ---------- Plan 3: add / edit expense ----------
-export const memberOut = (u: S['UserRef'], role: S['MemberOut']['role'] = 'member'): S['MemberOut'] => ({ ...u, role })
+export const memberOut = (
+  u: S['UserRef'],
+  role: S['MemberOut']['role'] = 'member',
+  o: Partial<S['MemberOut']> = {},
+): S['MemberOut'] => ({ ...u, role, balance: '0.00', is_me: u.id === 1001, actions: [], ...o }) // 1001 = me() in mocked specs
 export const BALI_MEMBERS: S['MembersOut'] = {
+  currency: 'SGD',
+  invite_link: 'https://t.me/payMeLahzDevBot/app?startapp=j12',
   members: [memberOut(ASH, 'owner'), memberOut(MEI), memberOut(JUN), memberOut(KAI)],
 }
 export const currenciesOut = (o: Partial<S['CurrenciesOut']> = {}): S['CurrenciesOut'] => ({
@@ -182,3 +190,16 @@ export const payment = (o: Partial<S['PaymentOut']> = {}): S['PaymentOut'] => ({
 })
 
 export const paymentPage = (items: S['PaymentOut'][], total = items.length): S['PaymentPage'] => ({ items, total })
+
+// ---------- Plan 5: join via invite ----------
+export const invitePreview = (o: Partial<S['InvitePreviewOut']> = {}): S['InvitePreviewOut'] => ({
+  id: 12, name: 'Bali Trip', currency: 'SGD', member_count: 5, owner_name: 'Ash Loo', already_member: false,
+  members: [
+    { id: 1001, display_name: 'Ash Loo', username: 'ashloo' },
+    { id: 1002, display_name: 'Mei Ling', username: 'meiling' },
+    { id: 1003, display_name: 'Jun Wei', username: 'junwei' },
+    { id: 1004, display_name: 'Kai', username: 'kai.tan' },
+    { id: 1005, display_name: 'Priya', username: 'priya' },
+  ],
+  ...o,
+})

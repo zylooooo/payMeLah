@@ -74,6 +74,18 @@ async def seed() -> None:
         await _expense(
             db, flat["id"], MEI, "36.40", "PUB bill", ExpenseCategory.UTILITIES, [MEI, ASH]
         )
+        # Plan 5 journey (leave blocked -> settle -> leave): Ash owes Mei 18.20 here only.
+        hostel = await GroupService.create_group(db, "Hostel 5", None, "SGD", -1003, MEI)
+        await GroupService.join_group(db, hostel["id"], {"id": ASH}, [ASH])
+        await _expense(
+            db,
+            hostel["id"],
+            MEI,
+            "36.40",
+            "Hostel deposit",
+            ExpenseCategory.ACCOMMODATION,
+            [MEI, ASH],
+        )
     await close_db()
 
 

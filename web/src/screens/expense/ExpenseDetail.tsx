@@ -10,7 +10,7 @@ import { QueryErrorView } from '../../components/QueryErrorView'
 import { Screen } from '../../components/Screen'
 import { SectionHeader } from '../../components/SectionHeader'
 import type { Schemas } from '../../lib/api'
-import { TONE_CLASS, conversionLine, metaLine, participantLine, permissionNote, splitHeading } from '../../lib/expenseView'
+import { TONE_CLASS, conversionLine, convertedAmount, metaLine, participantLine, permissionNote, splitHeading } from '../../lib/expenseView'
 import { formatMoney } from '../../lib/money'
 import { isNotFound } from '../../lib/notFound'
 import { useBackButton } from '../../lib/telegram'
@@ -105,6 +105,7 @@ function ExpenseDetailView({ e, meId }: { e: Detail; meId: number }) {
             name={e.payer ? (e.payer.id === meId ? 'You' : e.payer.display_name) : 'Someone'}
             label="paid the full bill"
             amount={formatMoney(e.amount, e.currency)}
+            converted={convertedAmount(e, e.amount)}
             toneClass="text-text"
           />
         </Card>
@@ -122,6 +123,7 @@ function ExpenseDetailView({ e, meId }: { e: Detail; meId: number }) {
                 name={line.name}
                 label={line.label}
                 amount={formatMoney(p.share, e.currency)}
+                converted={convertedAmount(e, p.share)}
                 toneClass={TONE_CLASS[line.tone]}
               />
             )
@@ -134,9 +136,9 @@ function ExpenseDetailView({ e, meId }: { e: Detail; meId: number }) {
   )
 }
 
-type PersonRowProps = { user: Schemas['UserRef'] | null; name: string; label: string; amount: string; toneClass: string }
+type PersonRowProps = { user: Schemas['UserRef'] | null; name: string; label: string; amount: string; converted: string | null; toneClass: string }
 
-function PersonRow({ user, name, label, amount, toneClass }: PersonRowProps) {
+function PersonRow({ user, name, label, amount, converted, toneClass }: PersonRowProps) {
   return (
     <div data-testid="person-row" className="flex items-center gap-3 px-4 py-3">
       <Avatar name={user?.display_name ?? name} id={user?.id ?? 0} round />
@@ -144,7 +146,10 @@ function PersonRow({ user, name, label, amount, toneClass }: PersonRowProps) {
         <p className="truncate text-body font-medium">{name}</p>
         <p className="text-footnote text-subtitle">{label}</p>
       </div>
-      <p className={`font-display text-amount-s tabular-nums ${toneClass}`}>{amount}</p>
+      <div className="text-right">
+        <p className={`font-display text-amount-s tabular-nums ${toneClass}`}>{amount}</p>
+        {converted && <p className="text-caption text-subtitle tabular-nums">{converted}</p>}
+      </div>
     </div>
   )
 }

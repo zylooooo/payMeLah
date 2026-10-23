@@ -1,20 +1,37 @@
 import { Drawer } from '@base-ui/react/drawer'
 import type { ReactNode } from 'react'
+import { isMockEnv } from '../lib/telegram'
 
-type Props = { open: boolean; onOpenChange: (open: boolean) => void; title: string; children: ReactNode }
+type Props = {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  /** Omit to render your own <SheetTitle> inside the content (Figma 20, 21 put it under an image). */
+  title?: string
+  /**
+   * The sheet drives the Main/SecondaryButton (Figma 21). In Telegram those native buttons sit outside the
+   * WebView, so nothing changes there. In the mock env their DOM stand-ins (z-50) must stay visible and
+   * clickable: the sheet goes under them and traps focus without blocking outside pointer events.
+   */
+  withButtons?: boolean
+  children: ReactNode
+}
+
+export const SheetTitle = Drawer.Title
+export const SheetClose = Drawer.Close
 
 /** Bottom sheet (Figma 31): Base UI Drawer = swipe to dismiss, backdrop, focus trap, Esc. */
-export function Sheet({ open, onOpenChange, title, children }: Props) {
+export function Sheet({ open, onOpenChange, title, withButtons = false, children }: Props) {
+  const under = withButtons && isMockEnv()
   return (
-    <Drawer.Root open={open} onOpenChange={onOpenChange}>
+    <Drawer.Root open={open} onOpenChange={onOpenChange} modal={under ? 'trap-focus' : true}>
       <Drawer.Portal>
-        {/* z above the mock MainButton stand-in (z-50) */}
-        <Drawer.Backdrop className="fixed inset-0 z-[55] bg-scrim" />
-        <Drawer.Viewport className="fixed inset-x-0 bottom-0 z-[60] mx-auto max-w-[480px]">
+        {/* z above the mock stand-in bar (z-50), or under it when withButtons */}
+        <Drawer.Backdrop className={`fixed inset-0 bg-scrim ${under ? 'z-40' : 'z-[55]'}`} />
+        <Drawer.Viewport className={`fixed inset-x-0 bottom-0 mx-auto max-w-[480px] ${under ? 'z-40' : 'z-[60]'}`}>
           <Drawer.Popup className="max-h-[85dvh] overflow-y-auto rounded-t-3xl bg-bg-secondary px-4 pb-[calc(var(--tg-safe-area-inset-bottom,0px)+16px)]">
             <Drawer.Content>
               <div aria-hidden className="mx-auto mt-2 h-1 w-9 rounded-full bg-hint/40" />
-              <Drawer.Title className="py-3 text-center font-display text-h3">{title}</Drawer.Title>
+              {title && <Drawer.Title className="py-3 text-center font-display text-h3">{title}</Drawer.Title>}
               {children}
             </Drawer.Content>
           </Drawer.Popup>

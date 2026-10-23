@@ -624,6 +624,11 @@
       "GroupDetail": {
         "description": "Group home header (Figma 02 / 30).",
         "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
           "currency": {
             "title": "Currency",
             "type": "string"
@@ -677,6 +682,10 @@
           },
           "role": {
             "$ref": "#/components/schemas/GroupMemberRole"
+          },
+          "simplify_debts": {
+            "title": "Simplify Debts",
+            "type": "boolean"
           }
         },
         "required": [
@@ -691,7 +700,9 @@
           "payment_count",
           "my_net",
           "owed_by_count",
-          "owes_to_count"
+          "owes_to_count",
+          "simplify_debts",
+          "created_at"
         ],
         "title": "GroupDetail",
         "type": "object"
@@ -726,6 +737,63 @@
         ],
         "title": "GroupMemberRole",
         "type": "string"
+      },
+      "GroupPatchIn": {
+        "additionalProperties": false,
+        "description": "Settings screen edits. Omitted or null fields are left unchanged.",
+        "properties": {
+          "default_currency": {
+            "anyOf": [
+              {
+                "maxLength": 3,
+                "minLength": 3,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Currency"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "simplify_debts": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Simplify Debts"
+          }
+        },
+        "title": "GroupPatchIn",
+        "type": "object"
       },
       "GroupSummary": {
         "properties": {
@@ -782,6 +850,60 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "InvitePreviewOut": {
+        "description": "Join via invite (screen 25).",
+        "properties": {
+          "already_member": {
+            "title": "Already Member",
+            "type": "boolean"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "member_count": {
+            "title": "Member Count",
+            "type": "integer"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/UserRef"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "owner_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Name"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "currency",
+          "member_count",
+          "owner_name",
+          "members",
+          "already_member"
+        ],
+        "title": "InvitePreviewOut",
         "type": "object"
       },
       "MeOut": {
@@ -867,6 +989,22 @@
       },
       "MemberOut": {
         "properties": {
+          "actions": {
+            "items": {
+              "enum": [
+                "role",
+                "owner",
+                "remove"
+              ],
+              "type": "string"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "balance": {
+            "title": "Balance",
+            "type": "string"
+          },
           "display_name": {
             "title": "Display Name",
             "type": "string"
@@ -874,6 +1012,10 @@
           "id": {
             "title": "Id",
             "type": "integer"
+          },
+          "is_me": {
+            "title": "Is Me",
+            "type": "boolean"
           },
           "role": {
             "$ref": "#/components/schemas/GroupMemberRole"
@@ -893,14 +1035,25 @@
         "required": [
           "id",
           "display_name",
-          "role"
+          "role",
+          "balance",
+          "is_me",
+          "actions"
         ],
         "title": "MemberOut",
         "type": "object"
       },
       "MembersOut": {
-        "description": "Plan 3 needs only the people; Plan 5 adds currency, invite link and balances.",
+        "description": "Members screen (19). Plan 3's add-expense form reads only members[].id/display_name.",
         "properties": {
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "invite_link": {
+            "title": "Invite Link",
+            "type": "string"
+          },
           "members": {
             "items": {
               "$ref": "#/components/schemas/MemberOut"
@@ -910,6 +1063,8 @@
           }
         },
         "required": [
+          "currency",
+          "invite_link",
           "members"
         ],
         "title": "MembersOut",
@@ -1126,6 +1281,78 @@
         "title": "PaymentPage",
         "type": "object"
       },
+      "PendingGroupIn": {
+        "additionalProperties": false,
+        "description": "Create-group form (screen 24). The chat is picked afterwards in Telegram.",
+        "properties": {
+          "default_currency": {
+            "maxLength": 3,
+            "minLength": 3,
+            "title": "Default Currency",
+            "type": "string"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "name": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "simplify_debts": {
+            "default": true,
+            "title": "Simplify Debts",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "default_currency"
+        ],
+        "title": "PendingGroupIn",
+        "type": "object"
+      },
+      "PendingGroupOut": {
+        "properties": {
+          "startgroup_url": {
+            "title": "Startgroup Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "startgroup_url"
+        ],
+        "title": "PendingGroupOut",
+        "type": "object"
+      },
+      "RoleIn": {
+        "additionalProperties": false,
+        "properties": {
+          "role": {
+            "enum": [
+              "admin",
+              "member"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role"
+        ],
+        "title": "RoleIn",
+        "type": "object"
+      },
       "SplitParticipantIn": {
         "additionalProperties": false,
         "properties": {
@@ -1155,6 +1382,22 @@
           "user_id"
         ],
         "title": "SplitParticipantIn",
+        "type": "object"
+      },
+      "TransferOwnershipIn": {
+        "additionalProperties": false,
+        "properties": {
+          "user_id": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "User Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "user_id"
+        ],
+        "title": "TransferOwnershipIn",
         "type": "object"
       },
       "UserRef": {
@@ -1522,7 +1765,84 @@
         ]
       }
     },
+    "/api/groups/pending": {
+      "post": {
+        "description": "Spec 3.5 step 1. The bot creates the group when /start cg_<token> arrives in the picked chat.",
+        "operationId": "create_pending_group",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PendingGroupIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PendingGroupOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Pending Group",
+        "tags": [
+          "groups"
+        ]
+      }
+    },
     "/api/groups/{group_id}": {
+      "delete": {
+        "operationId": "delete_group",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Group Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Group",
+        "tags": [
+          "groups"
+        ]
+      },
       "get": {
         "operationId": "get_group",
         "parameters": [
@@ -1561,6 +1881,88 @@
           }
         },
         "summary": "Get Group",
+        "tags": [
+          "groups"
+        ]
+      },
+      "patch": {
+        "operationId": "update_group",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Group Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupPatchIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Group",
+        "tags": [
+          "groups"
+        ]
+      }
+    },
+    "/api/groups/{group_id}/archive": {
+      "post": {
+        "operationId": "archive_group",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Group Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Archive Group",
         "tags": [
           "groups"
         ]
@@ -1761,6 +2163,126 @@
         ]
       }
     },
+    "/api/groups/{group_id}/invite": {
+      "get": {
+        "description": "Join-screen preview. A non-member only sees it if they're in the linked Telegram chat.",
+        "operationId": "get_invite",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Group Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitePreviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Invite",
+        "tags": [
+          "groups"
+        ]
+      }
+    },
+    "/api/groups/{group_id}/join": {
+      "post": {
+        "description": "Join via invite (spec 3.4 j<id>). Still requires membership of the linked Telegram chat.",
+        "operationId": "join_group",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Group Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Join Group",
+        "tags": [
+          "groups"
+        ]
+      }
+    },
+    "/api/groups/{group_id}/leave": {
+      "post": {
+        "operationId": "leave_group",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Group Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Leave Group",
+        "tags": [
+          "groups"
+        ]
+      }
+    },
     "/api/groups/{group_id}/members": {
       "get": {
         "operationId": "list_members",
@@ -1800,6 +2322,110 @@
           }
         },
         "summary": "List Members",
+        "tags": [
+          "members"
+        ]
+      }
+    },
+    "/api/groups/{group_id}/members/{user_id}": {
+      "delete": {
+        "operationId": "remove_member",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "User Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Group Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Member",
+        "tags": [
+          "members"
+        ]
+      },
+      "patch": {
+        "operationId": "update_member_role",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "User Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Group Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Member Role",
         "tags": [
           "members"
         ]
@@ -1968,6 +2594,90 @@
         "summary": "Create Payment",
         "tags": [
           "payments"
+        ]
+      }
+    },
+    "/api/groups/{group_id}/transfer-ownership": {
+      "post": {
+        "operationId": "transfer_ownership",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Group Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransferOwnershipIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Transfer Ownership",
+        "tags": [
+          "members"
+        ]
+      }
+    },
+    "/api/groups/{group_id}/unarchive": {
+      "post": {
+        "operationId": "unarchive_group",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Group Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Unarchive Group",
+        "tags": [
+          "groups"
         ]
       }
     },

@@ -39,6 +39,9 @@ Description = Annotated[str, StringConstraints(strip_whitespace=True, max_length
 Limit = Annotated[int, Query(ge=1, le=100)]
 Offset = Annotated[int, Query(ge=0)]
 PathId = Annotated[int, Path(ge=1, le=2_147_483_647)]  # Postgres INTEGER; bigger ids would 500
+# users.id is BIGINT: Telegram ids exceed 2^31, so user ids in paths must not use PathId.
+UserIdPath = Annotated[int, Path(ge=1, le=2**63 - 1)]
+UserId = Annotated[int, Field(ge=1, le=2**63 - 1)]  # same bound for request bodies
 
 
 def display_name(user: dict) -> str:

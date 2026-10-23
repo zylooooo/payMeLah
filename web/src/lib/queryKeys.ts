@@ -9,6 +9,7 @@ export const qk = {
   expenses: (id: number, category?: string) => ['group', id, 'expenses', { category }] as const,
   expense: (id: number) => ['expense', id] as const,
   members: (id: number) => ['group', id, 'members'] as const,
+  invite: (id: number) => ['invite', id] as const, // non-member preview: not under the group prefix
   /** Prefix of every balances view of a group (for invalidation). */
   balancesAll: (id: number) => ['group', id, 'balances'] as const,
   balances: (id: number, simplified: boolean | null) => ['group', id, 'balances', { simplified }] as const, // null = server default

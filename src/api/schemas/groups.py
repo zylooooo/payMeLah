@@ -2,7 +2,7 @@ from datetime import datetime
 
 from pydantic import BaseModel
 
-from api.schemas.common import Money
+from api.schemas.common import CurrencyCode, Description, Money, Name, StrictModel, UserRef
 from models import GroupMemberRole
 
 
@@ -36,3 +36,39 @@ class GroupDetail(BaseModel):
     my_net: Money  # + I'm owed, - I owe, in the group's currency
     owed_by_count: int  # people who owe me
     owes_to_count: int  # people I owe
+    simplify_debts: bool  # the group default (Settings 17/18); Plan 5
+    created_at: datetime  # "since 12 Sep" on Settings; Plan 5
+
+
+class GroupPatchIn(StrictModel):
+    """Settings screen edits. Omitted or null fields are left unchanged."""
+
+    name: Name | None = None
+    description: Description | None = None
+    default_currency: CurrencyCode | None = None
+    simplify_debts: bool | None = None
+
+
+class PendingGroupIn(StrictModel):
+    """Create-group form (screen 24). The chat is picked afterwards in Telegram."""
+
+    name: Name
+    description: Description | None = None
+    default_currency: CurrencyCode
+    simplify_debts: bool = True
+
+
+class PendingGroupOut(BaseModel):
+    startgroup_url: str
+
+
+class InvitePreviewOut(BaseModel):
+    """Join via invite (screen 25)."""
+
+    id: int
+    name: str
+    currency: str  # the group default, named like GroupSummary/GroupDetail
+    member_count: int
+    owner_name: str | None
+    members: list[UserRef]  # first 5, for the avatar stack
+    already_member: bool

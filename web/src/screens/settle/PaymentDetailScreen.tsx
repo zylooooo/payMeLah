@@ -1,5 +1,5 @@
 import { HandMoneyIcon } from '@solar-icons/react/bold-duotone'
-import { UndoLeftIcon } from '@solar-icons/react/linear'
+import { TrashBinMinimalisticIcon, UndoLeftIcon } from '@solar-icons/react/linear'
 import { useQueryClient } from '@tanstack/react-query'
 import { useLocation, useParams } from 'wouter'
 import { Avatar } from '../../components/Avatar'
@@ -115,6 +115,7 @@ export function PaymentDetailScreen() {
               aria-busy={undo.isPending}
               className="flex h-12 items-center justify-center gap-2 rounded-xl bg-danger-tint font-display text-button text-destructive disabled:opacity-50"
             >
+              <TrashBinMinimalisticIcon size={20} aria-hidden />
               Delete payment
             </button>
             {undo.error && (

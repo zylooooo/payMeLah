@@ -2,6 +2,7 @@ import type { Schemas } from './api'
 import { categoryLabel } from './categories'
 import {
   conversionLine,
+  convertedAmount,
   deleteBody,
   heroSummary,
   metaLine,
@@ -25,7 +26,8 @@ const item = (o: Partial<Schemas['ExpenseListItem']> = {}): Schemas['ExpenseList
 })
 const group = (o: Partial<Schemas['GroupDetail']> = {}): Schemas['GroupDetail'] => ({
   id: 12, name: 'Bali Trip', description: null, currency: 'SGD', role: 'owner', is_archived: false,
-  member_count: 5, expense_count: 6, payment_count: 0, my_net: '126.40', owed_by_count: 3, owes_to_count: 0, ...o,
+  member_count: 5, expense_count: 6, payment_count: 0, my_net: '126.40', owed_by_count: 3, owes_to_count: 0,
+  simplify_debts: true, created_at: '2026-09-01T00:00:00Z', ...o,
 })
 const detail = (o: Partial<Schemas['ExpenseDetail']> = {}): Schemas['ExpenseDetail'] => ({
   id: 7, group_id: 12, group_name: 'Bali Trip', description: 'Villa (3 nights)', amount: '7200000.00', currency: 'IDR',
@@ -123,6 +125,11 @@ describe('detail copy', () => {
     expect(conversionLine(detail({ conversion: null }))).toBeNull()
     const sgdInIdrGroup = detail({ currency: 'SGD', conversion: { currency: 'IDR', amount: '117647.10', rate: '0.000085' } })
     expect(conversionLine(sgdInIdrGroup)).toBe('≈ Rp117,647.10 at 1 IDR = 0.000085 SGD')
+  })
+  test('convertedAmount', () => {
+    expect(convertedAmount(detail(), '1800000.00')).toBe('≈ S$153.00')
+    expect(convertedAmount(detail(), '7200000.00')).toBe('≈ S$612.00')
+    expect(convertedAmount(detail({ conversion: null }), '1800000.00')).toBeNull()
   })
   test('deleteBody', () => {
     expect(deleteBody(detail())).toBe('“Villa (3 nights)” will be removed and everyone’s balances recalculated. Can’t undo this one.')
