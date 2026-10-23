@@ -152,7 +152,7 @@ export function SplitEditor({ amount, currency, members, meId, type, values, res
       <div
         role="status"
         aria-atomic="true"
-        className={`sticky bottom-0 -mx-4 flex items-center gap-2 px-4 py-3 text-callout ${status.tone === 'ok' ? 'bg-owed/10 text-owed' : 'bg-owe/10 text-owe'}`}
+        className={`sticky bottom-0 -mx-4 flex items-center gap-2 px-4 py-3 text-callout ${status.tone === 'ok' ? 'bg-section text-owed dark:bg-owed/10' : 'bg-section text-owe dark:bg-owe/10'}`}
       >
         {status.tone === 'ok' ? <CheckCircleIcon size={20} aria-hidden /> : <DangerTriangleIcon size={20} aria-hidden />}
         <span className="flex-1">{status.text}</span>

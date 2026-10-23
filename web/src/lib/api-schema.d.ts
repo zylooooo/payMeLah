@@ -340,7 +340,11 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Update Me
+         * @description Screen 26 preferences. The user is always the initData user.
+         */
+        patch: operations["update_me"];
         trace?: never;
     };
     "/api/payments/{payment_id}": {
@@ -645,6 +649,8 @@ export interface components {
         };
         /** GroupSummary */
         GroupSummary: {
+            /** Archived At */
+            archived_at: string | null;
             /** Currency */
             currency: string;
             /** Id */
@@ -660,8 +666,11 @@ export interface components {
             member_count: number;
             /** My Net */
             my_net: string;
+            my_role: components["schemas"]["GroupMemberRole"];
             /** Name */
             name: string;
+            /** Owner Name */
+            owner_name: string | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -704,6 +713,16 @@ export interface components {
             simplify_debts: boolean;
             /** Username */
             username: string | null;
+        };
+        /**
+         * MeUpdate
+         * @description PATCH /api/me body (screen 26). Names and username come from Telegram, so they aren't here.
+         */
+        MeUpdate: {
+            /** Preferred Currency */
+            preferred_currency?: string | null;
+            /** Simplify Debts */
+            simplify_debts?: boolean | null;
         };
         /** MemberBalance */
         MemberBalance: {
@@ -1704,6 +1723,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MeOut"];
+                };
+            };
+        };
+    };
+    update_me: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MeUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

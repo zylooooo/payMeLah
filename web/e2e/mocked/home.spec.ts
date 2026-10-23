@@ -1,8 +1,6 @@
-import { activityItem, expensePage, groupDetail, groupList, groupSummary, homeApi, me, paymentPage } from '../support/fixtures'
+import { activityItem, expensePage, groupDetail, groupList, groupSummary, homeApi, me, paymentPage, TONE_RGB } from '../support/fixtures'
 import { expect, openApp, test } from '../support/test'
-
-const OWED = { light: 'rgb(22, 135, 90)', dark: 'rgb(98, 214, 162)' }
-const OWE = { light: 'rgb(200, 56, 90)', dark: 'rgb(255, 139, 160)' }
+import { compareShot, expectToneColours, mangoOnWhite } from '../support/theme'
 
 for (const theme of ['light', 'dark'] as const) {
   test.describe(theme, () => {
@@ -15,16 +13,20 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(bali).toContainText('5 members · 2h ago')
       await expect(bali.getByTestId('amount')).toContainText("you're owed")
       await expect(bali.getByTestId('amount')).toContainText('S$126.40')
-      await expect(bali.getByTestId('amount-value')).toHaveCSS('color', OWED[theme])
+      await expect(bali.getByTestId('amount-value')).toHaveCSS('color', TONE_RGB.owed[theme])
 
       const flat = page.getByTestId('group-card').filter({ hasText: 'Flat 12-34' })
       await expect(flat).toContainText('3 members · yesterday')
       await expect(flat.getByTestId('amount')).toContainText('you owe')
-      await expect(flat.getByTestId('amount-value')).toHaveCSS('color', OWE[theme])
+      await expect(flat.getByTestId('amount-value')).toHaveCSS('color', TONE_RGB.owe[theme])
 
       const makan = page.getByTestId('group-card').filter({ hasText: 'Friday Makan' })
       await expect(makan).toContainText('last week')
       await expect(makan.getByTestId('amount')).toContainText('all settled')
+
+      await expectToneColours(page, theme, ['owed', 'owe', 'brand-text'])
+      if (theme === 'light') expect(await mangoOnWhite(page)).toEqual([])
+      else await compareShot(page, '01D-home')
     })
 
     test('shows the archived row with its count', async ({ page }) => {
@@ -82,6 +84,19 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page.getByText('Pick your group chat')).toBeVisible()
       await expect(page.getByText('Add expenses')).toBeVisible()
       await expect(page.getByTestId('main-button')).toHaveText('Create your first group')
+    })
+
+    test('avatar opens Profile', async ({ page }) => {
+      await openApp(page, { theme, api: homeApi() })
+      await page.getByRole('link', { name: 'Your profile' }).click()
+      await expect(page).toHaveURL(/\/profile$/)
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    })
+
+    test('Archived groups row opens Archived', async ({ page }) => {
+      await openApp(page, { theme, api: homeApi() })
+      await page.getByTestId('archived-row').click()
+      await expect(page).toHaveURL(/\/archived$/)
     })
 
     test('archived-only user sees Home, not the welcome', async ({ page }) => {

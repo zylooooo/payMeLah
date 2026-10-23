@@ -1,5 +1,6 @@
 import { BALI_MEMBERS, groupDetail, homeApi, memberOut, userRef } from '../support/fixtures'
 import { expect, openApp, test } from '../support/test'
+import { compareShot, expectToneColours, mangoOnWhite } from '../support/theme'
 import type { components } from '../../src/lib/api-schema'
 
 type Schemas = components['schemas']
@@ -48,6 +49,10 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(mei).toContainText('owes')
       await expect(mei).toContainText('S$30.00')
       await expect(page.getByTestId('back-button')).toBeVisible()
+
+      await expectToneColours(page, theme, ['owed', 'owe', 'brand-text'])
+      if (theme === 'light') expect(await mangoOnWhite(page)).toEqual([])
+      else await compareShot(page, '19D-members')
     })
 
     test('Settings → Members row lands here', async ({ page }) => {

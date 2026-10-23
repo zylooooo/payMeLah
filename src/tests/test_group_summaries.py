@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from models import GroupMemberRole
 from services.group_service import GroupService
 
 
@@ -11,14 +12,28 @@ def _group(id, name, archived=False):
     return g
 
 
+def _owner(uid, first):
+    u = MagicMock()
+    u.to_dict.return_value = {
+        "id": uid,
+        "first_name": first,
+        "last_name": None,
+        "username": first.lower(),
+    }
+    return u
+
+
 async def test_get_group_summaries_maps_rows():
     last = datetime(2026, 9, 26, 10, tzinfo=timezone.utc)
+    archived_on = datetime(2026, 3, 14, tzinfo=timezone.utc)
+    bali, old = _group(12, "Bali Trip"), _group(13, "Old flat", archived=True)
+    old.updated_at = archived_on
     db = AsyncMock()
     db.execute.return_value = MagicMock(
         all=MagicMock(
             return_value=[
-                (_group(12, "Bali Trip"), 5, last),
-                (_group(13, "Old flat", archived=True), 2, last),
+                (bali, 5, last, GroupMemberRole.OWNER, _owner(1001, "Ash")),
+                (old, 2, last, GroupMemberRole.MEMBER, _owner(1002, "Mei")),
             ]
         )
     )
@@ -31,6 +46,9 @@ async def test_get_group_summaries_maps_rows():
             "member_count": 5,
             "last_activity_at": last,
             "is_archived": False,
+            "my_role": "owner",
+            "owner": {"id": 1001, "first_name": "Ash", "last_name": None, "username": "ash"},
+            "archived_at": None,
         },
         {
             "id": 13,
@@ -39,6 +57,9 @@ async def test_get_group_summaries_maps_rows():
             "member_count": 2,
             "last_activity_at": last,
             "is_archived": True,
+            "my_role": "member",
+            "owner": {"id": 1002, "first_name": "Mei", "last_name": None, "username": "mei"},
+            "archived_at": archived_on,
         },
     ]
     db.execute.assert_awaited_once()

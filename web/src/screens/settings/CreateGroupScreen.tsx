@@ -1,4 +1,3 @@
-import { Switch } from '@base-ui/react/switch'
 import { AltArrowRightIcon, GlobalIcon, LinkRoundIcon, TransferHorizontalIcon } from '@solar-icons/react/linear'
 import { useMutation } from '@tanstack/react-query'
 import { useId, useRef, useState } from 'react'
@@ -9,6 +8,7 @@ import { CurrencyPicker } from '../../components/CurrencyPicker'
 import { Screen } from '../../components/Screen'
 import { SectionHeader } from '../../components/SectionHeader'
 import { Sheet } from '../../components/Sheet'
+import { Toggle } from '../../components/Toggle'
 import { client, unwrap } from '../../lib/api'
 import { haptic, openLink, useBackButton, useMainButton } from '../../lib/telegram'
 import { useMe } from '../home/queries'
@@ -68,7 +68,7 @@ export function CreateGroupScreen() {
   return (
     <Screen>
       <div className="flex justify-center">
-        <Avatar name={name.trim() || '?'} id={0} />
+        <Avatar name={name.trim() || '?'} id={0} size="xl" />
       </div>
 
       <Card className="mt-4 divide-y divide-separator">
@@ -81,7 +81,7 @@ export function CreateGroupScreen() {
             maxLength={255}
             autoComplete="off"
             placeholder="Bali Trip"
-            className="mt-1 w-full bg-transparent text-body outline-none focus-visible:ring-2 ring-brand placeholder:text-hint"
+            className="mt-1 min-h-6 w-full bg-transparent text-body outline-none focus-visible:ring-2 ring-brand placeholder:text-hint"
           />
         </div>
         <div className="px-4 py-3">
@@ -117,14 +117,7 @@ export function CreateGroupScreen() {
             <TransferHorizontalIcon size={20} />
           </span>
           <span id={ids.simplify} className="flex-1 text-body">Simplify debts</span>
-          <Switch.Root
-            aria-labelledby={ids.simplify}
-            checked={chosenSimplify}
-            onCheckedChange={setSimplify}
-            className="relative h-8 w-13 rounded-full bg-sunken transition-colors focus-visible:ring-2 ring-brand data-[checked]:bg-brand"
-          >
-            <Switch.Thumb className="block size-7 translate-x-0.5 rounded-full bg-white shadow transition-transform data-[checked]:translate-x-5.5" />
-          </Switch.Root>
+          <Toggle aria-labelledby={ids.simplify} checked={chosenSimplify} onCheckedChange={setSimplify} />
         </div>
       </Card>
       <p className="mt-2 px-1 text-footnote text-hint">Simplify debts: fewer payments to settle, same totals. You can change it later.</p>

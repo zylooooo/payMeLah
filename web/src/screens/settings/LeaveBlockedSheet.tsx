@@ -30,7 +30,7 @@ export function LeaveBlockedSheet(props: {
         <img src="/emoji/money_bag.png" alt="" width={96} height={96} className="size-24" />
         <SheetTitle className="font-display text-h1">Settle up first, can?</SheetTitle>
         <p className="text-body text-subtitle break-words">{copy.body}</p>
-        <span className={`rounded-full px-3 py-1 text-callout tabular-nums ${copy.owe ? 'bg-owe/10 text-owe' : 'bg-owed/10 text-owed'}`}>
+        <span className={`rounded-full px-3 py-1 text-callout tabular-nums ${copy.owe ? 'bg-section text-owe dark:bg-owe/10' : 'bg-section text-owed dark:bg-owed/10'}`}>
           {copy.chip}
         </span>
       </div>

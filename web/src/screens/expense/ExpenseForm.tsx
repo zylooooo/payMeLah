@@ -119,7 +119,7 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
             className="bg-transparent font-display text-[44px] leading-none font-extrabold tabular-nums outline-none placeholder:text-hint"
           />
         </div>
-        <p className={`text-footnote ${split.issue ? 'text-owe' : 'text-subtitle'}`}>{splitPhrase(form, split)}</p>
+        <p className={`text-footnote ${split.issue ? 'rounded-xl bg-section px-3 py-2 text-owe' : 'text-subtitle'}`}>{splitPhrase(form, split)}</p>
       </div>
 
       <Card>

@@ -1,9 +1,11 @@
 import { Redirect, Route, Switch } from 'wouter'
+import { Archived } from './screens/archived/Archived'
 import { BalancesScreen } from './screens/balances/BalancesScreen'
 import { AddExpenseScreen, EditExpenseScreen } from './screens/expense/ExpenseFormScreen'
 import { ExpenseDetail } from './screens/expense/ExpenseDetail'
 import { GroupHome } from './screens/group/GroupHome'
 import { Home } from './screens/home/Home'
+import { Profile } from './screens/profile/Profile'
 import { PaymentDetailScreen } from './screens/settle/PaymentDetailScreen'
 import { CreateGroupScreen } from './screens/settings/CreateGroupScreen'
 import { JoinScreen } from './screens/settings/JoinScreen'
@@ -28,6 +30,8 @@ export function AppRoutes() {
       <Route path="/expenses/:id/edit" component={EditExpenseScreen} />
       <Route path="/expenses/:id" component={ExpenseDetail} />
       <Route path="/payments/:id" component={PaymentDetailScreen} />
+      <Route path="/profile" component={Profile} />
+      <Route path="/archived" component={Archived} />
       <Route>
         <Redirect to="/" replace />
       </Route>

@@ -1,5 +1,6 @@
 import { addExpenseApi } from '../support/fixtures'
 import { expect, openApp, test } from '../support/test'
+import { compareShot, expectToneColours, mangoOnWhite } from '../support/theme'
 
 const PATH = '/groups/12/expenses/new'
 const CREATED = { 'POST /api/groups/12/expenses': { status: 201, body: { id: 99, group_id: 12 } } }
@@ -40,6 +41,10 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(main).toBeDisabled()
       await page.getByLabel('Amount for Kai').focus()
       await page.screenshot({ path: `test-results/05-split-exact-${theme}.png`, fullPage: true })
+
+      await expectToneColours(page, theme, ['owe', 'brand-text'])
+      if (theme === 'light') expect(await mangoOnWhite(page)).toEqual([])
+      else await compareShot(page, '05D-split-exact')
       await page.getByRole('button', { name: 'Put the rest on Kai' }).click()
       await expect(page.getByLabel('Amount for Kai')).toHaveValue('12.40')
       await expect(main).toHaveText('Done')

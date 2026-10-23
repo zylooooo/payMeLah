@@ -11,6 +11,12 @@ test('user avatar takes the first code point of each of the first two words', ()
   expect(container.textContent).toBe('🏝B')
 })
 
+test('group tile honours size', () => {
+  expect(render(<Avatar name="Bali" id={1} />).container.firstElementChild).toHaveClass('size-12')
+  expect(render(<Avatar name="Bali" id={1} size="lg" />).container.firstElementChild).toHaveClass('size-13')
+  expect(render(<Avatar name="Bali" id={1} size="xl" />).container.firstElementChild).toHaveClass('size-18')
+})
+
 test('plain names still give uppercase initials', () => {
   expect(render(<Avatar name="ash lim" id={1} round />).container.textContent).toBe('AL')
   expect(render(<Avatar name="   " id={1} round />).container.textContent).toBe('?')

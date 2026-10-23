@@ -128,7 +128,7 @@ async def test_get_balances_default_falls_back_to_user_preference():
 
 
 async def test_get_balances_exposes_nudge_cooldown_on_debts_owed_to_me():
-    nl.record_nudge(1001, 1002, 12)
+    nl.claim_nudge(1001, 1002, 12)
     with (
         as_member(GroupMemberRole.MEMBER),
         patch(GET_BALANCES, AsyncMock(return_value=balances_data())),

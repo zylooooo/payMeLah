@@ -19,9 +19,26 @@ def can_nudge(nudger_id: int, nudgee_id: int, group_id: int) -> bool:
     return datetime.now(timezone.utc) - last >= _COOLDOWN
 
 
-def record_nudge(nudger_id: int, nudgee_id: int, group_id: int) -> None:
-    """Record that a nudge was just sent."""
-    _nudge_log[_key(nudger_id, nudgee_id, group_id)] = datetime.now(timezone.utc)
+def claim_nudge(nudger_id: int, nudgee_id: int, group_id: int) -> Optional[datetime]:
+    """Start the cooldown now and return the previous timestamp (None if none).
+
+    Synchronous, so check-then-claim is atomic across awaits; undo with restore_nudge.
+    """
+    key = _key(nudger_id, nudgee_id, group_id)
+    previous = _nudge_log.get(key)
+    _nudge_log[key] = datetime.now(timezone.utc)
+    return previous
+
+
+def restore_nudge(
+    nudger_id: int, nudgee_id: int, group_id: int, previous: Optional[datetime]
+) -> None:
+    """Undo a claim_nudge after a failed send."""
+    key = _key(nudger_id, nudgee_id, group_id)
+    if previous is None:
+        _nudge_log.pop(key, None)
+    else:
+        _nudge_log[key] = previous
 
 
 def cooldown_remaining(nudger_id: int, nudgee_id: int, group_id: int) -> Optional[timedelta]:

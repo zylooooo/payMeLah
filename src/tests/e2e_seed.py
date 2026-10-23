@@ -86,6 +86,13 @@ async def seed() -> None:
             ExpenseCategory.ACCOMMODATION,
             [MEI, ASH],
         )
+        # Plan 6, screen 27: one archived group Ash owns, one Mei owns.
+        japan = await GroupService.create_group(db, "Japan 2025", None, "JPY", -1005, ASH)
+        await GroupService.join_group(db, japan["id"], {"id": MEI}, [MEI])
+        await GroupService.archive_group(db, japan["id"], ASH)
+        cny = await GroupService.create_group(db, "CNY Steamboat", None, "SGD", -1004, MEI)
+        await GroupService.join_group(db, cny["id"], {"id": ASH}, [ASH])
+        await GroupService.archive_group(db, cny["id"], MEI)
     await close_db()
 
 

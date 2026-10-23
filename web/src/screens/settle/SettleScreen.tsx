@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { useLocation, useParams, useSearch } from 'wouter'
 import { Avatar } from '../../components/Avatar'
 import { Card } from '../../components/Card'
@@ -20,6 +20,7 @@ import {
 import { formatMoney, parseAmountInput } from '../../lib/money'
 import { isNotFound } from '../../lib/notFound'
 import { haptic, useBackButton, useMainButton, useSecondaryButton } from '../../lib/telegram'
+import { useGuardedRun } from '../../lib/useGuardedRun'
 import { useBalances } from '../balances/queries'
 import { useMe } from '../home/queries'
 import { PaymentRecorded } from './PaymentRecorded'
@@ -36,7 +37,7 @@ export function SettleScreen() {
   const [picked, setPicked] = useState<number | null>(prefillTo ?? prefillFrom)
   const [amountText, setAmountText] = useState<string | null>(null) // null = prefill from the debt
   const [recorded, setRecorded] = useState<Payment | null>(null)
-  const busy = useRef(false) // a double tap lands before isPending re-renders
+  const run = useGuardedRun()
   const q = useBalances(groupId, search.get('view') === 'all' ? false : null, valid)
   const me = useMe()
   const record = useRecordPayment(groupId)
@@ -53,20 +54,11 @@ export function SettleScreen() {
   const currency = q.data?.currency ?? 'SGD'
 
   const submit = () => {
-    if (busy.current || !person || !amount || !meId) return
-    busy.current = true
+    if (!person || !amount || !meId) return
     setPicked(person.user.id) // freeze the form so Undo brings back the same values
     setAmountText(amount)
     const [from, to] = direction === 'paid' ? [meId, person.user.id] : [person.user.id, meId]
-    record.mutate(
-      { from_user_id: from, to_user_id: to, amount, currency },
-      {
-        onSuccess: setRecorded,
-        onSettled: () => {
-          busy.current = false
-        },
-      },
-    )
+    void run(() => record.mutateAsync({ from_user_id: from, to_user_id: to, amount, currency }, { onSuccess: setRecorded }))
   }
 
   useBackButton(valid && !recorded ? `/groups/${groupId}/balances` : valid ? null : '/')
@@ -116,8 +108,9 @@ export function SettleScreen() {
     setAmountText(null)
     record.reset()
   }
-  const you = { name: 'You', id: me.data.id }
-  const them = { name: person?.user.display_name ?? '?', id: person?.user.id ?? 0 }
+  const you = { name: me.data.display_name, label: 'You', id: me.data.id }
+  const themName = person?.user.display_name ?? '?'
+  const them = { name: themName, label: themName, id: person?.user.id ?? 0 }
   const [payer, payee] = direction === 'paid' ? [you, them] : [them, you]
   return (
     <Screen>
@@ -229,11 +222,11 @@ export function SettleScreen() {
   )
 }
 
-function Party({ name, id }: { name: string; id: number }) {
+function Party({ name, label, id }: { name: string; label: string; id: number }) {
   return (
     <span className="flex flex-col items-center gap-2">
       <Avatar name={name} id={id} size="lg" round />
-      <span className="text-callout">{name}</span>
+      <span className="text-callout">{label}</span>
     </span>
   )
 }

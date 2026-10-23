@@ -1,5 +1,6 @@
 import { addExpenseApi, apiError, me } from '../support/fixtures'
 import { expect, openApp, test } from '../support/test'
+import { compareShot, expectToneColours, mangoOnWhite } from '../support/theme'
 
 const PATH = '/groups/12/expenses/new'
 const CREATED = { 'POST /api/groups/12/expenses': { status: 201, body: { id: 99, group_id: 12 } } }
@@ -28,6 +29,10 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(main).toBeEnabled()
       await expect(page.locator('html')).toHaveAttribute('data-closing-confirmation', 'true')
       await page.screenshot({ path: `test-results/03-add-expense-${theme}.png`, fullPage: true })
+
+      await expectToneColours(page, theme, ['brand-text'])
+      if (theme === 'light') expect(await mangoOnWhite(page)).toEqual([])
+      else await compareShot(page, '03D-add-expense')
     })
 
     test('saves the Figma 03 expense and lands on Group home', async ({ page }) => {

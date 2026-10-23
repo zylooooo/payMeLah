@@ -1,4 +1,3 @@
-import { Switch } from '@base-ui/react/switch'
 import {
   AltArrowRightIcon,
   ArchiveIcon,
@@ -12,7 +11,7 @@ import {
   UsersGroupRoundedIcon,
 } from '@solar-icons/react/linear'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { type ReactNode, useRef, useState } from 'react'
+import { useState } from 'react'
 import { useLocation, useParams } from 'wouter'
 import { Avatar } from '../../components/Avatar'
 import { Card } from '../../components/Card'
@@ -21,36 +20,19 @@ import { NotFoundView } from '../../components/NotFoundView'
 import { QueryErrorView } from '../../components/QueryErrorView'
 import { Screen } from '../../components/Screen'
 import { SectionHeader } from '../../components/SectionHeader'
+import { IconTile, Row } from '../../components/SettingsRow'
+import { Toggle } from '../../components/Toggle'
 import { ApiError, client, unwrap } from '../../lib/api'
 import { isNotFound } from '../../lib/notFound'
 import { invalidateGroup, qk } from '../../lib/queryKeys'
-import { confirmPopup, haptic, openLink, useBackButton } from '../../lib/telegram'
+import { haptic, openLink, useBackButton } from '../../lib/telegram'
+import { dayMonth, localDate } from '../../lib/time'
+import { useGuardedRun } from '../../lib/useGuardedRun'
 import { useGroup, useMembers } from '../group/queries'
 import { LeaveBlockedSheet } from './LeaveBlockedSheet'
 import { isSettled, shareUrl } from './memberCopy'
 
-const since = (iso: string) => new Date(iso).toLocaleDateString('en-SG', { day: 'numeric', month: 'short' })
-
-function Row(props: { icon: ReactNode; label: string; onClick: () => void; trailing?: ReactNode; danger?: boolean; disabled?: boolean }) {
-  const tone = props.danger ? 'text-destructive' : 'text-text'
-  return (
-    <button
-      type="button"
-      onClick={props.onClick}
-      disabled={props.disabled}
-      className="flex min-h-13 w-full items-center gap-3 px-4 py-3 text-left disabled:opacity-50"
-    >
-      <span
-        aria-hidden
-        className={`grid size-8 shrink-0 place-items-center rounded-lg ${props.danger ? 'bg-danger-tint text-destructive' : 'bg-brand-tint text-brand-text'}`}
-      >
-        {props.icon}
-      </span>
-      <span className={`flex-1 text-body ${tone}`}>{props.label}</span>
-      {props.trailing}
-    </button>
-  )
-}
+const since = (iso: string) => dayMonth(localDate(iso))
 
 /** Screens 17 (owner), 18 / 18b (member), plus the leave flow (21, 22). */
 export function SettingsScreen() {
@@ -84,18 +66,13 @@ export function SettingsScreen() {
     onSuccess: refresh,
     onError: fail,
   })
-  // A double tap lands before isPending re-renders, and a second confirm can open while the first is up.
-  const busy = useRef(false)
-  const done = () => {
-    busy.current = false
-  }
-  const archive = useMutation({ mutationFn: () => unwrap(client.POST('/api/groups/{group_id}/archive', path)), onSuccess: goneHome, onError: fail, onSettled: done })
-  const unarchive = useMutation({ mutationFn: () => unwrap(client.POST('/api/groups/{group_id}/unarchive', path)), onSuccess: refresh, onError: fail, onSettled: done })
-  const destroy = useMutation({ mutationFn: () => unwrap(client.DELETE('/api/groups/{group_id}', path)), onSuccess: goneHome, onError: fail, onSettled: done })
+  const guarded = useGuardedRun()
+  const archive = useMutation({ mutationFn: () => unwrap(client.POST('/api/groups/{group_id}/archive', path)), onSuccess: goneHome, onError: fail })
+  const unarchive = useMutation({ mutationFn: () => unwrap(client.POST('/api/groups/{group_id}/unarchive', path)), onSuccess: refresh, onError: fail })
+  const destroy = useMutation({ mutationFn: () => unwrap(client.DELETE('/api/groups/{group_id}', path)), onSuccess: goneHome, onError: fail })
   const leave = useMutation({
     mutationFn: () => unwrap(client.POST('/api/groups/{group_id}/leave', path)),
     onSuccess: goneHome,
-    onSettled: done,
     onError: (e) => {
       // The balance may have changed since this screen loaded: open the settle-first sheet from the server's answer.
       if (e instanceof ApiError && e.code === 'outstanding_balance' && e.details) {
@@ -127,29 +104,22 @@ export function SettingsScreen() {
 
   const pending = archive.isPending || unarchive.isPending || destroy.isPending || leave.isPending
 
-  /** Confirm (if any), then send; busy stays set until the request settles or the confirm is declined. */
-  async function run(send: () => void, ask?: Parameters<typeof confirmPopup>[0]) {
-    if (busy.current) return
-    busy.current = true
+  const run = (send: () => Promise<unknown>, ask?: Parameters<typeof guarded>[1]) => {
     setError(null)
-    if (ask && !(await confirmPopup(ask))) {
-      busy.current = false
-      return
-    }
-    send()
+    return guarded(send, ask)
   }
 
   const onArchive = () =>
     g.is_archived
-      ? run(() => unarchive.mutate())
-      : run(() => archive.mutate(), {
+      ? run(() => unarchive.mutateAsync())
+      : run(() => archive.mutateAsync(), {
           title: `Archive ${g.name}?`,
           message: 'It moves to Archived groups. Balances stay, and you can unarchive it anytime.',
           confirm: 'Archive',
         })
 
   const onDelete = () =>
-    run(() => destroy.mutate(), {
+    run(() => destroy.mutateAsync(), {
       title: `Delete ${g.name}?`,
       message: 'All its expenses and payments are deleted for everyone. This can’t be undone.',
       confirm: 'Delete',
@@ -163,7 +133,7 @@ export function SettingsScreen() {
       setBlocked({ amount: balance, currency: m.currency })
       return
     }
-    return run(() => leave.mutate(), {
+    return run(() => leave.mutateAsync(), {
       title: `Leave ${g.name}?`,
       message: 'You’re all square here. You can rejoin anytime with the invite link.',
       confirm: 'Leave',
@@ -185,7 +155,7 @@ export function SettingsScreen() {
   return (
     <Screen>
       <Card className="flex flex-col items-center gap-1 px-5 py-4 text-center">
-        <Avatar name={g.name} id={g.id} />
+        <Avatar name={g.name} id={g.id} size="lg" />
         <h1 className="mt-2 font-display text-h2 break-words">{g.name}</h1>
         {g.description && <p className="text-callout text-subtitle break-words">{g.description}</p>}
         <p className="text-footnote text-hint">
@@ -230,22 +200,19 @@ export function SettingsScreen() {
           }
         />
         <div className="flex min-h-13 items-center gap-3 px-4 py-3">
-          <span aria-hidden className={`grid size-8 place-items-center rounded-lg bg-brand-tint text-brand-text ${role === 'member' ? 'opacity-50' : ''}`}>
+          <IconTile dim={role === 'member'}>
             <TransferHorizontalIcon size={20} />
-          </span>
+          </IconTile>
           <span id="simplify-label" className={`flex-1 text-body ${role === 'member' ? 'text-hint' : ''}`}>
             Simplify debts
           </span>
-          <Switch.Root
+          <Toggle
             aria-labelledby="simplify-label"
             aria-describedby={role === 'member' ? 'simplify-hint' : undefined}
             checked={g.simplify_debts}
             disabled={role === 'member' || simplify.isPending}
             onCheckedChange={(value) => simplify.mutate(value)}
-            className="relative h-8 w-13 rounded-full bg-sunken transition-colors focus-visible:ring-2 ring-brand data-[checked]:bg-brand data-[disabled]:opacity-50"
-          >
-            <Switch.Thumb className="block size-7 translate-x-0.5 rounded-full bg-white shadow transition-transform data-[checked]:translate-x-5.5" />
-          </Switch.Root>
+          />
         </div>
       </Card>
       {role === 'member' && (

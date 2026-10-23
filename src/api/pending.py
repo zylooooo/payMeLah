@@ -25,6 +25,12 @@ def create(creator_id: int, payload: dict, now: float | None = None) -> str:
     return token
 
 
+def restore(token: str, creator_id: int, payload: dict, now: float | None = None) -> None:
+    """Put a popped token back (fresh TTL) after a failed attempt so the creator can retry."""
+    now = time.time() if now is None else now
+    _pending[token] = (creator_id, payload, now + TTL_SECONDS)
+
+
 def pop(token: str, user_id: int, now: float | None = None) -> dict | None:
     """Single use. None if unknown, expired, or user_id isn't the creator (who keeps the token)."""
     now = time.time() if now is None else now

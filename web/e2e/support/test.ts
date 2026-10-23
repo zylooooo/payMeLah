@@ -1,4 +1,5 @@
 import { test as base, expect, type Page } from '@playwright/test'
+import { a11yViolations, smallTargets } from './a11y'
 
 type Reply = { status: number; body: unknown }
 export type ApiMocks = Record<string, unknown>
@@ -7,13 +8,26 @@ type Entry = { method: string; re: RegExp; value: unknown }
 const unmocked = new WeakMap<Page, string[]>()
 
 /** Fails any test that makes an /api call it didn't mock. */
-export const test = base.extend<{ apiGuard: void }>({
+export const test = base.extend<{ apiGuard: void; axeAfterEach: void }>({
   apiGuard: [
     async ({ page }, use) => {
       const calls: string[] = []
       unmocked.set(page, calls)
       await use()
       expect(calls, 'unmocked /api calls').toEqual([])
+    },
+    { auto: true },
+  ],
+  axeAfterEach: [
+    async ({ page }, use, testInfo) => {
+      await use()
+      const skip =
+        testInfo.project.name !== 'mocked' ||
+        testInfo.status !== 'passed' ||
+        testInfo.annotations.some((a) => a.type === 'skip-axe')
+      if (skip) return
+      expect(await a11yViolations(page), 'axe serious/critical violations').toEqual([])
+      expect(await smallTargets(page), 'touch targets under 24px').toEqual([])
     },
     { auto: true },
   ],

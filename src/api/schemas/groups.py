@@ -14,6 +14,9 @@ class GroupSummary(BaseModel):
     last_activity_at: datetime
     is_archived: bool
     my_net: Money  # + you're owed, - you owe, in the group's currency
+    my_role: GroupMemberRole
+    owner_name: str | None  # plain text; "Only the owner (Kai) can restore this." (27)
+    archived_at: datetime | None
 
 
 class GroupList(BaseModel):

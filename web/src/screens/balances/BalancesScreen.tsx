@@ -106,7 +106,7 @@ function NudgeRow({ d, b }: { d: Debt; b: Balances }) {
         </div>
         <span className="font-display text-amount-m tabular-nums text-owed">{formatMoney(d.amount, b.currency)}</span>
         {d.nudge_retry_after_seconds ? (
-          <span className="px-3.5 font-display text-amount-s text-brand-text opacity-55">
+          <span className="px-3.5 font-display text-amount-s text-brand-text">
             {nudgedLabel(d.nudge_retry_after_seconds)}
           </span>
         ) : (

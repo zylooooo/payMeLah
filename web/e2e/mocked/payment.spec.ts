@@ -39,6 +39,13 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page).toHaveURL(/\/groups\/12$/)
     })
 
+    test('a failed delete shows the error', async ({ page }) => {
+      await openApp(page, { path: '/payments/55', theme, api: api({ 'DELETE /api/payments/55': apiError(500, 'internal', 'Could not delete') }) })
+      page.once('dialog', (d) => void d.accept())
+      await page.getByRole('button', { name: 'Delete payment' }).click()
+      await expect(page.getByRole('alert')).toHaveText('Could not delete')
+    })
+
     test('cancelling the confirm deletes nothing', async ({ page }) => {
       let deletes = 0
       page.on('request', (r) => {

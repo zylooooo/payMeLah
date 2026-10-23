@@ -1,3 +1,4 @@
+import { InlineAlert } from '../../components/InlineAlert'
 import { Screen } from '../../components/Screen'
 import { type Balances, type Payment, recordedCopy } from '../../lib/balances'
 
@@ -17,9 +18,7 @@ export function PaymentRecorded({ payment, after, meId, error }: { payment: Paym
         {c.chip && <span className="mt-4 rounded-full bg-sunken px-3 py-1 text-callout text-subtitle">{c.chip}</span>}
         <p className="mt-6 text-footnote text-hint">{c.footnote}</p>
         {error && (
-          <p role="alert" className="mt-4 text-center text-footnote text-owe">
-            {error}
-          </p>
+          <InlineAlert className="mt-4">{error}</InlineAlert>
         )}
       </div>
     </Screen>

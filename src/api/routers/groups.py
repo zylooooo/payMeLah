@@ -4,7 +4,7 @@ from api import pending
 from api.deps import CurrentUser, DbSession, Member, TgBot
 from api.errors import not_found
 from api.notify import notify_group, startapp_url
-from api.schemas.common import PathId, UserRef
+from api.schemas.common import PathId, UserRef, display_name
 from api.schemas.groups import (
     GroupDetail,
     GroupList,
@@ -25,7 +25,13 @@ router = APIRouter(prefix="/api", tags=["groups"])
 @router.get("/groups", response_model=GroupList)
 async def list_groups(user: CurrentUser, db: DbSession, archived: bool = False) -> GroupList:
     cards, archived_count = await GroupService.get_group_cards(db, user["id"], archived)
-    return GroupList(groups=[GroupSummary(**card) for card in cards], archived_count=archived_count)
+    return GroupList(
+        groups=[
+            GroupSummary(**card, owner_name=display_name(card["owner"]) if card["owner"] else None)
+            for card in cards
+        ],
+        archived_count=archived_count,
+    )
 
 
 @router.post("/groups/pending", response_model=PendingGroupOut)

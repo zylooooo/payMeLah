@@ -797,6 +797,18 @@
       },
       "GroupSummary": {
         "properties": {
+          "archived_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          },
           "currency": {
             "title": "Currency",
             "type": "string"
@@ -822,9 +834,23 @@
             "title": "My Net",
             "type": "string"
           },
+          "my_role": {
+            "$ref": "#/components/schemas/GroupMemberRole"
+          },
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "owner_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Name"
           }
         },
         "required": [
@@ -834,7 +860,10 @@
           "member_count",
           "last_activity_at",
           "is_archived",
-          "my_net"
+          "my_net",
+          "my_role",
+          "owner_name",
+          "archived_at"
         ],
         "title": "GroupSummary",
         "type": "object"
@@ -968,6 +997,38 @@
           "simplify_debts"
         ],
         "title": "MeOut",
+        "type": "object"
+      },
+      "MeUpdate": {
+        "additionalProperties": false,
+        "description": "PATCH /api/me body (screen 26). Names and username come from Telegram, so they aren't here.",
+        "properties": {
+          "preferred_currency": {
+            "anyOf": [
+              {
+                "maxLength": 3,
+                "minLength": 3,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preferred Currency"
+          },
+          "simplify_debts": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Simplify Debts"
+          }
+        },
+        "title": "MeUpdate",
         "type": "object"
       },
       "MemberBalance": {
@@ -2697,6 +2758,46 @@
           }
         },
         "summary": "Get Me",
+        "tags": [
+          "me"
+        ]
+      },
+      "patch": {
+        "description": "Screen 26 preferences. The user is always the initData user.",
+        "operationId": "update_me",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MeUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Me",
         "tags": [
           "me"
         ]

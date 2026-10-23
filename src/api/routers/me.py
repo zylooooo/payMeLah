@@ -5,9 +5,9 @@ from pydantic import Field
 
 from api.deps import CurrentUser, DbSession
 from api.schemas.activity import ActivityItem
-from api.schemas.common import Limit, MeOut, UserRef, display_name
+from api.schemas.common import Limit, MeOut, MeUpdate, UserRef, display_name
 from api.schemas.payments import PaymentOut, merge_newest_first, to_payment_out
-from services import ExpenseService
+from services import ExpenseService, UserService
 from services.payment_service import PaymentService
 
 router = APIRouter(prefix="/api", tags=["me"])
@@ -18,6 +18,13 @@ ActivityEntry = Annotated[ActivityItem | PaymentOut, Field(discriminator="kind")
 @router.get("/me", response_model=MeOut)
 async def get_me(user: CurrentUser) -> MeOut:
     return MeOut.model_validate({**user, "display_name": display_name(user)})
+
+
+@router.patch("/me", response_model=MeOut)
+async def update_me(body: MeUpdate, user: CurrentUser, db: DbSession) -> MeOut:
+    """Screen 26 preferences. The user is always the initData user."""
+    updated = await UserService.update_user(db, user["id"], body.model_dump(exclude_none=True))
+    return MeOut.model_validate({**updated, "display_name": display_name(updated)})
 
 
 @router.get("/activity", response_model=list[ActivityEntry])

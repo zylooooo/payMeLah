@@ -11,7 +11,8 @@ export const me = (o: Partial<Schemas['MeOut']> = {}): Schemas['MeOut'] => ({
 
 export const groupSummary = (o: Partial<Schemas['GroupSummary']> = {}): Schemas['GroupSummary'] => ({
   id: 12, name: 'Bali Trip', currency: 'SGD', member_count: 5, last_activity_at: hoursAgo(2),
-  is_archived: false, my_net: '126.40', ...o,
+  is_archived: false, my_net: '126.40',
+  my_role: 'owner', owner_name: 'Ash', archived_at: null, ...o,
 })
 
 export const groupList = (groups: Schemas['GroupSummary'][] = [], archived_count = 0): Schemas['GroupList'] => ({

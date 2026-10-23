@@ -1,4 +1,5 @@
 import { expect, openApp, test } from '../support/test'
+import { compareShot, expectToneColours, mangoOnWhite } from '../support/theme'
 import {
   ASH, JUN, KAI, MEI, PRIYA, TONE_RGB, WEN, apiError, balances, debt, homeApi, me, memberBalance,
 } from '../support/fixtures'
@@ -47,6 +48,10 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page.getByText('−S$30.00')).toHaveCSS('color', TONE_RGB.owe[theme])
       await expect(page.getByTestId('main-button')).toHaveText('Record a payment')
       await page.screenshot({ path: `test-results/11-balances-${theme}.png`, fullPage: true })
+
+      await expectToneColours(page, theme, ['owed', 'owe', 'brand-text'])
+      if (theme === 'light') expect(await mangoOnWhite(page)).toEqual([])
+      else await compareShot(page, '11D-balances')
     })
 
     test('all debts view (12)', async ({ page }) => {
@@ -85,6 +90,14 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(row(page, 'Wen').getByRole('link', { name: 'Settle up with Wen' })).toHaveAttribute(
         'href', '/groups/12/settle?to=1005',
       )
+    })
+
+    test('a failed nudge shows the error under the row', async ({ page }) => {
+      await openApp(page, {
+        path: '/groups/12/balances', theme, api: api({ 'POST /api/groups/12/nudges': apiError(500, 'internal', 'Could not nudge') }),
+      })
+      await page.getByRole('button', { name: 'Nudge Mei Ling' }).click()
+      await expect(row(page, 'Mei Ling').getByRole('alert')).toHaveText('Could not nudge')
     })
 
     test('nudge posts and shows the cooldown', async ({ page }) => {

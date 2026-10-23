@@ -44,7 +44,7 @@ async def handle_pending_group_create(
     """Pop the creator's token, create the group linked to this chat, post + pin the Open message."""
     chat, user, message = update.effective_chat, update.effective_user, update.message
     if chat.type not in ("group", "supergroup"):
-        await message.reply_text("Open this link from a Telegram group chat.")
+        await message.reply_text("Open this link from a Telegram group chat.", parse_mode="HTML")
         return
 
     payload = pending.pop(token, user.id)
@@ -62,7 +62,8 @@ async def handle_pending_group_create(
         logger.error(
             f"Could not create group from the Mini App in chat {chat.id}: {e}", exc_info=True
         )
-        await message.reply_text(ERROR_MSG)
+        pending.restore(token, user.id, payload)
+        await message.reply_text(ERROR_MSG, parse_mode="HTML")
         return
 
     text, markup = created_message(group)

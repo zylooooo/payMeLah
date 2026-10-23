@@ -231,6 +231,8 @@ docs/superpowers/*
 # The generic "lib/" and ".env.*" rules above would otherwise swallow these:
 !web/src/lib/
 !web/.env.mock
+!web/.env
+!web/.env.production
 web/node_modules/
 web/test-results/
 web/playwright-report/

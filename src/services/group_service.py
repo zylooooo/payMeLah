@@ -5,6 +5,7 @@ from typing import List, Optional
 
 from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from models import Expense, Group, GroupMember, GroupMemberRole, User
 from shared import (
@@ -204,8 +205,9 @@ class GroupService:
     @staticmethod
     async def get_group_summaries(db: AsyncSession, user_id: int) -> List[dict]:
         """
-        Every group the user belongs to (archived included) with member count and last
-        activity (latest expense, else group creation), most recently active first.
+        Every group the user belongs to (archived included) with member count, last
+        activity (latest expense, else group creation), my role and the owner, most recently
+        active first.
         """
         member_count = (
             select(func.count(GroupMember.id))
@@ -220,9 +222,14 @@ class GroupService:
             .scalar_subquery()
         )
         last_activity = func.coalesce(last_expense, Group.created_at)
+        owner_m, owner_u = aliased(GroupMember), aliased(User)
         result = await db.execute(
-            select(Group, member_count, last_activity)
+            select(Group, member_count, last_activity, GroupMember.role, owner_u)
             .join(GroupMember, GroupMember.group_id == Group.id)
+            .outerjoin(
+                owner_m, and_(owner_m.group_id == Group.id, owner_m.role == GroupMemberRole.OWNER)
+            )
+            .outerjoin(owner_u, owner_u.id == owner_m.user_id)
             .where(GroupMember.user_id == user_id)
             .order_by(last_activity.desc())
         )
@@ -234,8 +241,13 @@ class GroupService:
                 "member_count": count,
                 "last_activity_at": last,
                 "is_archived": g.is_archived,
+                "my_role": role.value,
+                "owner": owner.to_dict() if owner else None,
+                # ponytail: updated_at stands in for the archive time; it moves if an archived
+                # group's settings are edited. Add an archived_at column if that matters.
+                "archived_at": g.updated_at if g.is_archived else None,
             }
-            for g, count, last in result.all()
+            for g, count, last, role, owner in result.all()
         ]
 
     @staticmethod

@@ -156,7 +156,10 @@ function GroupHomeLoaded({ g, meId }: { g: Group; meId: number }) {
           )}
           {list.isFetchNextPageError && (
             <p role="alert" className="mt-4 text-center text-footnote text-subtitle">
-              {category === 'payment' ? 'Couldn’t load older payments.' : 'Couldn’t load older expenses.'} Tap to try again.
+              {category === 'payment' ? 'Couldn’t load older payments.' : 'Couldn’t load older expenses.'}{' '}
+              <button type="button" className="text-link" onClick={() => void list.fetchNextPage()}>
+                Try again
+              </button>.
             </p>
           )}
           {list.hasNextPage && (

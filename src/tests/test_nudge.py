@@ -1,5 +1,6 @@
 """One nudge path for the bot button and POST /api/groups/{id}/nudges (Figma 33)."""
 
+import asyncio
 from decimal import Decimal
 from unittest.mock import AsyncMock, patch
 
@@ -98,8 +99,31 @@ async def test_not_owed_sends_nothing():
     bot.send_message.assert_not_awaited()
 
 
+async def test_not_owed_releases_the_cooldown():
+    with owed_by(), pytest.raises(NotOwed):
+        await send_nudge(
+            AsyncMock(), AsyncMock(), group=GROUP, nudger=ASH, nudgee_id=1002, simplify=True
+        )
+    assert nl.can_nudge(1001, 1002, 12) is True
+
+
+async def test_concurrent_nudges_deliver_exactly_once():
+    bot = AsyncMock()
+    with owed_by(MEI_OWES):
+        results = await asyncio.gather(
+            *(
+                send_nudge(AsyncMock(), bot, group=GROUP, nudger=ASH, nudgee_id=1002, simplify=True)
+                for _ in range(2)
+            ),
+            return_exceptions=True,
+        )
+    assert sum(isinstance(r, NudgeCooldown) for r in results) == 1
+    assert sum(isinstance(r, dict) for r in results) == 1
+    bot.send_message.assert_awaited_once()
+
+
 async def test_cooldown_is_checked_before_any_query():
-    nl.record_nudge(1001, 1002, 12)
+    nl.claim_nudge(1001, 1002, 12)
     with owed_by(MEI_OWES) as balance, pytest.raises(NudgeCooldown) as exc:
         await send_nudge(
             AsyncMock(), AsyncMock(), group=GROUP, nudger=ASH, nudgee_id=1002, simplify=True

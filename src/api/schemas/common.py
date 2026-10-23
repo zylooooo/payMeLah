@@ -11,6 +11,7 @@ from pydantic import (
     ConfigDict,
     Field,
     PlainSerializer,
+    StrictBool,
     StringConstraints,
 )
 
@@ -75,3 +76,10 @@ class MeOut(BaseModel):
     display_name: str
     preferred_currency: str
     simplify_debts: bool
+
+
+class MeUpdate(StrictModel):
+    """PATCH /api/me body (screen 26). Names and username come from Telegram, so they aren't here."""
+
+    preferred_currency: CurrencyCode | None = None
+    simplify_debts: StrictBool | None = None

@@ -43,6 +43,13 @@ export function dayMonth(iso: string, now: Date = new Date()): string {
   return d.getFullYear() === now.getFullYear() ? base : `${base} ${d.getFullYear()}`
 }
 
+/** "Mar" this year, "Feb 2025" otherwise (screen 27 "archived Mar"). */
+export function archivedMonth(iso: string, now: Date = new Date()): string {
+  const d = new Date(iso)
+  const m = MONTHS[d.getMonth()]
+  return d.getFullYear() === now.getFullYear() ? m : `${m} ${d.getFullYear()}`
+}
+
 /** Feed label for a date-only field: Today, Yesterday, Mon…Sun within a week, else "18 Sep". */
 export function shortDate(iso: string, now: Date = new Date()): string {
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())

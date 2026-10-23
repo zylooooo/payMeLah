@@ -1,13 +1,14 @@
 import { CrownIcon, TrashBinMinimalisticIcon, UserIcon, UserPlusRoundedIcon } from '@solar-icons/react/linear'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { type ReactNode, useId, useRef, useState } from 'react'
+import { type ReactNode, useId, useState } from 'react'
 import { Avatar } from '../../components/Avatar'
 import { RoleBadge } from '../../components/MemberRow'
 import { Sheet, SheetClose, SheetTitle } from '../../components/Sheet'
 import { client, type Schemas, unwrap } from '../../lib/api'
 import { firstName } from '../../lib/expenseView'
 import { invalidateGroup } from '../../lib/queryKeys'
-import { confirmPopup, haptic } from '../../lib/telegram'
+import { haptic } from '../../lib/telegram'
+import { useGuardedRun } from '../../lib/useGuardedRun'
 import { isSettled, memberSubline, removeHint } from './memberCopy'
 
 function Action(props: { icon: ReactNode; title: string; hint: string; onClick: () => void; disabled?: boolean; danger?: boolean }) {
@@ -36,17 +37,13 @@ export function MemberActionsSheet(props: { groupId: number; member: Schemas['Me
   const { groupId, member, currency, onClose } = props
   const qc = useQueryClient()
   const [error, setError] = useState<string | null>(null)
-  // A double tap lands before isPending re-renders, and a second confirm can open while the first is up.
-  const busy = useRef(false)
+  const guarded = useGuardedRun()
   const first = firstName(member)
   const memberPath = { params: { path: { group_id: groupId, user_id: member.id } } }
   const done = (close: boolean) => async () => {
     haptic.notify('success')
     await invalidateGroup(qc, groupId)
     if (close) onClose()
-  }
-  const settled = () => {
-    busy.current = false
   }
   const fail = (e: Error) => {
     haptic.notify('error')
@@ -58,13 +55,11 @@ export function MemberActionsSheet(props: { groupId: number; member: Schemas['Me
       unwrap(client.PATCH('/api/groups/{group_id}/members/{user_id}', { ...memberPath, body: { role: to } })),
     onSuccess: done(false),
     onError: fail,
-    onSettled: settled,
   })
   const remove = useMutation({
     mutationFn: () => unwrap(client.DELETE('/api/groups/{group_id}/members/{user_id}', memberPath)),
     onSuccess: done(true),
     onError: fail,
-    onSettled: settled,
   })
   const transfer = useMutation({
     mutationFn: () =>
@@ -76,31 +71,24 @@ export function MemberActionsSheet(props: { groupId: number; member: Schemas['Me
       ),
     onSuccess: done(true),
     onError: fail,
-    onSettled: settled,
   })
   const pending = role.isPending || remove.isPending || transfer.isPending
 
-  /** Confirm (if any), then send; busy stays set until the request settles or the confirm is declined. */
-  async function run(send: () => void, ask?: Parameters<typeof confirmPopup>[0]) {
-    if (busy.current) return
-    busy.current = true
+  const run = (send: () => Promise<unknown>, ask?: Parameters<typeof guarded>[1]) => {
     setError(null)
-    if (ask && !(await confirmPopup(ask))) {
-      busy.current = false
-      return
-    }
-    send()
+    return guarded(send, ask)
   }
 
   const onMakeOwner = () =>
-    run(() => transfer.mutate(), {
+    run(() => transfer.mutateAsync(), {
       title: `Make ${first} the owner?`,
       message: `${first} gets full control (archive, delete, roles). You’ll become an admin.`,
       confirm: 'Make owner',
+      destructive: true,
     })
 
   const onRemove = () =>
-    run(() => remove.mutate(), {
+    run(() => remove.mutateAsync(), {
       title: `Remove ${first}?`,
       message: 'They’ll lose access to this group. Past expenses stay as they are.',
       confirm: 'Remove',
@@ -129,7 +117,7 @@ export function MemberActionsSheet(props: { groupId: number; member: Schemas['Me
             icon={isAdmin ? <UserIcon size={22} /> : <UserPlusRoundedIcon size={22} />}
             title={isAdmin ? 'Make regular member' : 'Make admin'}
             hint={isAdmin ? 'They can still add and edit their own expenses.' : 'They can remove members and change group settings.'}
-            onClick={() => run(() => role.mutate(isAdmin ? 'member' : 'admin'))}
+            onClick={() => run(() => role.mutateAsync(isAdmin ? 'member' : 'admin'))}
             disabled={pending}
           />
         )}

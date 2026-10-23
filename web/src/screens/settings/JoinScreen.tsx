@@ -101,7 +101,7 @@ function Invite({ invite }: { invite: Schemas['InvitePreviewOut'] }) {
           <div className="font-display text-amount-m text-hint tabular-nums">{formatMoney('0.00', invite.currency)}</div>
         </div>
       </Card>
-      <div className="mt-4 flex -space-x-1" aria-label={`Members: ${invite.members.map((m) => m.display_name).join(', ')}`}>
+      <div role="group" className="mt-4 flex -space-x-1" aria-label={`Members: ${invite.members.map((m) => m.display_name).join(', ')}`}>
         {invite.members.map((m) => (
           <Avatar key={m.id} name={m.display_name} id={m.id} round size="sm" />
         ))}

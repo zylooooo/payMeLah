@@ -1,4 +1,5 @@
 import { expect, openApp, test } from '../support/test'
+import { compareShot, expectToneColours, mangoOnWhite } from '../support/theme'
 import {
   ASH, JUN, TONE_RGB, apiError, expenseDetail, expenseItem, expensePage, groupDetail, homeApi, me, paymentPage,
 } from '../support/fixtures'
@@ -66,6 +67,10 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page.getByTestId('main-button')).toHaveText('Add expense')
       await expect(page.getByTestId('back-button')).toBeVisible()
       await page.screenshot({ path: `test-results/02-group-home-${theme}.png`, fullPage: true })
+
+      await expectToneColours(page, theme, ['owed', 'owe', 'brand-text'])
+      if (theme === 'light') expect(await mangoOnWhite(page)).toEqual([])
+      else await compareShot(page, '02D-group-home')
     })
 
     test('opens an expense', async ({ page }) => {
@@ -130,6 +135,25 @@ for (const theme of ['light', 'dark'] as const) {
 
       await expect(row(page, 'Kaya toast')).toBeVisible()
       await expect(page.getByRole('button', { name: 'Show older' })).toHaveCount(0)
+    })
+
+    test('a failed older page retries inline', async ({ page }) => {
+      const older = 'GET /api/groups/12/expenses?*offset=3'
+      const app = await openApp(page, {
+        path: '/groups/12',
+        theme,
+        api: api({
+          'GET /api/groups/12/expenses': expensePage(FEED.items, 4),
+          [older]: apiError(500, 'internal', 'Internal error'),
+        }),
+      })
+
+      await page.getByRole('button', { name: 'Show older' }).click()
+      await expect(page.getByRole('alert')).toContainText('Couldn’t load older expenses.')
+      app.setApi(older, expensePage([expenseItem({ id: 4, description: 'Kaya toast', expense_date: '2026-09-02' })], 4))
+      await page.getByRole('alert').getByRole('button', { name: 'Try again' }).click()
+
+      await expect(row(page, 'Kaya toast')).toBeVisible()
     })
 
     test('archived group hides Add expense', async ({ page }) => {

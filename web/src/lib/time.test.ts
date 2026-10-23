@@ -1,4 +1,4 @@
-import { dayMonth, parseDate, shortDate, stamp, timeAgo, todayLabel } from './time'
+import { archivedMonth, dayMonth, parseDate, shortDate, stamp, timeAgo, todayLabel } from './time'
 
 test('stamp is "26 Sep 09:04" (24h, zero-padded, no ICU month)', () => {
   expect(stamp(new Date(2026, 8, 26, 9, 4))).toBe('26 Sep 09:04')
@@ -51,5 +51,15 @@ describe('date-only helpers', () => {
     expect(shortDate('2026-09-18', NOW)).toBe('18 Sep')
     expect(shortDate('2025-12-31', NOW)).toBe('31 Dec 2025')
     expect(dayMonth('2026-09-23', NOW)).toBe('23 Sep')
+  })
+})
+
+describe('archivedMonth', () => {
+  const now = new Date('2026-09-26T12:00:00+08:00')
+  it('shows the short month for this year', () => {
+    expect(archivedMonth('2026-03-14T10:00:00Z', now)).toBe('Mar')
+  })
+  it('adds the year for earlier years', () => {
+    expect(archivedMonth('2025-02-01T10:00:00Z', now)).toBe('Feb 2025')
   })
 })

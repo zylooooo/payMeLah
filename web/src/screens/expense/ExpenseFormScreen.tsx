@@ -1,5 +1,4 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useRef } from 'react'
 import { Redirect, useLocation, useParams } from 'wouter'
 import { LoadingView } from '../../components/LoadingView'
 import { NotFoundView } from '../../components/NotFoundView'
@@ -8,6 +7,7 @@ import { client, unwrap, type Schemas } from '../../lib/api'
 import { isNotFound } from '../../lib/notFound'
 import { invalidateGroup, qk } from '../../lib/queryKeys'
 import { haptic, useBackButton } from '../../lib/telegram'
+import { useGuardedRun } from '../../lib/useGuardedRun'
 import { useGroup, useMembers } from '../group/queries'
 import { useMe } from '../home/queries'
 import { ExpenseForm } from './ExpenseForm'
@@ -16,7 +16,7 @@ import { useExpense } from './queries'
 
 /** One save at a time: the native MainButton can fire twice before React re-renders it disabled. */
 function useSave(mutationFn: (body: Schemas['ExpenseIn']) => Promise<unknown>, onSaved: () => void) {
-  const inFlight = useRef(false)
+  const run = useGuardedRun()
   const m = useMutation({
     mutationFn,
     onSuccess: () => {
@@ -24,15 +24,8 @@ function useSave(mutationFn: (body: Schemas['ExpenseIn']) => Promise<unknown>, o
       onSaved()
     },
     onError: () => haptic.notify('error'),
-    onSettled: () => {
-      inFlight.current = false
-    },
   })
-  const save = (body: Schemas['ExpenseIn']) => {
-    if (inFlight.current) return
-    inFlight.current = true
-    m.mutate(body)
-  }
+  const save = (body: Schemas['ExpenseIn']) => void run(() => m.mutateAsync(body))
   return { save, saving: m.isPending, error: m.error ? saveErrorCopy(m.error) : null }
 }
 

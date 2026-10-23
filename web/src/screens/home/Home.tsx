@@ -7,7 +7,7 @@ import { QueryErrorView } from '../../components/QueryErrorView'
 import { Screen } from '../../components/Screen'
 import { SectionHeader } from '../../components/SectionHeader'
 import { useState } from 'react'
-import { useLocation } from 'wouter'
+import { Link, useLocation } from 'wouter'
 import { useBackButton, useMainButton, useSecondaryButton } from '../../lib/telegram'
 import { timeAgo, todayLabel } from '../../lib/time'
 import { ActivityRow } from './ActivityRow'
@@ -96,7 +96,9 @@ export function Home() {
               </span>
             </h1>
           </div>
-          <Avatar name={me.data.display_name} id={me.data.id} round />
+          <Link href="/profile" aria-label="Your profile" className="grid min-h-11 min-w-11 shrink-0 place-items-center rounded-full">
+            <Avatar name={me.data.display_name} id={me.data.id} round />
+          </Link>
         </header>
 
         <SectionHeader>Your groups</SectionHeader>
@@ -114,8 +116,7 @@ export function Home() {
         </div>
         {archived_count > 0 && (
           <Card>
-            {/* Not interactive yet: Plan 6 links it to the archived list. */}
-            <div data-testid="archived-row" className="flex items-center gap-3 px-4 py-[11px]">
+            <Link href="/archived" data-testid="archived-row" className="flex min-h-11 items-center gap-3 px-4 py-[11px] active:opacity-80">
               <span className="grid size-[30px] shrink-0 place-items-center rounded-[9px] bg-brand-tint text-brand-text">
                 <ArchiveIcon size={18} aria-hidden />
               </span>
@@ -124,7 +125,7 @@ export function Home() {
               <span className="text-hint">
                 <AltArrowRightIcon size={18} aria-hidden />
               </span>
-            </div>
+            </Link>
           </Card>
         )}
 

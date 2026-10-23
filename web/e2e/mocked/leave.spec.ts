@@ -1,5 +1,6 @@
 import { BALI_MEMBERS, groupDetail, homeApi, memberOut, userRef } from '../support/fixtures'
 import { expect, openApp, test } from '../support/test'
+import { compareShot, expectToneColours, mangoOnWhite } from '../support/theme'
 
 const flat = groupDetail({
   id: 34, name: 'Flat 12-34', description: 'Rent, utilities and the aircon guy.',
@@ -33,6 +34,11 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(sheet.getByText('You owe S$18.20')).toBeVisible()
       await expect(page.getByTestId('secondary-button')).toHaveText('Not now')
       await expect(page.getByTestId('main-button')).toHaveText('Settle up S$18.20')
+
+      await expectToneColours(page, theme, ['owe', 'brand-text'])
+      if (theme === 'light') expect(await mangoOnWhite(page)).toEqual([])
+      else await compareShot(page, '21D-leave-blocked')
+
       await page.getByTestId('main-button').click()
       await expect(page).toHaveURL(/\/groups\/34\/settle$/)
     })

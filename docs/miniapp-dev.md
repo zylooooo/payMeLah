@@ -47,3 +47,34 @@ cd src && ../payMeLah/Scripts/python -m scripts.dump_openapi ../web/openapi.json
 cd ../web && npm run gen:api
 ```
 Commit both `web/openapi.json` and `web/src/lib/api-schema.d.ts`; CI fails if they drift.
+
+## `VITE_BOT_USERNAME`
+Set in `web/.env` (dev bot, `payMeLahzDevBot`) and `web/.env.production` (prod bot, `payMeLahzBot`). Both are public and committed.
+
+## Mocked e2e checks
+Axe and a target-size check run after every mocked test (`web/e2e/support/a11y.ts`, wired in `web/e2e/support/test.ts`).
+- Axe runs the wcag2a/2aa/21a/21aa/22aa tags and fails on serious/critical violations. Colour contrast skips Telegram-theme colours (`.text-hint`, `.text-subtitle`, `.text-destructive`, `.text-link`) and decorative `[data-avatar]` initials; everything else we colour is checked. The mock bottom-bar stand-ins are excluded.
+- Target size is WCAG 2.2 AA 2.5.8: focusable controls must be at least 24x24 px (controls inside a `<p>` are exempt, per the inline exception). 44px (Apple HIG) is a manual review item, not automated.
+- Opt out with the `skip-axe` test annotation (`test.info().annotations.push({ type: 'skip-axe' })`). It needs a stated reason.
+- `test-results/figma-compare/*.png` holds the dark-frame screenshots for comparing against Figma.
+
+## Full-stack seed
+`src/tests/e2e_seed.py` also creates two archived groups: "Japan 2025" (owned by Ash) and "CNY Steamboat" (owned by Mei).
+
+## Production checks
+Run against prod, and again after each deploy. Set `PROD_URL=https://<render-service>.onrender.com`.
+```bash
+curl -sI "$PROD_URL/" | grep -iE "content-security-policy|x-content-type-options|referrer-policy"
+# CSP: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://t.me; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors https://web.telegram.org https://*.telegram.org
+# x-content-type-options: nosniff
+# referrer-policy: strict-origin-when-cross-origin
+curl -s -o /dev/null -w "%{http_code}\n" "$PROD_URL/health"                  # 200
+curl -s "$PROD_URL/docs" | grep -c swagger-ui                                # 0 (SPA shell, no Swagger)
+curl -s "$PROD_URL/openapi.json" | grep -c '"openapi"'                       # 0
+curl -s "$PROD_URL/api/me"                                                   # {"error":{"code":"unauthorized",...}}
+curl -s -o /dev/null -w "%{http_code}\n" -X POST "$PROD_URL/webhook" -d '{}' # 403
+payMeLah/Scripts/python -m pip_audit -r src/requirements.txt                 # No known vulnerabilities found
+(cd web && npm audit --audit-level=high)                                     # exit 0
+(cd web && npm run build)                                                    # main chunk gzip <= 200 kB
+```
+Bundle size recorded 2026-10-23: `dist/assets/index-*.js` 571.34 kB, **177.91 kB gzip** (budget 200 kB); CSS 7.34 kB gzip.

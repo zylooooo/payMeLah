@@ -1,4 +1,5 @@
 import { expect, openApp, test } from '../support/test'
+import { compareShot, expectToneColours, mangoOnWhite } from '../support/theme'
 import { ASH, MEI, SAM, TONE_RGB, WEN, apiError, balances, debt, me, memberBalance, payment } from '../support/fixtures'
 
 // Figma 13: in "Flat 12-34" Ash owes Wen 18.20 and is square with Sam.
@@ -36,6 +37,13 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page.getByRole('radio', { name: 'I paid someone' })).toHaveAttribute('aria-checked', 'true')
     })
 
+    test('hero avatar for me shows my initials, label stays You', async ({ page }) => {
+      await openApp(page, { path: '/groups/12/settle', theme, api: api() })
+      const you = page.getByText('You', { exact: true })
+      await expect(you).toBeVisible()
+      await expect(you.locator('xpath=preceding-sibling::span')).toHaveText('A')
+    })
+
     test('prefilled from the debt (13)', async ({ page }) => {
       await openApp(page, { path: '/groups/12/settle', theme, api: api() })
       await expect(page.getByRole('radio', { name: 'I paid someone' })).toHaveAttribute('aria-checked', 'true')
@@ -67,6 +75,10 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(main(page)).toHaveText('Back to Flat 12-34')
       await expect(page.getByTestId('back-button')).toHaveCount(0) // Telegram shows Close
       await page.screenshot({ path: `test-results/14-recorded-${theme}.png`, fullPage: true })
+
+      await expectToneColours(page, theme, ['brand-text'])
+      if (theme === 'light') expect(await mangoOnWhite(page)).toEqual([])
+      else await compareShot(page, '14D-payment-recorded')
     })
 
     test('Undo returns to the filled form', async ({ page }) => {

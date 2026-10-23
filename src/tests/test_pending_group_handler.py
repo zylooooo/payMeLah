@@ -110,6 +110,16 @@ async def test_private_chat_is_rejected_without_consuming_the_token():
     assert pending.pop(token, 1001) == PAYLOAD
 
 
+async def test_db_failure_gives_the_token_back_so_the_creator_can_retry():
+    token = pending.create(1001, PAYLOAD)
+    update = _update()
+    boom = AsyncMock(side_effect=RuntimeError("db down"))
+    with patch(f"{MODULE}.get_db", _fake_db), patch(f"{MODULE}.GroupService.create_group", boom):
+        await handle_pending_group_create(update, _context(), token)
+    assert update.message.reply_text.await_args.kwargs["parse_mode"] == "HTML"
+    assert pending.pop(token, 1001) == PAYLOAD
+
+
 async def test_pin_failure_is_logged_not_raised(caplog):
     token = pending.create(1001, PAYLOAD)
     context = _context()

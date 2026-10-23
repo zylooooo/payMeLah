@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useLocation, useParams } from 'wouter'
 import { Avatar } from '../../components/Avatar'
 import { Card } from '../../components/Card'
+import { InlineAlert } from '../../components/InlineAlert'
 import { LoadingView } from '../../components/LoadingView'
 import { NotFoundView } from '../../components/NotFoundView'
 import { QueryErrorView } from '../../components/QueryErrorView'
@@ -119,9 +120,7 @@ export function PaymentDetailScreen() {
               Delete payment
             </button>
             {undo.error && (
-              <p role="alert" className="text-center text-footnote text-owe">
-                {undo.error.message}
-              </p>
+              <InlineAlert>{undo.error.message}</InlineAlert>
             )}
           </>
         )}

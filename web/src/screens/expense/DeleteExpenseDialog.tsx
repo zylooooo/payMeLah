@@ -1,10 +1,11 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { AlertDialog } from '@base-ui/react/alert-dialog'
 import { useLocation } from 'wouter'
 import type { Schemas } from '../../lib/api'
 import { MAY_BE_SETTLED, deleteBody } from '../../lib/expenseView'
 import { isNotFound } from '../../lib/notFound'
 import { haptic } from '../../lib/telegram'
+import { useGuardedRun } from '../../lib/useGuardedRun'
 import { useDeleteExpense } from './queries'
 
 type Props = { open: boolean; onOpenChange: (open: boolean) => void; expense: Schemas['ExpenseDetail'] }
@@ -14,30 +15,27 @@ export function DeleteExpenseDialog({ open, onOpenChange, expense }: Props) {
   const del = useDeleteExpense(expense.id, expense.group_id)
   const [, navigate] = useLocation()
   const [failed, setFailed] = useState(false)
-  const busy = useRef(false) // blocks a double tap before React re-renders the disabled state
+  const run = useGuardedRun()
 
   const leave = () => {
     onOpenChange(false)
     navigate(`/groups/${expense.group_id}`, { replace: true })
   }
   const confirm = () => {
-    if (busy.current) return
-    busy.current = true
     setFailed(false)
-    del.mutate(undefined, {
-      onSuccess: () => {
-        haptic.notify('success')
-        leave()
-      },
-      onError: (err) => {
-        if (isNotFound(err)) return leave() // already deleted elsewhere: same end state
-        haptic.notify('error')
-        setFailed(true)
-      },
-      onSettled: () => {
-        busy.current = false
-      },
-    })
+    return run(() =>
+      del.mutateAsync(undefined, {
+        onSuccess: () => {
+          haptic.notify('success')
+          leave()
+        },
+        onError: (err) => {
+          if (isNotFound(err)) return leave() // already deleted elsewhere: same end state
+          haptic.notify('error')
+          setFailed(true)
+        },
+      }),
+    )
   }
 
   return (

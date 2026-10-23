@@ -24,11 +24,24 @@ const noContent = { status: 204, body: null }
 
 for (const theme of ['light', 'dark'] as const) {
   test.describe(`settings (${theme})`, () => {
+    test.describe('in Singapore', () => {
+      test.use({ timezoneId: 'Asia/Singapore' })
+      test('since uses the local calendar day, not UTC', async ({ page }) => {
+        await openApp(page, {
+          theme,
+          path: '/groups/12/settings',
+          api: api('owner', { ...bali, created_at: '2026-09-12T20:00:00Z' }),
+        })
+        // 20:00 UTC is already 13 Sep in Singapore.
+        await expect(page.getByText(/^SGD default · 5 members · since 13 Sep( 2026)?$/)).toBeVisible()
+      })
+    })
+
     test('owner sees the owner zone and no leave (17)', async ({ page }) => {
       await openApp(page, { theme, path: '/groups/12/settings', api: api('owner') })
       await expect(page.getByRole('heading', { name: 'Bali Trip' })).toBeVisible()
       await expect(page.getByText('Villa, beach club, too much nasi goreng.')).toBeVisible()
-      await expect(page.getByText(/^SGD default · 5 members · since 12 Sept?$/)).toBeVisible() // ICU may print "Sept"
+      await expect(page.getByText(/^SGD default · 5 members · since 12 Sep( 2026)?$/)).toBeVisible()
       await expect(page.getByTestId('invite-link')).toHaveText('t.me/payMeLahzDevBot/app?startapp=j12')
       await expect(page.getByRole('switch', { name: 'Simplify debts' })).toBeEnabled()
       await expect(page.getByRole('button', { name: 'Archive group' })).toBeVisible()
