@@ -7,6 +7,7 @@ from telegram.ext import CallbackQueryHandler, ContextTypes
 
 from bot.keyboards import GroupKeyboard
 from bot.utils import ERROR_MSG, get_display_name, h, rate_limit, validate_chat_type
+from bot.utils.telegram_chat import dm_or_group, new_owner_dm, removed_dm
 from infrastructure import get_db
 from models import GroupMemberRole
 from services import BalanceService, GroupService
@@ -582,18 +583,6 @@ async def _get_member(db, group_id: int, user_id: int):
     return next((m for m in members if m["user_id"] == user_id), None)
 
 
-async def _notify(
-    context: ContextTypes.DEFAULT_TYPE, user_id: int, chat_id: int, text: str
-) -> None:
-    """DM the user; fall back to the group chat if they never started the bot."""
-    for target in (user_id, chat_id):
-        try:
-            await context.bot.send_message(chat_id=target, text=text, parse_mode="HTML")
-            return
-        except Exception as e:
-            logger.warning(f"Could not notify {target}: {e}")
-
-
 def _blocked_message(name: str, balance, currency: str, action: str) -> str:
     """Explain why someone with a balance can't leave / be removed. name="You" for self."""
     return (
@@ -916,11 +905,11 @@ async def _execute_remove_member(
             "id": user_id,
         }
     )
-    await _notify(
-        context,
+    await dm_or_group(
+        context.bot,
         target_user_id,
         group["telegram_chat_id"],
-        f"{target_name}, you were removed from the expense group <b>{group_name}</b> by {remover}.",
+        removed_dm(target_name, group_name, remover),
     )
 
 
@@ -952,11 +941,11 @@ async def _execute_transfer_ownership(
             "id": user_id,
         }
     )
-    await _notify(
-        context,
+    await dm_or_group(
+        context.bot,
         target_user_id,
         group["telegram_chat_id"],
-        f"{target_name}, {previous} made you the owner of the expense group <b>{group_name}</b>.",
+        new_owner_dm(target_name, group_name, previous),
     )
 
 

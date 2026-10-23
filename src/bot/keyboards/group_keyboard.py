@@ -5,6 +5,7 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
 from config import BOT_NAME
 from models import GroupMemberRole
+from services import GroupService
 
 
 class GroupKeyboard:
@@ -395,20 +396,7 @@ class GroupKeyboard:
             ]
         )
 
-    @staticmethod
-    def member_actions(viewer_role, target_role) -> List[str]:
-        """
-        Which actions the viewer may take on a target member.
-        Owner: change role, make owner, remove. Admin: remove plain members only.
-        Nobody can act on the owner.
-        """
-        if target_role == GroupMemberRole.OWNER:
-            return []
-        if viewer_role == GroupMemberRole.OWNER:
-            return ["role", "owner", "remove"]
-        if viewer_role == GroupMemberRole.ADMIN and target_role == GroupMemberRole.MEMBER:
-            return ["remove"]
-        return []
+    member_actions = staticmethod(GroupService.member_actions)
 
     @classmethod
     def get_members_keyboard(

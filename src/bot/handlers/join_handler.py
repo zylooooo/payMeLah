@@ -4,6 +4,7 @@ from telegram import Update
 from telegram.ext import ContextTypes
 
 from bot.utils import ERROR_MSG, get_display_name, h
+from bot.utils.telegram_chat import get_telegram_group_member_ids, joined_text
 from infrastructure import get_db
 from services import GroupService
 from shared import (
@@ -58,7 +59,7 @@ async def handle_join_group(
                 return
 
             # Verify user is in the Telegram group
-            telegram_group_member_ids = await _get_telegram_group_member_ids(
+            telegram_group_member_ids = await get_telegram_group_member_ids(
                 context.bot, telegram_chat_id, telegram_user.id
             )
 
@@ -98,9 +99,7 @@ async def handle_join_group(
             await update.message.reply_text(success_msg, parse_mode="HTML")
 
             # Send notification to Telegram group chat
-            group_notification = (
-                f"<b>{user_display_name}</b> has joined the expense group <b>{group_name}</b>!"
-            )
+            group_notification = joined_text(user_display_name, group_name)
             try:
                 await context.bot.send_message(
                     chat_id=telegram_chat_id, text=group_notification, parse_mode="HTML"
@@ -131,54 +130,3 @@ async def handle_join_group(
     except Exception as e:
         logger.error(f"Error joining group: {e}", exc_info=True)
         await update.message.reply_text(ERROR_MSG)
-
-
-async def _get_telegram_group_member_ids(
-    bot, telegram_chat_id: int, user_id: int
-) -> list[int] | None:
-    """
-    Get list of Telegram group member IDs and verify the specific user is a member.
-
-    Due to Telegram API limitations, we can only get administrators list directly.
-    For regular members, we verify by checking if we can get their chat member info.
-
-    Args:
-        bot: Telegram Bot instance
-        telegram_chat_id: The Telegram chat ID
-        user_id: The user ID to verify membership for
-
-    Returns:
-        List of member IDs if user is verified, None if verification failed
-    """
-    member_ids = []
-
-    try:
-        # Get administrators (they're always members)
-        admins = await bot.get_chat_administrators(telegram_chat_id)
-        for admin in admins:
-            member_ids.append(admin.user.id)
-
-        # Check if the specific user is a member
-        try:
-            member_info = await bot.get_chat_member(chat_id=telegram_chat_id, user_id=user_id)
-
-            # Check if user is actually a member (not left/kicked/restricted)
-            if member_info.status in ["left", "kicked"]:
-                logger.warning(
-                    f"User {user_id} is not a member of Telegram group {telegram_chat_id}"
-                )
-                return None
-
-            # User is a member, add to list
-            if user_id not in member_ids:
-                member_ids.append(user_id)
-
-        except Exception as e:
-            logger.warning(f"Could not verify user {user_id} membership: {e}")
-            return None
-
-        return member_ids
-
-    except Exception as e:
-        logger.error(f"Error getting Telegram group members: {e}", exc_info=True)
-        return None
