@@ -45,7 +45,7 @@ test('profile focus order follows the visual order, with a visible ring', async 
     await page.keyboard.press('Tab')
     await expect(el).toBeFocused()
   }
-  for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+Tab')
+  for (let i = 0; i < next.length - 1; i++) await page.keyboard.press('Shift+Tab')
   await expect(next[0]).toBeFocused()
   expect(await next[0].evaluate((e) => getComputedStyle(e).outlineStyle)).not.toBe('none')
 })

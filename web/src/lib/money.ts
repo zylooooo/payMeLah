@@ -1,4 +1,8 @@
 const SYMBOL_OVERRIDES: Record<string, string> = { SGD: 'S$' } // en-SG renders SGD as a bare "$"
+// ICU builds disagree on IDR's decimals (Chromium and Node 24: 0, Node 25 / ICU 77: 2), so the same
+// amount rendered differently per phone. Pin it to how rupiah is written in practice.
+// ponytail: only IDR is pinned; add a currency here if another one shows the same drift.
+const FRACTION_DIGITS: Record<string, number> = { IDR: 0 }
 
 /** Absolute amount with currency symbol, e.g. "S$126.40". Sign is conveyed by moneyTone. */
 export function formatMoney(amount: string, currency: string): string {
@@ -6,6 +10,8 @@ export function formatMoney(amount: string, currency: string): string {
     style: 'currency',
     currency,
     currencyDisplay: 'narrowSymbol',
+    minimumFractionDigits: FRACTION_DIGITS[currency],
+    maximumFractionDigits: FRACTION_DIGITS[currency],
   }).formatToParts(Math.abs(Number(amount)))
   return parts
     .map((p) => (p.type === 'currency' ? (SYMBOL_OVERRIDES[currency] ?? p.value) : p.value))

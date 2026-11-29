@@ -19,6 +19,7 @@ test.each([
   ['12.5', 'MYR', 'RM12.50'],
   ['0.00', 'SGD', 'S$0.00'],
   ['-0.00', 'SGD', 'S$0.00'],
+  ['117647.10', 'IDR', 'Rp117,647'], // pinned to 0 dp: ICU builds disagree on IDR
 ])('formatMoney(%s, %s) = %s', (amount, currency, expected) => {
   expect(formatMoney(amount, currency)).toBe(expected)
 })

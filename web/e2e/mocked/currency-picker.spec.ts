@@ -17,7 +17,7 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(sheet).toBeHidden()
       await expect(page.getByRole('button', { name: 'Currency IDR, change' })).toBeVisible()
       await page.getByLabel('Amount').fill('84')
-      await expect(page.getByText('Split 4 ways ≈ Rp21 each') /* literal, as expense-detail.spec does: Node's ICU gives IDR 2 dp, Chromium 0 */).toBeVisible()
+      await expect(page.getByText('Split 4 ways ≈ Rp21 each')).toBeVisible()
     })
 
     test('search by name; no match', async ({ page }) => {

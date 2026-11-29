@@ -124,7 +124,7 @@ describe('detail copy', () => {
     expect(conversionLine(detail())).toBe('≈ S$612.00 at 1 SGD = 11,764.71 IDR')
     expect(conversionLine(detail({ conversion: null }))).toBeNull()
     const sgdInIdrGroup = detail({ currency: 'SGD', conversion: { currency: 'IDR', amount: '117647.10', rate: '0.000085' } })
-    expect(conversionLine(sgdInIdrGroup)).toBe('≈ Rp117,647.10 at 1 IDR = 0.000085 SGD')
+    expect(conversionLine(sgdInIdrGroup)).toBe('≈ Rp117,647 at 1 IDR = 0.000085 SGD') // IDR pinned to 0 dp (money.ts)
   })
   test('convertedAmount', () => {
     expect(convertedAmount(detail(), '1800000.00')).toBe('≈ S$153.00')
