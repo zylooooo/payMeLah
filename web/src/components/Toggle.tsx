@@ -1,6 +1,9 @@
 import { Switch } from '@base-ui/react/switch'
 
-/** The app's switch (Base UI Switch): mango when on. Name it with aria-labelledby. */
+/**
+ * The app's switch (Base UI Switch): mango when on. Name it with aria-labelledby.
+ * iOS proportions (51×31); the thumb stretches while pressed, like the native control.
+ */
 export function Toggle(props: {
   checked: boolean
   onCheckedChange: (checked: boolean) => void
@@ -11,9 +14,9 @@ export function Toggle(props: {
   return (
     <Switch.Root
       {...props}
-      className="relative h-8 w-13 shrink-0 rounded-full bg-sunken transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-link data-[checked]:bg-brand data-[disabled]:opacity-50"
+      className="group relative h-[31px] w-[51px] shrink-0 cursor-pointer rounded-full bg-hint/55 transition-colors duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-link data-[checked]:bg-brand data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50"
     >
-      <Switch.Thumb className="block size-7 translate-x-0.5 rounded-full bg-white shadow transition-transform duration-200 data-[checked]:translate-x-5.5" />
+      <Switch.Thumb className="block h-[27px] w-[27px] translate-x-[2px] rounded-full bg-white shadow-[0_3px_8px_rgb(0_0_0/0.15),0_1px_1px_rgb(0_0_0/0.16)] transition-[translate,width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-active:w-[33px] data-[checked]:translate-x-[22px] group-active:data-[checked]:translate-x-[16px] group-data-[disabled]:w-[27px]" />
     </Switch.Root>
   )
 }

@@ -97,7 +97,7 @@ export function CreateGroupScreen() {
         </div>
       </Card>
 
-      <SectionHeader>Money</SectionHeader>
+      <SectionHeader className="mt-6 mb-2">Money</SectionHeader>
       <Card className="divide-y divide-separator">
         <button
           type="button"

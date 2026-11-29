@@ -1,6 +1,6 @@
 import { addExpenseApi, apiError, me } from '../support/fixtures'
 import { expect, openApp, test } from '../support/test'
-import { compareShot, expectToneColours, mangoOnWhite } from '../support/theme'
+import { compareShot, mangoOnWhite } from '../support/theme'
 
 const PATH = '/groups/12/expenses/new'
 const CREATED = { 'POST /api/groups/12/expenses': { status: 201, body: { id: 99, group_id: 12 } } }
@@ -19,9 +19,8 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page.getByRole('button', { name: 'Currency SGD, change' })).toBeVisible()
       await expect(page.getByRole('button', { name: 'Paid by you, change' })).toBeVisible()
       await expect(page.getByRole('button', { name: 'Split equally, change' })).toBeVisible()
-      await expect(page.getByRole('button', { name: '4 people in, change' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Between 4 people' })).toBeVisible()
       await expect(page.getByRole('radio', { name: 'Other' })).toBeChecked()
-      await expect(page.getByText('Tip: tap any orange word to change it.')).toBeVisible()
       await expect(page.locator('html')).toHaveAttribute('data-closing-confirmation', 'false')
 
       await page.getByLabel('Amount').fill('84')
@@ -30,7 +29,6 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page.locator('html')).toHaveAttribute('data-closing-confirmation', 'true')
       await page.screenshot({ path: `test-results/03-add-expense-${theme}.png`, fullPage: true })
 
-      await expectToneColours(page, theme, ['brand-text'])
       if (theme === 'light') expect(await mangoOnWhite(page)).toEqual([])
       else await compareShot(page, '03D-add-expense')
     })

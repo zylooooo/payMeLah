@@ -1,4 +1,4 @@
-import { AltArrowDownIcon, CheckCircleIcon } from '@solar-icons/react/linear'
+import { AltArrowDownIcon, AltArrowRightIcon, CheckCircleIcon } from '@solar-icons/react/linear'
 import { useState } from 'react'
 import { useLocation, useSearch } from 'wouter'
 import { Avatar } from '../../components/Avatar'
@@ -11,6 +11,7 @@ import { Sheet } from '../../components/Sheet'
 import type { Schemas } from '../../lib/api'
 import { CATEGORY_LABELS, CATEGORY_ORDER } from '../../lib/categories'
 import { formatMoney } from '../../lib/money'
+import { shortDate } from '../../lib/time'
 import { useBackButton, useClosingConfirmation, useMainButton } from '../../lib/telegram'
 import { SPLIT_WORD, amountIsValid, localToday, splitPhrase, toExpenseIn, type ExpenseFormValues } from './expenseFormState'
 import { SplitEditor } from './SplitEditor'
@@ -33,7 +34,8 @@ type Props = {
   onSave: (body: Schemas['ExpenseIn']) => void
 }
 
-const WORD = 'inline-flex min-h-9 items-center gap-0.5 rounded-md bg-brand-tint px-1.5 font-semibold text-brand-text'
+const ROW = 'flex min-h-13 w-full items-center gap-2 px-4 py-3 text-left text-body'
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
 /** Figma 03, with 04–07 as the `?step=split` sub-step of the same route (so state survives). */
 export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, members, meId, initial, saveLabel, saving, error, onSave }: Props) {
@@ -91,6 +93,7 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
 
   const people = split.participants.length
   const peopleText = `${people} ${people === 1 ? 'person' : 'people'}`
+  const shown = shortDate(form.expenseDate) // Today, Yesterday, Mon…Sun, or "18 Sep"
   return (
     <Screen>
       <header>
@@ -126,7 +129,7 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
         <label className="flex items-center gap-3 px-4 py-3">
           <CategoryIcon category={form.category} />
           <span className="min-w-0 flex-1">
-            <span className="block text-caption text-hint">What was it for?</span>
+            <span className="block text-footnote text-subtitle">What was it for?</span>
             <input
               value={form.description}
               maxLength={1000}
@@ -138,59 +141,67 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
         </label>
       </Card>
 
-      <fieldset className="mt-5">
-        <legend className="w-full"><SectionHeader>Category</SectionHeader></legend>
-        <div className="flex flex-wrap gap-2">
+      <fieldset className="mt-6">
+        <legend className="w-full">
+          <SectionHeader className="mb-2">Category</SectionHeader>
+        </legend>
+        <div className="grid grid-cols-3 gap-2">
           {CATEGORY_ORDER.map((c) => (
             <label
               key={c}
-              className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border border-separator bg-section px-3 text-callout has-checked:border-text has-checked:bg-text has-checked:text-bg has-focus-visible:ring-2 has-focus-visible:ring-brand"
+              className="flex min-h-[68px] min-w-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl bg-section px-0.5 py-2 text-center text-footnote leading-tight font-medium tracking-[-0.01em] ring-inset transition-[box-shadow,background-color] duration-150 ease-out active:scale-[0.97] has-checked:bg-brand-tint has-checked:text-brand-text has-checked:ring-2 has-checked:ring-brand has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-link"
             >
               <input type="radio" name="category" className="sr-only" checked={form.category === c} onChange={() => set({ category: c })} />
-              <CategoryIcon category={c} size="sm" />
+              <CategoryIcon category={c} />
               {CATEGORY_LABELS[c]}
             </label>
           ))}
         </div>
       </fieldset>
 
-      <div className="mt-5"><SectionHeader>Who paid, who’s in</SectionHeader></div>
-      <Card className="px-4 py-3">
-        <p className="text-body leading-10">
-          Paid by{' '}
-          <button type="button" className={WORD} onClick={() => setSheet('payer')} aria-label={`Paid by ${nameOf(form.payerId)}, change`}>
-            {nameOf(form.payerId)} <AltArrowDownIcon size={14} aria-hidden />
-          </button>{' '}
-          and split{' '}
-          <button type="button" className={WORD} onClick={openSplit} aria-label={`Split ${SPLIT_WORD[form.splitType]}, change`}>
-            {SPLIT_WORD[form.splitType]} <AltArrowDownIcon size={14} aria-hidden />
-          </button>{' '}
-          between{' '}
-          <button type="button" className={WORD} onClick={openSplit} aria-label={`${peopleText} in, change`}>
-            {peopleText} <AltArrowDownIcon size={14} aria-hidden />
-          </button>{' '}
-          on{' '}
+      <SectionHeader className="mt-6 mb-2">Who paid, who’s in</SectionHeader>
+      {/* Grouped label/value rows (iOS Settings, Tricount): each row is one full-width tap target. */}
+      <Card className="divide-y divide-separator">
+        <button type="button" className={ROW} onClick={() => setSheet('payer')} aria-label={`Paid by ${nameOf(form.payerId)}, change`}>
+          <span className="flex-1">Paid by</span>{' '}
+          <span className="text-subtitle">{cap(nameOf(form.payerId))}</span>
+          <AltArrowRightIcon size={18} aria-hidden className="text-hint" />
+        </button>
+        <button type="button" className={ROW} onClick={openSplit} aria-label={`Split ${SPLIT_WORD[form.splitType]}, change`}>
+          <span className="flex-1">Split</span>{' '}
+          <span className="text-subtitle">{cap(SPLIT_WORD[form.splitType])}</span>
+          <AltArrowRightIcon size={18} aria-hidden className="text-hint" />
+        </button>
+        <button type="button" className={ROW} onClick={openSplit}>
+          <span className="flex-1">Between</span>{' '}
+          {people > 0 && (
+            <span aria-hidden className="flex -space-x-1">
+              {members.filter((m) => split.shares.has(m.id)).map((m) => (
+                <Avatar key={m.id} name={m.display_name} id={m.id} size="sm" round />
+              ))}
+            </span>
+          )}
+          <span className="text-subtitle">{peopleText}</span>
+          <AltArrowRightIcon size={18} aria-hidden className="text-hint" />
+        </button>
+        {/* The native date input sits invisibly over the row, so tapping anywhere opens the OS date sheet. */}
+        <div className={`${ROW} relative has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-link`}>
+          <span className="flex-1">Date</span>{' '}
+          <span className="text-subtitle">{shown}</span>
+          <AltArrowRightIcon size={18} aria-hidden className="text-hint" />
           <input
             type="date"
             aria-label="Date"
             max={localToday()}
             value={form.expenseDate}
+            onClick={(e) => e.currentTarget.showPicker?.()}
             onChange={(e) => {
               if (e.target.value) set({ expenseDate: e.target.value })
             }}
-            className={WORD}
+            className="absolute inset-0 cursor-pointer opacity-0"
           />
-        </p>
-        {/* The "≈ S$x each" figure lives only in splitPhrase, under the amount. */}
-        {people > 0 && (
-          <div className="mt-2 flex -space-x-1">
-            {members.filter((m) => split.shares.has(m.id)).map((m) => (
-              <Avatar key={m.id} name={m.display_name} id={m.id} size="sm" round />
-            ))}
-          </div>
-        )}
+        </div>
       </Card>
-      <p className="mt-2 px-1 text-caption text-hint">Tip: tap any orange word to change it.</p>
       {error && <p role="alert" className="mt-3 px-1 text-callout text-destructive">{error}</p>}
 
       <Sheet open={sheet === 'currency'} onOpenChange={closeSheet} title="Currency">

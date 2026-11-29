@@ -69,6 +69,38 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page.getByRole('button', { name: 'Leave group' })).toBeVisible()
     })
 
+    test('owner renames the group from the Edit sheet', async ({ page }) => {
+      await openApp(page, { theme, path: '/groups/12/settings', api: { ...api('owner'), 'PATCH /api/groups/12': noContent } })
+      await page.getByRole('button', { name: 'Edit group name and description' }).click()
+      const name = page.getByLabel('Group name', { exact: true })
+      await expect(name).toHaveValue('Bali Trip')
+      await name.fill('   ')
+      await expect(page.getByText('Give the group a name.')).toBeVisible()
+      await expect(page.getByTestId('main-button')).toBeDisabled()
+      await name.fill('Bali 2026')
+      const sent = page.waitForRequest((r) => r.method() === 'PATCH' && r.url().endsWith('/api/groups/12'))
+      await page.getByTestId('main-button').click()
+      expect((await sent).postDataJSON()).toEqual({ name: 'Bali 2026', description: 'Villa, beach club, too much nasi goreng.' })
+      await expect(page.getByLabel('Group name', { exact: true })).toHaveCount(0) // sheet closed
+    })
+
+    test('members get no Edit button', async ({ page }) => {
+      await openApp(page, { theme, path: '/groups/12/settings', api: api('member') })
+      await expect(page.getByRole('heading', { name: 'Bali Trip' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Edit group name and description' })).toHaveCount(0)
+    })
+
+    test('simplify note explains what on and off mean for you', async ({ page }) => {
+      await openApp(page, { theme, path: '/groups/12/settings', api: api('admin') })
+      await expect(page.getByText('Everyone sees the fewest payments needed to settle. Totals stay the same.')).toBeVisible()
+    })
+
+    test('with the group setting off, the note points at your own preference', async ({ page }) => {
+      await openApp(page, { theme, path: '/groups/12/settings', api: api('admin', { ...bali, simplify_debts: false }) })
+      await expect(page.getByRole('switch', { name: 'Simplify debts' })).not.toBeChecked()
+      await expect(page.getByText(/^Off: each member’s own preference decides\. Yours is (on|off) \(change it in Profile\)\.$/)).toBeVisible()
+    })
+
     test('owner archives after confirming, then lands Home', async ({ page }) => {
       await openApp(page, { theme, path: '/groups/12/settings', api: { ...api('owner'), 'POST /api/groups/12/archive': noContent } })
       page.once('dialog', (d) => d.accept())

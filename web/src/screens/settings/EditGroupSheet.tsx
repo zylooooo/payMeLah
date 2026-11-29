@@ -1,0 +1,77 @@
+import { useId, useState } from 'react'
+import { Card } from '../../components/Card'
+import { Sheet } from '../../components/Sheet'
+import { isMockEnv, useMainButton, useSecondaryButton } from '../../lib/telegram'
+
+/** Rename a group / change its description (owner and admins; PATCH /api/groups/{id}). */
+export function EditGroupSheet(props: {
+  name: string
+  description: string | null
+  saving: boolean
+  error: string | null
+  onSave: (patch: { name: string; description: string }) => void
+  onClose: () => void
+}) {
+  const ids = { name: useId(), description: useId() }
+  const [name, setName] = useState(props.name)
+  const [description, setDescription] = useState(props.description ?? '')
+  const changed = name.trim() !== props.name || description.trim() !== (props.description ?? '')
+  const valid = name.trim().length > 0
+
+  useSecondaryButton({ text: 'Cancel', onClick: props.onClose })
+  useMainButton({
+    text: 'Save',
+    enabled: valid && changed,
+    loading: props.saving,
+    onClick: () => props.onSave({ name: name.trim(), description: description.trim() }),
+  })
+
+  return (
+    <Sheet
+      open
+      withButtons
+      title="Edit group"
+      onOpenChange={(open) => {
+        if (!open) props.onClose()
+      }}
+    >
+      <Card className="divide-y divide-separator">
+        <div className="px-4 py-3">
+          <label htmlFor={ids.name} className="block text-footnote text-subtitle">
+            Group name
+          </label>
+          <input
+            id={ids.name}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            maxLength={255}
+            autoComplete="off"
+            aria-invalid={!valid}
+            className="mt-1 w-full bg-transparent text-body outline-none"
+          />
+        </div>
+        <div className="px-4 py-3">
+          <label htmlFor={ids.description} className="block text-footnote text-subtitle">
+            Description (optional)
+          </label>
+          <textarea
+            id={ids.description}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            maxLength={1000}
+            rows={2}
+            className="mt-1 w-full resize-none bg-transparent text-body outline-none"
+          />
+        </div>
+      </Card>
+      {!valid && <p className="mt-2 px-4 text-footnote text-destructive">Give the group a name.</p>}
+      {props.error && (
+        <p role="alert" className="mt-2 px-4 text-footnote text-destructive">
+          {props.error}
+        </p>
+      )}
+      {/* The mock bottom bar overlays the page; Telegram's real MainButton sits outside it. */}
+      {isMockEnv() && <div aria-hidden className="h-16" />}
+    </Sheet>
+  )
+}

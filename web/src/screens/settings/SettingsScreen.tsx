@@ -4,6 +4,7 @@ import {
   CopyIcon,
   CrownIcon,
   LinkRoundIcon,
+  PenIcon,
   Logout2Icon,
   ShareIcon,
   TransferHorizontalIcon,
@@ -29,6 +30,8 @@ import { haptic, openLink, useBackButton } from '../../lib/telegram'
 import { dayMonth, localDate } from '../../lib/time'
 import { useGuardedRun } from '../../lib/useGuardedRun'
 import { useGroup, useMembers } from '../group/queries'
+import { useMe } from '../home/queries'
+import { EditGroupSheet } from './EditGroupSheet'
 import { LeaveBlockedSheet } from './LeaveBlockedSheet'
 import { isSettled, shareUrl } from './memberCopy'
 
@@ -46,6 +49,8 @@ export function SettingsScreen() {
   const members = useMembers(valid ? id : undefined)
   const [error, setError] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const profile = useMe()
   const [blocked, setBlocked] = useState<{ amount: string; currency: string } | null>(null)
 
   const fail = (e: Error) => {
@@ -65,6 +70,15 @@ export function SettingsScreen() {
     onMutate: () => setError(null),
     onSuccess: refresh,
     onError: fail,
+  })
+  const rename = useMutation({
+    mutationFn: (body: { name: string; description: string }) => unwrap(client.PATCH('/api/groups/{group_id}', { ...path, body })),
+    onSuccess: () => {
+      setEditing(false)
+      haptic.notify('success')
+      return refresh()
+    },
+    onError: () => haptic.notify('error'),
   })
   const guarded = useGuardedRun()
   const archive = useMutation({ mutationFn: () => unwrap(client.POST('/api/groups/{group_id}/archive', path)), onSuccess: goneHome, onError: fail })
@@ -101,6 +115,14 @@ export function SettingsScreen() {
   const m = members.data
   const me = m.members.find((x) => x.is_me)
   const role = me?.role ?? 'member'
+
+  const canEdit = role === 'owner' || role === 'admin'
+  // Show the switch's new position while the save is in flight; a failed save reverts on its own.
+  const simplifyOn = simplify.isPending ? simplify.variables : g.simplify_debts
+  const myPref = profile.data?.simplify_debts ?? true
+  const simplifyNote = simplifyOn
+    ? 'Everyone sees the fewest payments needed to settle. Totals stay the same.'
+    : `Off: each member’s own preference decides. Yours is ${myPref ? 'on' : 'off'} (change it in Profile).`
 
   const pending = archive.isPending || unarchive.isPending || destroy.isPending || leave.isPending
 
@@ -154,7 +176,21 @@ export function SettingsScreen() {
   const chevron = <AltArrowRightIcon aria-hidden size={18} className="text-hint" />
   return (
     <Screen>
-      <Card className="flex flex-col items-center gap-1 px-5 py-4 text-center">
+      <Card className="relative flex flex-col items-center gap-1 px-5 py-4 text-center">
+        {canEdit && (
+          <button
+            type="button"
+            onClick={() => {
+              rename.reset()
+              setEditing(true)
+            }}
+            aria-label="Edit group name and description"
+            className="absolute top-2 right-2 inline-flex min-h-11 items-center gap-1 rounded-full px-3 text-callout text-link"
+          >
+            <PenIcon aria-hidden size={18} />
+            Edit
+          </button>
+        )}
         <Avatar name={g.name} id={g.id} size="lg" />
         <h1 className="mt-2 font-display text-h2 break-words">{g.name}</h1>
         {g.description && <p className="text-callout text-subtitle break-words">{g.description}</p>}
@@ -186,7 +222,7 @@ export function SettingsScreen() {
         </p>
       </Card>
 
-      <SectionHeader>Group</SectionHeader>
+      <SectionHeader className="mt-6 mb-2">Group</SectionHeader>
       <Card className="divide-y divide-separator">
         <Row
           icon={<UsersGroupRoundedIcon size={20} />}
@@ -208,22 +244,21 @@ export function SettingsScreen() {
           </span>
           <Toggle
             aria-labelledby="simplify-label"
-            aria-describedby={role === 'member' ? 'simplify-hint' : undefined}
-            checked={g.simplify_debts}
+            aria-describedby="simplify-hint"
+            checked={simplifyOn}
             disabled={role === 'member' || simplify.isPending}
             onCheckedChange={(value) => simplify.mutate(value)}
           />
         </div>
       </Card>
-      {role === 'member' && (
-        <p id="simplify-hint" className="mt-2 px-1 text-footnote text-hint">
-          Only the owner or admins can change this.
-        </p>
-      )}
+      <p id="simplify-hint" aria-live="polite" className="mt-2 px-4 text-footnote text-subtitle">
+        {simplifyNote}
+        {role === 'member' && ' Only the owner or admins can change this.'}
+      </p>
 
       {role === 'owner' ? (
         <>
-          <SectionHeader>Owner zone</SectionHeader>
+          <SectionHeader className="mt-6 mb-2">Owner zone</SectionHeader>
           <Card className="divide-y divide-separator">
             <Row icon={<ArchiveIcon size={20} />} label={g.is_archived ? 'Unarchive group' : 'Archive group'} onClick={onArchive} trailing={chevron} disabled={pending} />
             <Row icon={<TrashBinMinimalisticIcon size={20} />} label="Delete group" onClick={onDelete} danger disabled={pending} />
@@ -234,7 +269,7 @@ export function SettingsScreen() {
           </p>
         </>
       ) : (
-        <Card className="mt-4">
+        <Card className="mt-6">
           <Row icon={<Logout2Icon size={20} />} label="Leave group" onClick={onLeave} danger disabled={pending} />
         </Card>
       )}
@@ -243,6 +278,16 @@ export function SettingsScreen() {
         <p role="alert" className="mt-3 px-1 text-footnote text-destructive">
           {error}
         </p>
+      )}
+      {editing && (
+        <EditGroupSheet
+          name={g.name}
+          description={g.description ?? null}
+          saving={rename.isPending}
+          error={rename.error?.message ?? null}
+          onSave={(patch) => rename.mutate(patch)}
+          onClose={() => setEditing(false)}
+        />
       )}
       {blocked && <LeaveBlockedSheet groupId={id} groupName={g.name} {...blocked} onClose={() => setBlocked(null)} />}
     </Screen>
