@@ -34,9 +34,12 @@ test('profile focus order follows the visual order, with a visible ring', async 
   await page.getByRole('button', { name: /Preferred currency/ }).focus()
   const next = [
     page.getByRole('switch', { name: 'Simplify debts by default' }),
+    page.getByRole('radio', { name: 'Auto' }),
+    page.getByRole('radio', { name: 'Light' }),
+    page.getByRole('radio', { name: 'Dark' }),
     page.getByRole('button', { name: 'Open the chat bot' }),
     page.getByRole('button', { name: 'Commands & help' }),
-    page.getByRole('link', { name: 'Solar by 480 Design' }),
+    page.getByRole('button', { name: 'About & credits' }),
   ]
   for (const el of next) {
     await page.keyboard.press('Tab')

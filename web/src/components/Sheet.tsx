@@ -28,7 +28,7 @@ export function Sheet({ open, onOpenChange, title, withButtons = false, children
         {/* z above the mock stand-in bar (z-50), or under it when withButtons */}
         <Drawer.Backdrop className={`fixed inset-0 bg-scrim ${under ? 'z-40' : 'z-[55]'}`} />
         <Drawer.Viewport className={`fixed inset-x-0 bottom-0 mx-auto max-w-[480px] ${under ? 'z-40' : 'z-[60]'}`}>
-          <Drawer.Popup className="max-h-[85dvh] overflow-y-auto rounded-t-3xl bg-bg-secondary px-4 pb-[calc(var(--tg-safe-area-inset-bottom,0px)+16px)]">
+          <Drawer.Popup className="max-h-[85dvh] overflow-y-auto rounded-t-3xl bg-bg-secondary px-4 pb-[calc(var(--tg-viewport-safe-area-inset-bottom,0px)+16px)]">
             <Drawer.Content>
               <div aria-hidden className="mx-auto mt-2 h-1 w-9 rounded-full bg-hint/40" />
               {title && <Drawer.Title className="py-3 text-center font-display text-h3">{title}</Drawer.Title>}

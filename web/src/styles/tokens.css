@@ -1,7 +1,8 @@
 @import "tailwindcss";
 @import "@fontsource-variable/bricolage-grotesque";
+@import "@fontsource-variable/inter";
 
-/* Dark follows Telegram's theme (data-theme set from miniApp.isDark), not the OS. */
+/* Dark follows Telegram's theme (data-theme set from miniApp.isDark), not the OS, unless Profile → Appearance forces one. */
 @custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
 
 :root {
@@ -25,6 +26,32 @@
   --pml-doodle: #ffb059;
   --pml-danger-tint: #3d2326; /* no dark frame for 08/10 in Figma; confirm in Plan 6's dark audit */
   --pml-scrim: #00000099;
+}
+[data-theme=dark] { color-scheme: dark; } /* native date picker, scrollbars */
+
+/* Profile → Appearance forces a palette (Figma's Telegram reference themes, as in lib/telegram.tsx).
+   !important is needed to beat the SDK's inline --tg-theme-* vars, which keep tracking Telegram. */
+:root[data-appearance=light] {
+  --tg-theme-bg-color: #ffffff !important;
+  --tg-theme-secondary-bg-color: #f1f1f4 !important;
+  --tg-theme-section-bg-color: #ffffff !important;
+  --tg-theme-text-color: #0f0f0f !important;
+  --tg-theme-hint-color: #999da1 !important;
+  --tg-theme-subtitle-text-color: #707579 !important;
+  --tg-theme-link-color: #2481cc !important;
+  --tg-theme-section-separator-color: #e4e4e8 !important;
+  --tg-theme-destructive-text-color: #e53935 !important;
+}
+:root[data-appearance=dark] {
+  --tg-theme-bg-color: #212121 !important;
+  --tg-theme-secondary-bg-color: #181818 !important;
+  --tg-theme-section-bg-color: #2a2a2a !important;
+  --tg-theme-text-color: #ffffff !important;
+  --tg-theme-hint-color: #7d7d7d !important;
+  --tg-theme-subtitle-text-color: #aaaaaa !important;
+  --tg-theme-link-color: #62bcf9 !important;
+  --tg-theme-section-separator-color: #353535 !important;
+  --tg-theme-destructive-text-color: #ff7a7a !important;
 }
 
 @theme inline {
@@ -53,7 +80,8 @@
 
 @theme {
   --font-display: "Bricolage Grotesque Variable", system-ui, sans-serif;
-  --font-sans: -apple-system, "SF Pro Text", Roboto, system-ui, sans-serif;
+  /* Bundled Inter (the Figma body font) so text renders the same on iOS, Android and desktop. */
+  --font-sans: "Inter Variable", -apple-system, "SF Pro Text", Roboto, system-ui, sans-serif;
 
   /* Figma text styles (Figma letter-spacing is a %, hence em) */
   --text-h1: 28px; --text-h1--line-height: 34px; --text-h1--letter-spacing: -0.01em; --text-h1--font-weight: 700;

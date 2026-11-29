@@ -53,8 +53,55 @@ const THEMES = {
   },
 } as const
 
+export type Appearance = 'auto' | 'light' | 'dark'
+const APPEARANCE_KEY = 'pml-appearance'
+const appearanceListeners = new Set<() => void>()
+let appearance: Appearance = readAppearance()
+let applyTheme = () => {} // assigned by initTelegram
+
+function readAppearance(): Appearance {
+  try {
+    const v = localStorage.getItem(APPEARANCE_KEY)
+    return v === 'light' || v === 'dark' ? v : 'auto'
+  } catch {
+    return 'auto'
+  }
+}
+
+/** Profile → Appearance. "auto" follows the Telegram theme; light/dark override it on this device. */
+// ponytail: per-device localStorage; move to Telegram CloudStorage if users want it synced across devices
+export function setAppearance(next: Appearance): void {
+  appearance = next
+  try {
+    localStorage.setItem(APPEARANCE_KEY, next)
+  } catch {
+    /* private mode: applies for this session only */
+  }
+  applyTheme()
+  appearanceListeners.forEach((fn) => fn())
+}
+
+export function useAppearance(): Appearance {
+  return useSyncExternalStore(
+    (fn) => {
+      appearanceListeners.add(fn)
+      return () => appearanceListeners.delete(fn)
+    },
+    () => appearance,
+  )
+}
+
+type ThemeColor = `#${string}` | 'bg_color' | 'secondary_bg_color'
+function paint(set: { (c: ThemeColor): void; isAvailable(): boolean }, color: ThemeColor): void {
+  try {
+    if (set.isAvailable()) set(color)
+  } catch {
+    /* older clients reject some theme keys; cosmetic only */
+  }
+}
+
 function installMock(): void {
-  const theme = THEMES[window.__PML_THEME__ ?? 'light']
+  const theme = THEMES[window.__PML_THEME__ ?? 'light'] // Playwright pins Telegram's theme via __PML_THEME__
   const signed = window.__PML_INIT_DATA__ ?? import.meta.env.VITE_MOCK_INIT_DATA
   const unsigned = new URLSearchParams([
     ['user', JSON.stringify({ id: 1001, first_name: 'Ash', username: 'ash' })],
@@ -78,10 +125,13 @@ function installMock(): void {
           height: window.innerHeight, width: window.innerWidth, is_expanded: true, is_state_stable: true,
         })
       if (e.name === 'web_app_request_safe_area') return emitEvent('safe_area_changed', noInsets)
-      if (e.name === 'web_app_request_content_safe_area') return emitEvent('content_safe_area_changed', noInsets)
+      // Room for the mock header bar below, like Telegram's own header in fullscreen.
+      if (e.name === 'web_app_request_content_safe_area') return emitEvent('content_safe_area_changed', { ...noInsets, top: MOCK_HEADER_PX })
     },
   })
 }
+
+const MOCK_HEADER_PX = 44
 
 export function initTelegram(): 'telegram' | 'mock' | 'outside' {
   const mock = isMockEnv()
@@ -99,15 +149,24 @@ export function initTelegram(): 'telegram' | 'mock' | 'outside' {
   mainButton.setParams({ bgColor: '#ffb059', textColor: '#4a2600' }) // brand MainButton
   const secondary = secondaryButton.mount.isAvailable()
   if (secondary) secondaryButton.mount()
-  void viewport.mount().then(() => viewport.bindCssVars()) // --tg-viewport-*, --tg-safe-area-*
+  void viewport.mount().then(() => viewport.bindCssVars()) // --tg-viewport-{stable-height,safe-area-inset-*,content-safe-area-inset-*}
   if (swipeBehavior.mount.isAvailable()) {
     swipeBehavior.mount()
     swipeBehavior.disableVertical() // swipe-to-close fights scrolling
   }
-  const applyTheme = () => {
-    document.documentElement.dataset.theme = miniApp.isDark() ? 'dark' : 'light'
+  applyTheme = () => {
+    const root = document.documentElement
+    const dark = appearance === 'auto' ? miniApp.isDark() : appearance === 'dark'
+    root.dataset.theme = dark ? 'dark' : 'light'
+    // tokens.css swaps in a fixed palette over Telegram's --tg-theme-* vars when the user forces one.
+    if (appearance === 'auto') delete root.dataset.appearance
+    else root.dataset.appearance = appearance
+    // Telegram's own header, overscroll area and bottom bar follow suit, so the app never looks half-themed.
+    const forced = appearance === 'auto' ? null : THEMES[appearance]
+    paint(miniApp.setHeaderColor, forced?.secondary_bg_color ?? 'secondary_bg_color')
+    paint(miniApp.setBgColor, forced?.secondary_bg_color ?? 'secondary_bg_color')
+    paint(miniApp.setBottomBarColor, forced?.bg_color ?? 'bg_color')
     if (secondary) {
-      const dark = miniApp.isDark()
       secondaryButton.setParams({ bgColor: dark ? '#3b2c1a' : '#fff4e6', textColor: dark ? '#ffb059' : '#a85a00' })
     }
   }
@@ -232,16 +291,13 @@ export function BottomBarStandIn(): JSX.Element | null {
   if (!isMockEnv()) return null
   return (
     <>
-      {s.back && (
-        <button
-          type="button"
-          data-testid="back-button"
-          onClick={s.back}
-          className="fixed top-2 left-2 z-50 rounded-full bg-section px-3 py-1 text-callout text-link shadow"
-        >
-          ‹ Back
-        </button>
-      )}
+      <div className="fixed inset-x-0 top-0 z-50 flex h-11 items-center border-b border-separator bg-bg-secondary/90 px-2 backdrop-blur">
+        {s.back && (
+          <button type="button" data-testid="back-button" onClick={s.back} className="flex min-h-11 items-center px-2 text-body text-link">
+            ‹ Back
+          </button>
+        )}
+      </div>
       {(s.main || s.secondary) && (
         <div className="fixed inset-x-0 bottom-0 z-50 flex gap-2 bg-bg p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
           {BAR_SLOTS.map(({ slot, tone }) => {
