@@ -9,12 +9,12 @@ cd web && npx playwright test --project=mocked --ui
 Playwright UI mode shows every screen state from the mocked specs, in light and dark.
 
 ## 2. Browser, mocked Telegram + real local API
-1. `docker compose up -d` (Postgres + API/bot on host :8010, polling @payMeLahzDevBot).
+1. `docker compose up -d`: Postgres, API/bot on host :8010 (polling @payMeLahzDevBot), and the web dev server on http://localhost:5173 (`paymelah-web`, mock mode, hot reload). No separate `npm run dev:mock` needed; logs: `docker logs -f paymelah-web`.
 2. Sign initData for your own Telegram user with the **dev** bot token:
    `cd web && node --env-file=../.env scripts/sign-init-data.ts <your_telegram_id> <your_name>` (reads `BOT_API_TOKEN` from the root `.env`)
 3. Put the output in `web/.env.mock.local` (gitignored): `VITE_MOCK_INIT_DATA=<output>`. It expires after 24h.
-4. `npm run dev:mock` → http://localhost:5173. The bottom-bar buttons are DOM stand-ins.
-5. Optional test data (two groups, fake friends, IDR/JPY, exact split, 30+ rows): `docker exec -e SEED_ME=<your telegram id> paymelah-bot python -m scripts.seed_dev` (`src/` is bind-mounted, so no rebuild needed).
+4. Open http://localhost:5173 (after changing `.env.mock.local`: `docker compose restart web`). The header Back and bottom-bar buttons are DOM stand-ins.
+5. Optional test data (two groups, fake friends, IDR/JPY, exact split, 30+ rows): `docker exec -e SEED_ME=<your telegram id> -e SEED_ME_NAME=<your name> paymelah-bot python -m scripts.seed_dev` (`src/` is bind-mounted, so no rebuild needed). **Wipes the dev DB first** (refuses unless `ENV=dev`), so every run gives the same data.
 
 ## 3. Real Telegram (native MainButton/BackButton, theme, safe areas)
 One-time setup:
@@ -24,7 +24,7 @@ One-time setup:
 
 Each session:
 1. `docker compose up -d`
-2. `cd web && npm run dev` (not `dev:mock`)
+2. Web server in real-Telegram mode: `WEB_MODE=development docker compose up -d web` (PowerShell: `$env:WEB_MODE="development"; docker compose up -d web`). Switch back with `docker compose up -d web` in a fresh shell.
 3. `ngrok http --domain=<your-static-domain> 5173`
 4. In Telegram, open `https://t.me/payMeLahzDevBot/app` (or `?startapp=g<id>` to deep-link).
 

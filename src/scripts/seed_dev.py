@@ -1,7 +1,8 @@
 """Add fake friends + varied expenses to the dev DB for browser testing (Mode 2 in docs/miniapp-dev.md).
 
-Run in the dev container: docker exec -e SEED_ME=<your telegram id> paymelah-bot python -m scripts.seed_dev
-Additive: every run creates two new groups.
+Run in the dev container:
+  docker exec -e SEED_ME=<your telegram id> -e SEED_ME_NAME=<your name> paymelah-bot python -m scripts.seed_dev
+WIPES every table first (deterministic: same data every run). Refuses unless ENV=dev.
 """
 
 import asyncio
@@ -9,11 +10,15 @@ import os
 from datetime import date, timedelta
 from decimal import Decimal
 
+from sqlalchemy import text
+
+from config import ENV
 from infrastructure import close_db, get_db
 from models import ExpenseSplitType
 from services import ExpenseService, GroupService, UserService
 
-ME = int(os.environ["SEED_ME"])  # your Telegram user id (log in to the dev bot once first)
+ME = int(os.environ["SEED_ME"])  # your Telegram user id
+ME_NAME = os.environ.get("SEED_ME_NAME", "Me")
 MEI, RAJ, SIEW = 9001, 9002, 9003
 TODAY = date.today()
 
@@ -50,14 +55,23 @@ async def exp(
 
 
 async def seed():
+    if ENV != "dev":
+        raise SystemExit(f"Refusing to wipe a non-dev database (ENV={ENV!r}).")
     async with get_db() as db:
+        await db.execute(
+            text(
+                "TRUNCATE users, groups, group_members, expenses, expense_participants, payments "
+                "RESTART IDENTITY CASCADE"
+            )
+        )
+        await db.commit()
         for uid, un, fn in [
+            (ME, None, ME_NAME),
             (MEI, "mei", "Mei Ling"),
             (RAJ, "raj", "Raj"),
             (SIEW, None, "Siew Hui"),
         ]:
-            if not await UserService.get_user_by_id(db, uid):
-                await UserService.create_user(db, uid, un, fn, None)
+            await UserService.create_user(db, uid, un, fn, None)
 
         bali = await GroupService.create_group(db, "Bali Trip 🌴", None, "SGD", -9001, ME)
         for uid in (MEI, RAJ, SIEW):

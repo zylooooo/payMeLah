@@ -42,6 +42,26 @@ services:
       postgres:
         condition: service_healthy
 
+  web:
+    image: node:22-alpine
+    container_name: paymelah-web
+    restart: unless-stopped
+    working_dir: /web
+    # WEB_MODE=mock (default): browser testing with faked Telegram. WEB_MODE=development: real Telegram via tunnel.
+    command: sh -c "npm install --no-audit --no-fund && npx vite --mode ${WEB_MODE:-mock} --host 0.0.0.0"
+    environment:
+      API_PROXY_TARGET: http://bot:8000
+      VITE_POLL: "1" # Windows bind mounts don't send file-change events into the container
+    ports:
+      - "127.0.0.1:5173:5173"
+    volumes:
+      - ./web:/web
+      - web_node_modules:/web/node_modules # Linux binaries; never mix with the host's Windows node_modules
+    networks:
+      - paymelah-network
+    depends_on:
+      - bot
+
 networks:
   paymelah-network:
     driver: bridge
@@ -49,3 +69,4 @@ networks:
 volumes:
   postgres_data:
     driver: local
+  web_node_modules:
