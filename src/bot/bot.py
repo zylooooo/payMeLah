@@ -10,6 +10,7 @@ from bot.conversations import (
     create_update_conversation_handler,
 )
 from bot.handlers import (
+    app_command,
     balances_command,
     create_balance_callback_handler,
     create_expense_view_callback_handler,
@@ -40,6 +41,7 @@ def build_application(use_webhook: bool) -> Application:
     app.add_handler(create_settle_conversation_handler())
 
     app.add_handler(CommandHandler("start", start_command))
+    app.add_handler(CommandHandler("app", app_command))
     app.add_handler(CommandHandler("profile", profile_command))
     app.add_handler(CommandHandler("groups", groups_command))
     app.add_handler(CommandHandler("expenses", expenses_command))

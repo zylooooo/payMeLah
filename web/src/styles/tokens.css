@@ -79,9 +79,9 @@
 }
 
 @theme {
-  --font-display: "Bricolage Grotesque Variable", system-ui, sans-serif;
+  --font-display: "Twemoji Country Flags", "Bricolage Grotesque Variable", system-ui, sans-serif;
   /* Bundled Inter (the Figma body font) so text renders the same on iOS, Android and desktop. */
-  --font-sans: "Inter Variable", -apple-system, "SF Pro Text", Roboto, system-ui, sans-serif;
+  --font-sans: "Twemoji Country Flags", "Inter Variable", -apple-system, "SF Pro Text", Roboto, system-ui, sans-serif;
 
   /* Figma text styles (Figma letter-spacing is a %, hence em) */
   --text-h1: 28px; --text-h1--line-height: 34px; --text-h1--letter-spacing: -0.01em; --text-h1--font-weight: 700;

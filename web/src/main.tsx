@@ -1,4 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { polyfillCountryFlagEmojis } from 'country-flag-emoji-polyfill'
+import flagFontUrl from 'country-flag-emoji-polyfill/dist/TwemojiCountryFlags.woff2?url'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './styles/tokens.css'
@@ -8,6 +10,8 @@ import { OpenInTelegram } from './components/OpenInTelegram'
 import { ApiError } from './lib/api'
 import { initTelegram, onActivated } from './lib/telegram'
 
+// Windows has no flag emoji (shows "CN"); self-hosted font because the CSP is font-src 'self'.
+polyfillCountryFlagEmojis('Twemoji Country Flags', flagFontUrl)
 const env = initTelegram()
 // 401 (stale initData) and 404 (not a member) won't change on retry.
 const retry = (n: number, e: Error) => n < 1 && !(e instanceof ApiError && [401, 404].includes(e.status))

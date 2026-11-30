@@ -1,3 +1,4 @@
+from .app_handler import app_command
 from .balance_handler import (
     balances_command,
     create_balance_callback_handler,
@@ -14,6 +15,7 @@ from .profile_handler import profile_command
 from .start_handler import start_command
 
 __all__ = [
+    "app_command",
     "start_command",
     "profile_command",
     "handle_join_group",

@@ -6,6 +6,7 @@ logger = logging.getLogger(__name__)
 
 PRIVATE_COMMANDS = [
     BotCommand(command="start", description="Start using PayMeLah"),
+    BotCommand(command="app", description="Open the PayMeLah app"),
     BotCommand(command="profile", description="View your profile information"),
     BotCommand(command="update", description="Update your profile information"),
     BotCommand(command="groups", description="View and manage all of your expense groups"),
@@ -15,6 +16,7 @@ PRIVATE_COMMANDS = [
 ]
 
 GROUP_COMMANDS = [
+    BotCommand(command="app", description="Open this group in the PayMeLah app"),
     BotCommand(command="newgroup", description="Create a new expense group"),
     BotCommand(command="groups", description="View and manage all of the expense groups in this chat"),
     BotCommand(command="addexpense", description="Add a new expense to an existing expense group"),
