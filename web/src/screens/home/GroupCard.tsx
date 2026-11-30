@@ -11,13 +11,16 @@ export function GroupCard({
   group,
   meta,
   children,
+  flat = false,
 }: {
   group: Schemas['GroupSummary']
   meta?: string
   children?: ReactNode
+  /** A row inside a shared list Card (Home) instead of its own card (Archived). */
+  flat?: boolean
 }) {
   return (
-    <div className={`overflow-hidden rounded-[18px] bg-section ${children ? "" : "pressable"}`}>
+    <div className={flat ? '' : `overflow-hidden rounded-[18px] bg-section ${children ? '' : 'pressable'}`}>
       <Link
         href={`/groups/${group.id}`}
         data-testid="group-card"

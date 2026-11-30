@@ -156,6 +156,12 @@ input, textarea { caret-color: var(--pml-brand-text); }
   animation: pml-shimmer 1.4s linear infinite;
 }
 
+/* Hairline between stacked list rows, inset to the text column (16px pad + 40px icon + 12px gap). */
+@utility inset-rows {
+  & > * + * { position: relative; }
+  & > * + *::before { content: ''; position: absolute; z-index: 1; top: 0; right: 0; left: 68px; height: 0.5px; background: var(--color-separator); pointer-events: none; }
+}
+
 /* Every interactive surface shares one transition list, so pressable + a hover utility never fight over `transition`. */
 @utility pressable {
   transition: scale 160ms var(--ease-out-expo), opacity 160ms ease-out, filter 150ms ease-out, background-color 150ms ease-out;

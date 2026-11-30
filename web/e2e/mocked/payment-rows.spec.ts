@@ -27,7 +27,7 @@ for (const theme of ['light', 'dark'] as const) {
       })
       const row = page.getByTestId('payment-row')
       await expect(row).toContainText('Jun Wei paid you')
-      await expect(row).toContainText('Friday Makan ·')
+      await expect(row).toContainText('Friday Makan')
       await expect(row).toContainText('settled up')
       await expect(row).toContainText('S$24.00')
       await expect(page.getByTestId('activity-row')).toHaveCount(1)

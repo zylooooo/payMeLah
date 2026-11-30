@@ -1,4 +1,4 @@
-import { activityItem, expensePage, groupDetail, groupList, groupSummary, homeApi, me, paymentPage, TONE_RGB } from '../support/fixtures'
+import { activityItem, expensePage, groupDetail, groupList, groupSummary, homeApi, hoursAgo, me, paymentPage, TONE_RGB } from '../support/fixtures'
 import { expect, openApp, test } from '../support/test'
 import { compareShot, expectToneColours, mangoOnWhite } from '../support/theme'
 
@@ -6,8 +6,10 @@ for (const theme of ['light', 'dark'] as const) {
   test.describe(theme, () => {
     test('greets me and lists my groups with my net per group', async ({ page }) => {
       await openApp(page, { theme, api: homeApi() })
-      await expect(page.getByRole('heading', { name: /Hey Ash,/ })).toBeVisible()
-      await expect(page.getByText('who owes who?')).toBeVisible()
+      await expect(page.getByText('Hey Ash,')).toBeVisible()
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText("you're owed S$108.20")
+      await expect(page.getByTestId('standing-amount')).toHaveCSS('color', TONE_RGB.owed[theme])
+      await expect(page.getByTestId('standing-sub')).toHaveText('Across 2 groups · 1 settled up')
 
       const bali = page.getByTestId('group-card').filter({ hasText: 'Bali Trip' })
       await expect(bali).toContainText('5 members · 2h ago')
@@ -38,18 +40,54 @@ for (const theme of ['light', 'dark'] as const) {
     test('recent activity says who paid and what I lent or borrowed', async ({ page }) => {
       await openApp(page, { theme, api: homeApi() })
       const grab = page.getByTestId('activity-row').filter({ hasText: 'Grab to airport' })
-      await expect(grab).toContainText('Mei · Bali Trip · 2h ago')
+      await expect(grab).toContainText('Mei · Bali Trip')
       await expect(grab).toContainText('you borrowed')
       await expect(grab).toContainText('S$8.10')
       const rice = page.getByTestId('activity-row').filter({ hasText: 'Chicken rice & kopi' })
-      await expect(rice).toContainText('You · Bali Trip · 5h ago')
+      await expect(rice).toContainText('You · Bali Trip')
       await expect(rice).toContainText('you lent')
       await expect(rice).toContainText('S$63.00')
     })
 
+    test('the headline sums nets per currency and never converts', async ({ page }) => {
+      await openApp(page, {
+        theme,
+        api: {
+          ...homeApi(),
+          'GET /api/groups': groupList([
+            groupSummary({ my_net: '-10.00' }),
+            groupSummary({ id: 14, name: 'Oslo', currency: 'NOK', my_net: '-8.00' }),
+          ]),
+        },
+      })
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('you owe S$10.00 + kr8.00')
+      await expect(page.getByTestId('standing-amount')).toHaveCSS('color', TONE_RGB.owe[theme])
+    })
+
+    test('all settled reads as all square', async ({ page }) => {
+      await openApp(page, {
+        theme,
+        api: { ...homeApi(), 'GET /api/groups': groupList([groupSummary({ my_net: '0.00' })]) },
+      })
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText("you're all square.")
+      await expect(page.getByTestId('standing-sub')).toHaveText("Everything's settled across 1 group.")
+    })
+
+    test('activity is grouped by day and capped at five until Show more', async ({ page }) => {
+      const items = Array.from({ length: 8 }, (_, i) =>
+        activityItem({ id: i + 1, description: `Item ${i + 1}`, created_at: hoursAgo(i * 6) }),
+      )
+      await openApp(page, { theme, api: { ...homeApi(), 'GET /api/activity': items } })
+      await expect(page.getByTestId('activity-row')).toHaveCount(5)
+      await expect(page.getByRole('heading', { level: 3 }).first()).toHaveText('Today')
+      await page.getByTestId('activity-toggle').click()
+      await expect(page.getByTestId('activity-row')).toHaveCount(8)
+      await expect(page.getByTestId('activity-toggle')).toHaveText('Show less')
+    })
+
     test('Home has no back button; its main button is Add expense', async ({ page }) => {
       await openApp(page, { theme, api: homeApi() })
-      await expect(page.getByRole('heading', { name: /Hey Ash,/ })).toBeVisible()
+      await expect(page.getByText('Hey Ash,')).toBeVisible()
       await expect(page.getByTestId('back-button')).toHaveCount(0)
       await expect(page.getByTestId('main-button')).toHaveText('Add expense')
     })
@@ -104,7 +142,7 @@ for (const theme of ['light', 'dark'] as const) {
         theme,
         api: { 'GET /api/me': me(), 'GET /api/groups': groupList([], 3), 'GET /api/activity': [] },
       })
-      await expect(page.getByRole('heading', { name: /Hey Ash,/ })).toBeVisible()
+      await expect(page.getByText('Hey Ash,')).toBeVisible()
       await expect(page.getByTestId('groups-empty')).toBeVisible()
       await expect(page.getByTestId('archived-row')).toContainText('3')
       await expect(page.getByRole('heading', { name: 'Welcome to PayMeLah!' })).toHaveCount(0)
@@ -120,7 +158,7 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page.getByText('Still stuck? /balances in the chat works too.')).toBeVisible()
       app.setApi('GET /api/groups', homeApi()['GET /api/groups'])
       await page.getByTestId('main-button').click()
-      await expect(page.getByRole('heading', { name: /Hey Ash,/ })).toBeVisible()
+      await expect(page.getByText('Hey Ash,')).toBeVisible()
       await expect(page.getByTestId('main-button')).toHaveText('Add expense')
     })
 

@@ -6,7 +6,7 @@ test.beforeAll(() => reseed())
 
 test('Home shows seeded groups with real balances and activity', async ({ page }) => {
   await openRealApp(page)
-  await expect(page.getByRole('heading', { name: /Hey Ash,/ })).toBeVisible()
+  await expect(page.getByText('Hey Ash,')).toBeVisible()
 
   const bali = page.getByTestId('group-card').filter({ hasText: 'Bali Trip' })
   await expect(bali).toContainText('3 members')
@@ -17,6 +17,9 @@ test('Home shows seeded groups with real balances and activity', async ({ page }
   await expect(flat.getByTestId('amount')).toContainText('you owe')
   await expect(flat.getByTestId('amount')).toContainText('S$18.20')
 
+  // Home previews five rows; the seed may push these behind "Show more".
+  const more = page.getByTestId('activity-toggle')
+  if (await more.isVisible()) await more.click()
   await expect(page.getByTestId('activity-row').filter({ hasText: 'PUB bill' })).toContainText('you borrowed')
   await expect(page.getByTestId('activity-row').filter({ hasText: 'Chicken rice & kopi' })).toContainText('you lent')
 })

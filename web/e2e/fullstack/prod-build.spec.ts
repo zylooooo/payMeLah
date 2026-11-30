@@ -48,7 +48,7 @@ test('built app loads under the production CSP with no violations', async ({ pag
   const response = await page.goto(`${PROD_URL}#${launch}`)
   expect(response?.headers()['content-security-policy']).toContain("script-src 'self'")
 
-  await expect(page.getByRole('heading', { name: /Hey Ash,/ })).toBeVisible()
+  await expect(page.getByText('Hey Ash,')).toBeVisible()
   await expect(page.getByTestId('group-card').first()).toBeVisible()
 
   // Telegram Web pushes custom CSS; the SDK must ignore it (acceptCustomStyles: false)
