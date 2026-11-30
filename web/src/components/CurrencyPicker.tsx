@@ -14,7 +14,7 @@ export function CurrencyPicker({ groupId, value, onPick }: Props) {
     return (
       <p role="alert" className="py-6 text-center text-callout text-subtitle">
         Couldn’t load currencies.{' '}
-        <button type="button" className="text-link" onClick={() => void refetch()}>Try again</button>
+        <button type="button" className="text-link hover:underline underline-offset-2" onClick={() => void refetch()}>Try again</button>
       </p>
     )
   }
@@ -26,7 +26,7 @@ export function CurrencyPicker({ groupId, value, onPick }: Props) {
         type="button"
         onClick={() => onPick(code)}
         aria-current={code === value ? 'true' : undefined}
-        className="flex min-h-12 w-full items-center gap-3 px-4 py-2.5 text-left"
+        className="hover-row flex min-h-12 w-full items-center gap-3 px-4 py-2.5 text-left"
       >
         <span className="w-12 shrink-0 rounded-md bg-sunken py-1 text-center font-display text-caption">{code}</span>
         <span className="min-w-0 flex-1">

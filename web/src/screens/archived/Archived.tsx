@@ -77,7 +77,7 @@ function ArchivedCard({ group: g, restoring, error, onRestore }: {
             type="button"
             onClick={onRestore}
             disabled={restoring}
-            className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-brand-tint font-display text-callout text-brand-text disabled:opacity-60"
+            className="hover-fill pressable flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-brand-tint font-display text-callout text-brand-text disabled:opacity-60"
           >
             <ArchiveUpIcon aria-hidden size={20} />
             {restoring ? 'Restoring…' : 'Restore to Home'}

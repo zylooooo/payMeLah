@@ -205,14 +205,14 @@ export function SettingsScreen() {
           <span data-testid="invite-link" className="min-w-0 flex-1 truncate text-footnote">
             {m.invite_link.replace(/^https:\/\//, '')}
           </span>
-          <button type="button" onClick={onCopy} aria-label="Copy invite link" className="grid size-8 place-items-center text-hint">
+          <button type="button" onClick={onCopy} aria-label="Copy invite link" className="hover-row grid size-8 place-items-center rounded-lg text-hint">
             <CopyIcon size={20} />
           </button>
         </div>
         <button
           type="button"
           onClick={() => openLink(shareUrl(m.invite_link))}
-          className="flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-brand-tint font-display text-callout text-brand-text"
+          className="hover-fill pressable flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-brand-tint font-display text-callout text-brand-text"
         >
           <ShareIcon aria-hidden size={18} />
           Share invite link

@@ -4,6 +4,11 @@
 
 /* Dark follows Telegram's theme (data-theme set from miniApp.isDark), not the OS, unless Profile → Appearance forces one. */
 @custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
+/* hover: = mouse hover (any-hover, so trackpads on touchscreen laptops count) or a finger press. */
+@custom-variant hover {
+  @media (any-hover: hover) { &:hover { @slot; } }
+  &:active { @slot; }
+}
 
 :root {
   --pml-brand: #ffb059;
@@ -16,6 +21,10 @@
   --pml-doodle: #ff9a2e;
   --pml-danger-tint: #fdecec;
   --pml-scrim: #00000066;
+  --pml-shimmer: #ffffffa6;
+  /* Row wash: 4% keeps owe red and brand-text (~5:1 on white) above 4.5:1 while hovered. */
+  --pml-wash-hover: 4%;
+  --pml-wash-press: 8%;
 }
 [data-theme=dark] {
   --pml-brand-text: #ffb059;
@@ -26,6 +35,9 @@
   --pml-doodle: #ffb059;
   --pml-danger-tint: #3d2326; /* no dark frame for 08/10 in Figma; confirm in Plan 6's dark audit */
   --pml-scrim: #00000099;
+  --pml-shimmer: #ffffff12;
+  --pml-wash-hover: 7%;
+  --pml-wash-press: 12%;
 }
 [data-theme=dark] { color-scheme: dark; } /* native date picker, scrollbars */
 
@@ -101,6 +113,93 @@
 body {
   @apply bg-bg-secondary text-text font-sans text-body antialiased;
 }
+/* Browser surfaces in the brand: selection and caret. */
+::selection { background-color: color-mix(in srgb, var(--pml-brand) 40%, transparent); }
+input, textarea { caret-color: var(--pml-brand-text); }
+
+/* ---- Motion (lib/motion.ts). One ease family: expo-out arrivals, quicker exits. ---- */
+@theme {
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-draw: pml-draw 650ms var(--ease-out-expo) both;
+  --animate-rise: pml-rise 420ms var(--ease-out-expo) both;
+  --animate-grow-x: pml-grow-x 650ms var(--ease-out-expo) 120ms both;
+  --animate-sheet-backdrop: pml-fade 250ms ease-out both;
+  /* Transfer (TransferGraphic): wind-up, coin flight along the arc, catch, tick. */
+  --animate-send: pml-send 420ms var(--ease-out-expo) 180ms both;
+  --animate-fly: pml-fly 900ms cubic-bezier(0.45, 0, 0.2, 1) 380ms both;
+  --animate-receive: pml-receive 480ms var(--ease-out-expo) 1220ms both;
+  --animate-tick: pml-tick 420ms var(--ease-out-expo) 1300ms both;
+  --animate-turn: pml-turn 600ms var(--ease-out-expo);
+
+  /* SVG paths carry pathLength="1", so the doodle draws like a crayon stroke. */
+  @keyframes pml-draw { from { stroke-dasharray: 1; stroke-dashoffset: 1; } to { stroke-dasharray: 1; stroke-dashoffset: 0; } }
+  @keyframes pml-rise { from { opacity: 0; translate: 0 12px; } }
+  @keyframes pml-grow-x { from { scale: 0 1; } }
+  @keyframes pml-fade { from { opacity: 0; } }
+  @keyframes pml-send { 45% { scale: 0.92; translate: -3px 0; } }
+  @keyframes pml-fly {
+    from { offset-distance: 0%; opacity: 0; scale: 0.5; }
+    12% { opacity: 1; scale: 1; }
+    88% { opacity: 1; scale: 1; }
+    to { offset-distance: 100%; opacity: 0; scale: 0.5; }
+  }
+  @keyframes pml-receive { 40% { scale: 1.12; } }
+  @keyframes pml-tick { from { opacity: 0; scale: 0; } 60% { scale: 1.2; } }
+  @keyframes pml-turn { to { rotate: 1turn; } }
+  @keyframes pml-shimmer { from { background-position: 150% 0; } to { background-position: -50% 0; } }
+}
+
+/* Skeleton blocks: a light sweep (Wise/Revolut) instead of a blink. */
+@utility skeleton {
+  background-image: linear-gradient(100deg, transparent 30%, var(--pml-shimmer) 50%, transparent 70%);
+  background-size: 200% 100%;
+  animation: pml-shimmer 1.4s linear infinite;
+}
+
+/* Every interactive surface shares one transition list, so pressable + a hover utility never fight over `transition`. */
+@utility pressable {
+  transition: scale 160ms var(--ease-out-expo), opacity 160ms ease-out, filter 150ms ease-out, background-color 150ms ease-out;
+  &:active { scale: 0.97; }
+}
+
+/* Hover and tap give the same feedback, so a phone feels like a desktop: the wash/tint shows under the
+   cursor and under the finger (:active), a touch stronger on press. `any-hover` keeps the hover half on
+   for touchscreen laptops with a trackpad, without leaving a sticky hover after a tap on phones. */
+@utility hover-row {
+  transition: scale 160ms var(--ease-out-expo), opacity 160ms ease-out, filter 150ms ease-out, background-color 150ms ease-out;
+  @media (any-hover: hover) {
+    &:hover { background-color: color-mix(in srgb, var(--color-text) var(--pml-wash-hover), transparent); }
+  }
+  &:active { background-color: color-mix(in srgb, var(--color-text) var(--pml-wash-press), transparent); }
+}
+
+@utility hover-fill {
+  transition: scale 160ms var(--ease-out-expo), opacity 160ms ease-out, filter 150ms ease-out, background-color 150ms ease-out;
+  @media (any-hover: hover) {
+    &:hover:not(:disabled) { filter: brightness(0.94); }
+    [data-theme=dark] &:hover:not(:disabled) { filter: brightness(1.2); }
+  }
+  &:active:not(:disabled) { filter: brightness(0.9); }
+  [data-theme=dark] &:active:not(:disabled) { filter: brightness(1.28); }
+}
+
+/* Screen changes, Revolut/iOS push: the new screen slides fully in over the old one, which parallaxes a
+   third of the way and dims. Back reverses it, the leaving screen on top. data-nav comes from lib/motion.ts. */
+::view-transition { pointer-events: none; } /* taps during the slide land on the new screen */
+::view-transition-old(root), ::view-transition-new(root) {
+  animation-duration: 420ms;
+  animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+  animation-fill-mode: both;
+  mix-blend-mode: normal;
+}
+::view-transition-old(root) { animation-name: pml-vt-under; }
+::view-transition-new(root) { animation-name: pml-vt-over; z-index: 1; box-shadow: -10px 0 28px rgb(0 0 0 / 0.14); }
+:root[data-nav=back]::view-transition-old(root) { animation-name: pml-vt-off; z-index: 1; box-shadow: -10px 0 28px rgb(0 0 0 / 0.14); }
+:root[data-nav=back]::view-transition-new(root) { animation-name: pml-vt-back-in; z-index: 0; }
+@keyframes pml-vt-over { from { translate: 100% 0; } }
+@keyframes pml-vt-under { to { translate: -30% 0; filter: brightness(0.82); } }
+@keyframes pml-vt-off { to { translate: 100% 0; } }
+@keyframes pml-vt-back-in { from { translate: -30% 0; filter: brightness(0.82); } }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

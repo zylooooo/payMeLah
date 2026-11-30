@@ -34,7 +34,7 @@ type Props = {
   onSave: (body: Schemas['ExpenseIn']) => void
 }
 
-const ROW = 'flex min-h-13 w-full items-center gap-2 px-4 py-3 text-left text-body'
+const ROW = 'hover-row flex min-h-13 w-full items-center gap-2 px-4 py-3 text-left text-body'
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
 /** Figma 03, with 04–07 as the `?step=split` sub-step of the same route (so state survives). */
@@ -107,7 +107,7 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
             type="button"
             onClick={() => setSheet('currency')}
             aria-label={`Currency ${form.currency}, change`}
-            className="inline-flex min-h-11 items-center gap-1 rounded-full bg-sunken px-3 font-display text-callout"
+            className="hover-fill pressable inline-flex min-h-11 items-center gap-1 rounded-full bg-sunken px-3 font-display text-callout"
           >
             {form.currency} <AltArrowDownIcon size={16} aria-hidden />
           </button>
@@ -149,7 +149,7 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
           {CATEGORY_ORDER.map((c) => (
             <label
               key={c}
-              className="flex min-h-[68px] min-w-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl bg-section px-0.5 py-2 text-center text-footnote leading-tight font-medium tracking-[-0.01em] ring-inset transition-[box-shadow,background-color] duration-150 ease-out active:scale-[0.97] has-checked:bg-brand-tint has-checked:text-brand-text has-checked:ring-2 has-checked:ring-brand has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-link"
+              className="hover-fill flex min-h-[68px] min-w-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl bg-section px-0.5 py-2 text-center text-footnote leading-tight font-medium tracking-[-0.01em] max-[359px]:text-caption ring-inset transition-[box-shadow,background-color] duration-150 ease-out active:scale-[0.97] has-checked:bg-brand-tint has-checked:text-brand-text has-checked:ring-2 has-checked:ring-brand has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-link"
             >
               <input type="radio" name="category" className="sr-only" checked={form.category === c} onChange={() => set({ category: c })} />
               <CategoryIcon category={c} />
@@ -175,13 +175,13 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
         <button type="button" className={ROW} onClick={openSplit}>
           <span className="flex-1">Between</span>{' '}
           {people > 0 && (
-            <span aria-hidden className="flex -space-x-1">
+            <span aria-hidden className="flex -space-x-1 max-[359px]:hidden">
               {members.filter((m) => split.shares.has(m.id)).map((m) => (
                 <Avatar key={m.id} name={m.display_name} id={m.id} size="sm" round />
               ))}
             </span>
           )}
-          <span className="text-subtitle">{peopleText}</span>
+          <span className="whitespace-nowrap text-subtitle">{peopleText}</span>
           <AltArrowRightIcon size={18} aria-hidden className="text-hint" />
         </button>
         {/* The native date input sits invisibly over the row, so tapping anywhere opens the OS date sheet. */}
@@ -225,7 +225,7 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
                   set({ payerId: m.id })
                   setSheet(null)
                 }}
-                className="flex min-h-12 w-full items-center gap-3 px-4 py-2 text-left"
+                className="hover-row flex min-h-12 w-full items-center gap-3 px-4 py-2 text-left"
               >
                 <Avatar name={m.display_name} id={m.id} round />
                 <span className="flex-1 text-body">{m.id === meId ? 'You' : m.display_name}</span>

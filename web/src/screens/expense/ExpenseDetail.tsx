@@ -46,7 +46,7 @@ export function ExpenseDetail() {
   return <ExpenseDetailView e={expense.data} meId={me.data.id} />
 }
 
-const ACTION = 'flex h-11 flex-1 items-center justify-center gap-2 rounded-xl font-display text-amount-s'
+const ACTION = 'hover-fill pressable flex h-11 flex-1 items-center justify-center gap-2 rounded-xl font-display text-amount-s'
 
 function ExpenseDetailView({ e, meId }: { e: Detail; meId: number }) {
   const [confirming, setConfirming] = useState(false)

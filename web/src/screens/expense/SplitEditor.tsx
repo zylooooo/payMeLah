@@ -22,7 +22,7 @@ const TABS: { type: SplitType; label: ReactNode; hint: string }[] = [
 
 const FIELD = 'flex items-center gap-1 rounded-lg bg-sunken px-3 py-2 focus-within:ring-2 focus-within:ring-brand'
 const INPUT = 'w-full bg-transparent text-right font-display text-amount-m tabular-nums outline-none placeholder:text-hint'
-const LINK = 'min-h-11 px-4 font-display text-callout text-brand-text'
+const LINK = 'min-h-11 rounded-lg px-4 underline-offset-2 hover:underline font-display text-callout text-brand-text'
 
 type Props = {
   amount: string
@@ -99,7 +99,7 @@ export function SplitEditor({ amount, currency, members, meId, type, values, res
         {TABS.map((t) => (
           <label
             key={t.type}
-            className="grid min-h-11 cursor-pointer place-items-center rounded-lg text-center text-callout text-subtitle has-checked:bg-section has-checked:text-text has-checked:shadow-sm has-focus-visible:ring-2 has-focus-visible:ring-brand"
+            className="grid min-h-11 cursor-pointer place-items-center rounded-lg text-center text-callout text-subtitle transition-colors hover:text-text has-checked:bg-section has-checked:text-text has-checked:shadow-sm has-focus-visible:ring-2 has-focus-visible:ring-brand"
           >
             <input type="radio" name="split-type" className="sr-only" checked={t.type === type} onChange={() => onTypeChange(t.type)} />
             {t.label}
@@ -123,7 +123,7 @@ export function SplitEditor({ amount, currency, members, meId, type, values, res
             </>
           )
           return type === 'equal' ? (
-            <label key={m.id} className="flex min-h-14 cursor-pointer items-center gap-3 px-4 py-2">
+            <label key={m.id} className="hover-row flex min-h-14 cursor-pointer items-center gap-3 px-4 py-2">
               <input type="checkbox" className="size-6 shrink-0 accent-brand" checked={values[m.id] === 'on'} onChange={(e) => set(m.id, e.target.checked ? 'on' : '')} />
               {person}
               {trailing(m)}

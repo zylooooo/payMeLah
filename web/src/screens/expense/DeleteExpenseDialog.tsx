@@ -62,7 +62,7 @@ export function DeleteExpenseDialog({ open, onOpenChange, expense }: Props) {
               type="button"
               onClick={confirm}
               disabled={del.isPending}
-              className="border-l border-separator py-3 text-body font-semibold text-destructive disabled:opacity-50"
+              className="hover-row border-l border-separator py-3 text-body font-semibold text-destructive disabled:opacity-50"
             >
               Delete
             </button>

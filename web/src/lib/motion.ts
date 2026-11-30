@@ -1,0 +1,65 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
+import type { BaseLocationHook } from 'wouter'
+import { useBrowserLocation } from 'wouter/use-browser-location'
+
+const reducedMotion = () =>
+  typeof matchMedia !== 'function' || matchMedia('(prefers-reduced-motion: reduce)').matches
+
+let goingBack = false
+/** The next navigation is a Back: the screen slides out to the right instead of in from it. */
+export const markBack = () => {
+  goingBack = true
+}
+
+/** Run a navigation inside a View Transition (tokens.css draws the slide). Instant where unsupported or reduced. */
+function withTransition(update: () => void) {
+  const dir = goingBack ? 'back' : 'forward'
+  goingBack = false
+  if (typeof document.startViewTransition !== 'function' || reducedMotion()) return update()
+  document.documentElement.dataset.nav = dir
+  const t = document.startViewTransition(() => flushSync(update))
+  // A navigation landing mid-slide skips this one; the DOM update still ran, so the rejection is noise.
+  t.ready.catch(() => {})
+  t.finished.catch(() => {})
+}
+
+/** wouter location hook: every navigate() and <Link> goes through withTransition. */
+export const useTransitionLocation: BaseLocationHook = (opts?: object) => {
+  const [location, navigate] = useBrowserLocation(opts)
+  const go = useCallback<typeof navigate>(
+    (to, o) => {
+      // Same path, new ?query (the expense form's Split step) is a step within one screen: no slide.
+      // Input is paused during a View Transition, so this also keeps in-screen steps tappable at once.
+      if (String(to).split('?')[0] === window.location.pathname) return navigate(to, o)
+      withTransition(() => navigate(to, o))
+    },
+    [navigate],
+  )
+  return [location, go]
+}
+
+/** Counts a money string up from 0 (Revolut/Cash App balance tick). Returns the final value when motion is reduced. */
+export function useCountUp(value: string, ms = 700): string {
+  const target = Number(value)
+  const instant = reducedMotion() || !Number.isFinite(target)
+  const [shown, setShown] = useState('0')
+  const from = useRef(0) // a changed value ticks on from where the last one stopped
+  useEffect(() => {
+    if (instant) return
+    const decimals = value.split('.')[1]?.length ?? 0
+    const start = performance.now()
+    let raf = 0
+    const origin = from.current
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - start) / ms)
+      const eased = 1 - Math.pow(1 - t, 4) // ease-out-quart
+      from.current = origin + (target - origin) * eased
+      setShown(t === 1 ? value : from.current.toFixed(decimals))
+      if (t < 1) raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [value, target, ms, instant])
+  return instant ? value : shown
+}

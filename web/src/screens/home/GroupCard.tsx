@@ -17,11 +17,11 @@ export function GroupCard({
   children?: ReactNode
 }) {
   return (
-    <div className="overflow-hidden rounded-[18px] bg-section">
+    <div className={`overflow-hidden rounded-[18px] bg-section ${children ? "" : "pressable"}`}>
       <Link
         href={`/groups/${group.id}`}
         data-testid="group-card"
-        className="flex items-center gap-3 px-4 py-3.5 focus-visible:-outline-offset-2 active:opacity-80"
+        className="hover-row flex items-center gap-3 px-4 py-3.5 focus-visible:-outline-offset-2 active:opacity-80"
       >
         <Avatar name={group.name} id={group.id} />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">

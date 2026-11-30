@@ -20,22 +20,8 @@ import { useActivity, useGroups, useMe } from './queries'
 function DoodleUnderline() {
   return (
     <svg aria-hidden viewBox="0 0 200 22" preserveAspectRatio="none" fill="none" className="absolute top-8 left-0 h-3.5 w-full text-doodle">
-      <path d="M4 13C38 6 71 15 104 10C137 5 168 11 196 7" stroke="currentColor" strokeWidth="4" strokeLinecap="round" />
-      <path opacity="0.7" d="M14 18C52 13 96 18 132 14C154 12 172 14 188 13" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
-    </svg>
-  )
-}
-
-function DoodleStar() {
-  return (
-    <svg aria-hidden viewBox="0 0 40 40" fill="none" className="absolute -top-3 left-[calc(100%-6px)] size-6 text-doodle">
-      <path
-        d="M20 4.5L24.2 15.3L35.5 15.9L26.8 23.2L29.6 34.4L20.2 28.1L10.3 34.6L13.4 23.4L4.6 16.2L15.9 15.1L20 4.5Z"
-        stroke="currentColor"
-        strokeWidth="3"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
+      <path pathLength={1} className="animate-draw [animation-delay:150ms]" d="M4 13C38 6 71 15 104 10C137 5 168 11 196 7" stroke="currentColor" strokeWidth="4" strokeLinecap="round" />
+      <path pathLength={1} className="animate-draw [animation-delay:400ms]" opacity="0.7" d="M14 18C52 13 96 18 132 14C154 12 172 14 188 13" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
     </svg>
   )
 }
@@ -92,11 +78,10 @@ export function Home() {
               <span className="relative mb-2.5 inline-block whitespace-nowrap text-brand-text">
                 who owes who?
                 <DoodleUnderline />
-                <DoodleStar />
               </span>
             </h1>
           </div>
-          <Link href="/profile" aria-label="Your profile" className="grid min-h-11 min-w-11 shrink-0 place-items-center rounded-full">
+          <Link href="/profile" aria-label="Your profile" className="pressable grid min-h-11 min-w-11 shrink-0 place-items-center rounded-full [&>span]:transition-shadow hover:[&>span]:ring-4 hover:[&>span]:ring-brand/35">
             <Avatar name={me.data.display_name} id={me.data.id} round />
           </Link>
         </header>
@@ -116,7 +101,7 @@ export function Home() {
         </div>
         {archived_count > 0 && (
           <Card>
-            <Link href="/archived" data-testid="archived-row" className="flex min-h-11 items-center gap-3 px-4 py-[11px] active:opacity-80">
+            <Link href="/archived" data-testid="archived-row" className="pressable hover-row flex min-h-11 items-center gap-3 px-4 py-[11px] active:opacity-80">
               <span className="grid size-[30px] shrink-0 place-items-center rounded-[9px] bg-brand-tint text-brand-text">
                 <ArchiveIcon size={18} aria-hidden />
               </span>

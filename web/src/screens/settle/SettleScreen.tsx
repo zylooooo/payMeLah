@@ -165,7 +165,7 @@ export function SettleScreen() {
                       : ['settled with you', 'text-hint']
                   return (
                     <li key={c.user.id}>
-                      <label className="flex cursor-pointer items-center gap-3 px-4 py-3">
+                      <label className="hover-row flex cursor-pointer items-center gap-3 px-4 py-3">
                         <input type="radio" name="person" className="peer sr-only" checked={checked} onChange={() => pick(c)} />
                         <span
                           aria-hidden

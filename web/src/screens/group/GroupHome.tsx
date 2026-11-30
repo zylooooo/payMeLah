@@ -17,6 +17,7 @@ import { CATEGORY_LABELS, CATEGORY_ORDER, type Category } from '../../lib/catego
 import { TONE_CLASS, heroSummary, isEmptyGroup, sectionize } from '../../lib/expenseView'
 import { formatMoney } from '../../lib/money'
 import { isNotFound } from '../../lib/notFound'
+import { useCountUp } from '../../lib/motion'
 import { haptic, useBackButton, useMainButton } from '../../lib/telegram'
 import { shortDate } from '../../lib/time'
 import { useMe } from '../home/queries'
@@ -110,7 +111,7 @@ function GroupHomeLoaded({ g, meId }: { g: Group; meId: number }) {
           {failed ? (
             <p role="alert" className="px-4 py-8 text-center text-callout text-subtitle">
               {category === 'payment' ? 'Couldn’t load this list.' : 'Couldn’t load expenses.'}{' '}
-              <button type="button" className="text-link" onClick={() => {
+              <button type="button" className="text-link hover:underline underline-offset-2" onClick={() => {
                   void list.refetch()
                   if (all) void recent.refetch()
                 }}
@@ -123,7 +124,7 @@ function GroupHomeLoaded({ g, meId }: { g: Group; meId: number }) {
               role="status"
               aria-busy="true"
               aria-label="Loading"
-              className="mt-6 h-40 animate-pulse rounded-2xl bg-section motion-reduce:animate-none"
+              className="skeleton mt-6 h-40 rounded-2xl bg-section"
             />
           ) : entries.length === 0 ? (
             <p className="px-4 py-10 text-center text-callout text-subtitle">
@@ -157,7 +158,7 @@ function GroupHomeLoaded({ g, meId }: { g: Group; meId: number }) {
           {list.isFetchNextPageError && (
             <p role="alert" className="mt-4 text-center text-footnote text-subtitle">
               {category === 'payment' ? 'Couldn’t load older payments.' : 'Couldn’t load older expenses.'}{' '}
-              <button type="button" className="text-link" onClick={() => void list.fetchNextPage()}>
+              <button type="button" className="text-link hover:underline underline-offset-2" onClick={() => void list.fetchNextPage()}>
                 Try again
               </button>.
             </p>
@@ -167,7 +168,7 @@ function GroupHomeLoaded({ g, meId }: { g: Group; meId: number }) {
               type="button"
               disabled={list.isFetchingNextPage}
               onClick={() => void list.fetchNextPage()}
-              className="mx-auto mt-4 block h-11 rounded-full bg-section px-5 text-callout text-link disabled:opacity-50"
+              className="hover-row pressable mx-auto mt-4 block h-11 rounded-full bg-section px-5 text-callout text-link disabled:opacity-50"
             >
               Show older
             </button>
@@ -178,21 +179,30 @@ function GroupHomeLoaded({ g, meId }: { g: Group; meId: number }) {
   )
 }
 
-const PILL = 'flex h-11 items-center justify-center gap-2 rounded-xl bg-brand-tint font-display text-amount-s text-brand-text'
+const PILL = 'hover-fill pressable flex h-11 items-center justify-center gap-2 rounded-xl bg-brand-tint font-display text-amount-s text-brand-text'
 
 function BalanceHero({ g }: { g: Group }) {
   const hero = heroSummary(g)
   const empty = isEmptyGroup(g)
+  const shown = useCountUp(g.my_net)
   return (
     <Card>
       <div className="flex items-start justify-between gap-3 p-4">
         <div className="min-w-0">
           <p className={`text-callout ${TONE_CLASS[hero.tone]}`}>{hero.title}</p>
           <p className={`relative inline-block font-display text-amount-l tabular-nums ${empty ? 'text-hint' : 'text-text'}`}>
-            {formatMoney(g.my_net, g.currency)}
+            {shown === g.my_net ? (
+              formatMoney(g.my_net, g.currency)
+            ) : (
+              <>
+                {/* While it ticks, screen readers get the final figure; the tick is visual only. */}
+                <span className="sr-only">{formatMoney(g.my_net, g.currency)}</span>
+                <span aria-hidden>{formatMoney(shown, g.currency)}</span>
+              </>
+            )}
             {!empty && (
               <svg aria-hidden viewBox="0 0 150 8" fill="none" className="absolute -bottom-1 left-0 h-2 w-full text-doodle">
-                <path d="M2 5c30-4 70-4 146-1" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
+                <path pathLength={1} className="animate-draw [animation-delay:350ms]" d="M2 5c30-4 70-4 146-1" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
               </svg>
             )}
           </p>
@@ -201,9 +211,10 @@ function BalanceHero({ g }: { g: Group }) {
         <Link
           href={`/groups/${g.id}/settings`}
           aria-label="Group settings"
-          className="grid size-9 shrink-0 place-items-center rounded-full bg-bg-secondary text-subtitle"
+          className="group hover-fill pressable grid size-9 shrink-0 place-items-center rounded-full bg-bg-secondary text-subtitle hover:text-text"
         >
-          <SettingsIcon size={20} />
+          {/* One full turn per hover (or keyboard focus); reduced motion skips it. */}
+          <SettingsIcon size={20} className="group-hover:animate-turn group-focus-visible:animate-turn" />
         </Link>
       </div>
       {!empty && (
@@ -230,7 +241,7 @@ function CategoryChips({
   onChange: (c?: Category | 'payment') => void
 }) {
   const chip = (active: boolean) =>
-    `flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-callout ${active ? 'bg-text text-bg' : 'bg-section text-text'}`
+    `hover-fill pressable flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-callout ${active ? 'bg-text text-bg' : 'bg-section text-text'}`
   // ponytail: all nine categories are always shown; hide unused ones if the row feels long
   return (
     <div role="group" aria-label="Filter by category" className="-mx-4 mt-4 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none]">

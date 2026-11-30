@@ -36,7 +36,7 @@ export function MemberRow({ member, currency, onSelect }: { member: Member; curr
   )
   const cls = 'flex w-full items-center gap-3 px-4 py-3 text-left'
   return onSelect ? (
-    <button type="button" data-testid="member-row" className={cls} onClick={onSelect} aria-haspopup="dialog">
+    <button type="button" data-testid="member-row" className={`hover-row ${cls}`} onClick={onSelect} aria-haspopup="dialog">
       {body}
     </button>
   ) : (

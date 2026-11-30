@@ -1,5 +1,6 @@
 import { InlineAlert } from '../../components/InlineAlert'
 import { Screen } from '../../components/Screen'
+import { TransferGraphic } from '../../components/TransferGraphic'
 import { type Balances, type Payment, recordedCopy } from '../../lib/balances'
 
 /** Figma 14. Buttons (Undo / Back to <group>) are owned by SettleScreen. */
@@ -8,9 +9,11 @@ export function PaymentRecorded({ payment, after, meId, error }: { payment: Paym
   return (
     <Screen>
       <div role="status" className="flex flex-col items-center pt-10 text-center">
-        <img src="/emoji/money_with_wings.png" alt="" width={160} height={160} className="size-40" />
-        <h1 className="mt-4 font-display text-h1">{c.title}</h1>
-        <div className="mt-2 text-body text-subtitle">
+        <div className="py-6">
+          <TransferGraphic from={payment.from_user} to={payment.to_user} meId={meId} />
+        </div>
+        <h1 className="mt-4 animate-rise font-display text-h1 [animation-delay:180ms]">{c.title}</h1>
+        <div className="mt-2 animate-rise text-body text-subtitle [animation-delay:260ms]">
           {c.lines.map((line) => (
             <p key={line}>{line}</p>
           ))}

@@ -19,7 +19,7 @@ export function Row(props: { icon: ReactNode; label: string; onClick: () => void
       type="button"
       onClick={props.onClick}
       disabled={props.disabled}
-      className="flex min-h-13 w-full items-center gap-3 px-4 py-3 text-left disabled:opacity-50"
+      className="hover-row flex min-h-13 w-full items-center gap-3 px-4 py-3 text-left disabled:pointer-events-none disabled:opacity-50"
     >
       <IconTile danger={props.danger}>{props.icon}</IconTile>
       <span className={`flex-1 text-body ${tone}`}>{props.label}</span>

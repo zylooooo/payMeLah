@@ -103,7 +103,7 @@ export function CreateGroupScreen() {
           type="button"
           onClick={() => setPicking(true)}
           aria-haspopup="dialog"
-          className="flex min-h-13 w-full items-center gap-3 px-4 py-3 text-left"
+          className="hover-row flex min-h-13 w-full items-center gap-3 px-4 py-3 text-left"
         >
           <span aria-hidden className="grid size-8 place-items-center rounded-lg bg-brand-tint text-brand-text">
             <GlobalIcon size={20} />

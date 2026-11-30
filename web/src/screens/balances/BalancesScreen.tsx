@@ -84,7 +84,7 @@ function AllSettled({ groupName }: { groupName: string }) {
 }
 
 const ACTION =
-  'flex h-9 shrink-0 items-center gap-2 rounded-[10px] bg-brand-tint px-3.5 font-display text-amount-s text-brand-text'
+  'hover-fill pressable flex h-9 shrink-0 items-center gap-2 rounded-[10px] bg-brand-tint px-3.5 font-display text-amount-s text-brand-text'
 
 const NET_TEXT = { owed: 'text-owed', owe: 'text-owe', settled: 'text-hint' } as const
 
@@ -106,7 +106,7 @@ function NudgeRow({ d, b }: { d: Debt; b: Balances }) {
         </div>
         <span className="font-display text-amount-m tabular-nums text-owed">{formatMoney(d.amount, b.currency)}</span>
         {d.nudge_retry_after_seconds ? (
-          <span className="px-3.5 font-display text-amount-s text-brand-text">
+          <span className="px-3.5 text-center font-display text-amount-s text-brand-text max-[419px]:px-0 max-[379px]:max-w-16">
             {nudgedLabel(d.nudge_retry_after_seconds)}
           </span>
         ) : (
@@ -123,7 +123,7 @@ function NudgeRow({ d, b }: { d: Debt; b: Balances }) {
             }
             className={`${ACTION} disabled:opacity-55`}
           >
-            <BellIcon aria-hidden className="size-[18px]" /> Nudge
+            <BellIcon aria-hidden className="size-[18px]" /> <span className="max-[379px]:hidden">Nudge</span>
           </button>
         )}
       </div>
@@ -201,7 +201,7 @@ function Debts({ b, meId }: { b: Balances; meId: number }) {
                       aria-label={`Settle up with ${name}`}
                       className={ACTION}
                     >
-                      <HandMoneyIcon aria-hidden className="size-[18px]" /> Settle up
+                      <HandMoneyIcon aria-hidden className="size-[18px]" /> <span className="max-[379px]:hidden">Settle up</span>
                     </Link>
                   </li>
                 )
@@ -251,11 +251,11 @@ function Debts({ b, meId }: { b: Balances; meId: number }) {
                 const tone = NET_TEXT[moneyTone(r.amount)]
                 return (
                   <li key={r.id} className="flex items-center gap-2.5">
-                    <span className="w-[52px] truncate text-callout">{r.label}</span>
-                    <span aria-hidden className="relative h-3.5 w-[170px] shrink-0">
+                    <span className="w-[52px] shrink-0 truncate text-callout">{r.label}</span>
+                    <span aria-hidden className="relative h-3.5 w-[170px] min-w-10">
                       <span className="absolute top-0 left-1/2 h-full w-px bg-hint/50" />
                       <span
-                        className={`absolute top-0.5 h-2.5 rounded-[5px] ${c >= 0 ? 'left-1/2 bg-owed' : 'right-1/2 bg-owe'}`}
+                        className={`absolute top-0.5 h-2.5 animate-grow-x rounded-[5px] ${c >= 0 ? 'left-1/2 origin-left bg-owed' : 'right-1/2 origin-right bg-owe'}`}
                         style={{ width: `${r.share * 50}%` }}
                       />
                     </span>

@@ -6,7 +6,7 @@ import { formatMoney } from '../lib/money'
 /** Figma "Expense row", Payment variant (11:141): neutral colours, "settled up". */
 export function PaymentRow({ p, meId, subtitle }: { p: Payment; meId: number; subtitle: string }) {
   return (
-    <Link href={`/payments/${p.id}`} data-testid="payment-row" className="flex items-center gap-3 px-4 py-3 active:bg-bg-secondary">
+    <Link href={`/payments/${p.id}`} data-testid="payment-row" className="hover-row flex items-center gap-3 px-4 py-3 active:bg-bg-secondary">
       <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-xl bg-owed/15 text-owed">
         <HandMoneyIcon size={24} />
       </span>

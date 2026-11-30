@@ -47,7 +47,7 @@ export function MembersScreen() {
       <button
         type="button"
         onClick={() => openLink(shareUrl(invite_link))}
-        className="mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-brand-tint font-display text-button text-brand-text"
+        className="hover-fill pressable mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-brand-tint font-display text-button text-brand-text"
       >
         <UserPlusRoundedIcon aria-hidden size={22} />
         Invite more people

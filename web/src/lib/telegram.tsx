@@ -1,6 +1,7 @@
 /* oxlint-disable react/only-export-components -- this file intentionally bundles the Telegram SDK contract (hooks, helpers and the BottomBarStandIn component); Fast Refresh falling back to a full reload is acceptable here. */
 import { type JSX, useEffect, useRef, useSyncExternalStore } from 'react'
 import { useLocation } from 'wouter'
+import { markBack } from './motion'
 import {
   backButton,
   closingBehavior,
@@ -267,7 +268,10 @@ export function useBackButton(to: string | null): void {
   const [, navigate] = useLocation()
   useEffect(() => {
     if (to === null) return
-    const go = () => navigate(to, { replace: true })
+    const go = () => {
+      markBack()
+      navigate(to, { replace: true })
+    }
     if (isMockEnv()) {
       setBar({ back: go })
       return () => setBar({ back: null })
@@ -291,15 +295,15 @@ export function BottomBarStandIn(): JSX.Element | null {
   if (!isMockEnv()) return null
   return (
     <>
-      <div className="fixed inset-x-0 top-0 z-50 flex h-11 items-center border-b border-separator bg-bg-secondary/90 px-2 backdrop-blur">
+      <div className="fixed inset-x-0 top-0 z-50 [view-transition-name:pml-header] flex h-11 items-center border-b border-separator bg-bg-secondary/90 px-2 backdrop-blur">
         {s.back && (
-          <button type="button" data-testid="back-button" onClick={s.back} className="flex min-h-11 items-center px-2 text-body text-link">
+          <button type="button" data-testid="back-button" onClick={s.back} className="flex min-h-11 items-center rounded-lg px-2 text-body text-link underline-offset-2 hover:underline">
             ‹ Back
           </button>
         )}
       </div>
       {(s.main || s.secondary) && (
-        <div className="fixed inset-x-0 bottom-0 z-50 flex gap-2 bg-bg p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+        <div className="fixed inset-x-0 bottom-0 z-50 flex gap-2 bg-bg p-2 [view-transition-name:pml-bar] pb-[max(0.5rem,env(safe-area-inset-bottom))]">
           {BAR_SLOTS.map(({ slot, tone }) => {
             const spec = s[slot]
             return (
@@ -311,7 +315,7 @@ export function BottomBarStandIn(): JSX.Element | null {
                   disabled={!spec.enabled || spec.loading}
                   aria-busy={spec.loading}
                   onClick={spec.onClick}
-                  className={`h-12 flex-1 rounded-xl font-display text-button disabled:opacity-50 ${tone}`}
+                  className={`hover-fill pressable h-12 flex-1 rounded-xl font-display text-button disabled:opacity-50 ${tone}`}
                 >
                   {spec.loading ? '…' : spec.text}
                 </button>

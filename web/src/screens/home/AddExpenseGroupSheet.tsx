@@ -16,7 +16,7 @@ export function AddExpenseGroupSheet({ groups, open, onOpenChange }: Props) {
             <button
               type="button"
               onClick={() => navigate(`/groups/${g.id}/expenses/new`)}
-              className="flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left"
+              className="hover-row flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left"
             >
               <Avatar name={g.name} id={g.id} />
               <span className="min-w-0 flex-1">

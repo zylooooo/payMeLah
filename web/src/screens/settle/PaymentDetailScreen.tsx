@@ -1,4 +1,3 @@
-import { HandMoneyIcon } from '@solar-icons/react/bold-duotone'
 import { TrashBinMinimalisticIcon, UndoLeftIcon } from '@solar-icons/react/linear'
 import { useQueryClient } from '@tanstack/react-query'
 import { useLocation, useParams } from 'wouter'
@@ -9,6 +8,7 @@ import { LoadingView } from '../../components/LoadingView'
 import { NotFoundView } from '../../components/NotFoundView'
 import { QueryErrorView } from '../../components/QueryErrorView'
 import { Screen } from '../../components/Screen'
+import { TransferGraphic } from '../../components/TransferGraphic'
 import { type Person, paymentTitle } from '../../lib/balances'
 import { formatMoney } from '../../lib/money'
 import { isNotFound } from '../../lib/notFound'
@@ -73,9 +73,9 @@ export function PaymentDetailScreen() {
       <div className="flex flex-col gap-4">
         <Card>
           <div className="flex flex-col items-center gap-1 px-4 py-6 text-center">
-            <span aria-hidden className="mb-3 grid size-16 place-items-center rounded-2xl bg-owed/15 text-owed">
-              <HandMoneyIcon size={32} />
-            </span>
+            <div className="mb-4">
+              <TransferGraphic from={p.from_user} to={p.to_user} meId={meId} />
+            </div>
             <h1 className="font-display text-h2">{paymentTitle(p, meId)}</h1>
             <p data-testid="payment-amount" className="font-display text-amount-l tabular-nums">
               {money}

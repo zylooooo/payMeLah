@@ -12,7 +12,7 @@ export function ExpenseRow({ item, meId, now }: Props) {
     <Link
       href={`/expenses/${item.id}`}
       data-testid="expense-row"
-      className="flex items-center gap-3 px-4 py-3 active:bg-bg-secondary"
+      className="hover-row flex items-center gap-3 px-4 py-3 active:bg-bg-secondary"
     >
       <CategoryIcon category={item.category} />
       <span className="min-w-0 flex-1">
