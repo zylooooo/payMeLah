@@ -27,7 +27,7 @@ def bot_names(monkeypatch):
 
 def test_payment_recorded_when_payer_is_square():
     text, buttons = payment_recorded_message(PAYMENT, payer_settled=True)
-    assert text == "<b>Mei paid Ash SGD 30.00</b>\nMei is all square now. Shiok."
+    assert text == "<b>Mei paid Ash SGD 30.00</b>\nMei is debt-free now. Shiok."
     assert buttons == [("View payment", "https://t.me/payMeLahzDevBot/app?startapp=p55")]
 
 

@@ -113,7 +113,7 @@ def payment_recorded_message(
     payer = _party(payment, "from")
     text = f"<b>{payer} paid {_party(payment, 'to')} {money_text(payment['amount'], payment['currency'])}</b>"
     if payer_settled:
-        text += f"\n{payer} is all square now. Shiok."
+        text += f"\n{payer} is debt-free now. Shiok."
     return text, [("View payment", startapp_url(f"p{payment['id']}"))]
 
 

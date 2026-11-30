@@ -74,7 +74,7 @@ async def test_create_payment_201_and_notifies(svc):
     assert svc.balance.await_args.args[1:] == (12, 1001)  # the payer's net after paying
     bot, chat_id, text, buttons = svc.notify.await_args.args
     assert (bot, chat_id) == (None, -100123)
-    assert text == "<b>Ash paid Mei SGD 18.20</b>\nAsh is all square now. Shiok."
+    assert text == "<b>Ash paid Mei SGD 18.20</b>\nAsh is debt-free now. Shiok."
     assert buttons[0][0] == "View payment" and buttons[0][1].endswith("startapp=p55")
 
 
