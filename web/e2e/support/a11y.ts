@@ -10,7 +10,8 @@ const axe = (page: Page, exclude: string[]) => exclude.reduce((b, sel) => b.excl
 
 /** Serious/critical axe violations as "rule: selector". */
 export async function a11yViolations(page: Page): Promise<string[]> {
-  const all = await axe(page, STAND_INS).withTags(TAGS).disableRules(['color-contrast']).analyze()
+  // Base UI focus guards are aria-hidden tab sentinels that bounce focus back into a sheet; axe catches them when it scans mid-close.
+  const all = await axe(page, [...STAND_INS, '[data-base-ui-focus-guard]']).withTags(TAGS).disableRules(['color-contrast']).analyze()
   // Hint/subtitle/destructive/link colours are the user's Telegram theme (§5.2), not ours to change; everything we colour is checked.
   // [data-avatar]: aria-hidden initials always beside the visible full name, so decorative under 1.4.3.
   const contrast = await axe(page, [...STAND_INS, '.text-hint', '.text-subtitle', '.text-destructive', '.text-link', '[data-avatar]'])
