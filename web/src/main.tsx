@@ -1,6 +1,4 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { polyfillCountryFlagEmojis } from 'country-flag-emoji-polyfill'
-import flagFontUrl from 'country-flag-emoji-polyfill/dist/TwemojiCountryFlags.woff2?url'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Router } from 'wouter'
@@ -12,8 +10,6 @@ import { ApiError } from './lib/api'
 import { useTransitionLocation } from './lib/motion'
 import { initTelegram, onActivated } from './lib/telegram'
 
-// Windows has no flag emoji (shows "CN"); self-hosted font because the CSP is font-src 'self'.
-polyfillCountryFlagEmojis('Twemoji Country Flags', flagFontUrl)
 // iOS WebKit only applies :active (the tap feedback) once the page has a touch listener.
 document.addEventListener('touchstart', () => {}, { passive: true })
 const env = initTelegram()

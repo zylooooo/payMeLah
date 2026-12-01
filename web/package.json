@@ -22,7 +22,6 @@
     "@solar-icons/react": "^2.3.2",
     "@tanstack/react-query": "^5.104.0",
     "@tma.js/sdk-react": "^3.0.23",
-    "country-flag-emoji-polyfill": "0.1.10",
     "openapi-fetch": "^0.17.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
