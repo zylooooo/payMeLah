@@ -3,6 +3,7 @@ import {
   ArchiveIcon,
   CopyIcon,
   CrownIcon,
+  GlobalIcon,
   LinkRoundIcon,
   PenIcon,
   Logout2Icon,
@@ -16,11 +17,13 @@ import { useState } from 'react'
 import { useLocation, useParams } from 'wouter'
 import { Avatar } from '../../components/Avatar'
 import { Card } from '../../components/Card'
+import { CurrencyPicker } from '../../components/CurrencyPicker'
 import { LoadingView } from '../../components/LoadingView'
 import { NotFoundView } from '../../components/NotFoundView'
 import { QueryErrorView } from '../../components/QueryErrorView'
 import { Screen } from '../../components/Screen'
 import { SectionHeader } from '../../components/SectionHeader'
+import { Sheet } from '../../components/Sheet'
 import { IconTile, Row } from '../../components/SettingsRow'
 import { Toggle } from '../../components/Toggle'
 import { ApiError, client, unwrap } from '../../lib/api'
@@ -50,6 +53,7 @@ export function SettingsScreen() {
   const [error, setError] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
   const [editing, setEditing] = useState(false)
+  const [pickingCurrency, setPickingCurrency] = useState(false)
   const profile = useMe()
   const [blocked, setBlocked] = useState<{ amount: string; currency: string } | null>(null)
 
@@ -79,6 +83,17 @@ export function SettingsScreen() {
       return refresh()
     },
     onError: () => haptic.notify('error'),
+  })
+  const currency = useMutation({
+    mutationFn: (code: string) => unwrap(client.PATCH('/api/groups/{group_id}', { ...path, body: { default_currency: code } })),
+    onSuccess: () => {
+      haptic.notify('success')
+      // Detail screens show "≈ group currency" too, and live outside the group key prefix.
+      void qc.invalidateQueries({ queryKey: ['expense'] })
+      void qc.invalidateQueries({ queryKey: ['payment'] })
+      return refresh()
+    },
+    onError: fail,
   })
   const guarded = useGuardedRun()
   const archive = useMutation({ mutationFn: () => unwrap(client.POST('/api/groups/{group_id}/archive', path)), onSuccess: goneHome, onError: fail })
@@ -124,7 +139,7 @@ export function SettingsScreen() {
     ? 'Everyone sees the fewest payments needed to settle. Totals stay the same.'
     : `Off: each member’s own preference decides. Yours is ${myPref ? 'on' : 'off'} (change it in Profile).`
 
-  const pending = archive.isPending || unarchive.isPending || destroy.isPending || leave.isPending
+  const pending = archive.isPending || unarchive.isPending || destroy.isPending || leave.isPending || currency.isPending
 
   const run = (send: () => Promise<unknown>, ask?: Parameters<typeof guarded>[1]) => {
     setError(null)
@@ -160,6 +175,19 @@ export function SettingsScreen() {
       message: 'You’re all square here. You can rejoin anytime with the invite link.',
       confirm: 'Leave',
       destructive: true,
+    })
+  }
+
+  function onPickCurrency(code: string) {
+    setPickingCurrency(false)
+    if (code === g.currency) return
+    return run(() => currency.mutateAsync(code), {
+      title: `Switch to ${code}?`,
+      // Mirrors GroupService.update_group: settle_tolerance scales so sub-half-cent rounding leftovers count as settled.
+      message:
+        `All balances convert from ${g.currency} to ${code} at today’s rate. Expenses keep their original amounts.\n\n` +
+        `Rounding leftovers under half a cent (0.005 ${g.currency}) are ignored and count as settled. Best done when the group is settled up.`,
+      confirm: 'Switch',
     })
   }
 
@@ -260,6 +288,18 @@ export function SettingsScreen() {
         <>
           <SectionHeader className="mt-6 mb-2">Owner zone</SectionHeader>
           <Card className="divide-y divide-separator">
+            <Row
+              icon={<GlobalIcon size={20} />}
+              label="Default currency"
+              onClick={() => setPickingCurrency(true)}
+              disabled={pending}
+              trailing={
+                <>
+                  <span className="text-body text-hint">{g.currency}</span>
+                  {chevron}
+                </>
+              }
+            />
             <Row icon={<ArchiveIcon size={20} />} label={g.is_archived ? 'Unarchive group' : 'Archive group'} onClick={onArchive} trailing={chevron} disabled={pending} />
             <Row icon={<TrashBinMinimalisticIcon size={20} />} label="Delete group" onClick={onDelete} danger disabled={pending} />
           </Card>
@@ -289,6 +329,9 @@ export function SettingsScreen() {
           onClose={() => setEditing(false)}
         />
       )}
+      <Sheet open={pickingCurrency} onOpenChange={setPickingCurrency} title="Currency">
+        <CurrencyPicker groupId={id} value={g.currency} onPick={onPickCurrency} />
+      </Sheet>
       {blocked && <LeaveBlockedSheet groupId={id} groupName={g.name} {...blocked} onClose={() => setBlocked(null)} />}
     </Screen>
   )

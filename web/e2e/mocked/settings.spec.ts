@@ -1,4 +1,4 @@
-import { BALI_MEMBERS, groupDetail, homeApi, memberOut, userRef } from '../support/fixtures'
+import { BALI_MEMBERS, currenciesOut, groupDetail, homeApi, memberOut, userRef } from '../support/fixtures'
 import { expect, openApp, test } from '../support/test'
 
 const bali = groupDetail({
@@ -145,6 +145,49 @@ for (const theme of ['light', 'dark'] as const) {
       await page.getByRole('button', { name: 'Delete group' }).click()
       await expect(page).toHaveURL(/\/$/)
       expect(deletes).toHaveLength(1)
+    })
+
+    test('owner switches the group currency after confirming', async ({ page }) => {
+      await openApp(page, {
+        theme, path: '/groups/12/settings',
+        api: { ...api('owner'), 'GET /api/currencies': currenciesOut(), 'PATCH /api/groups/12': noContent },
+      })
+      const patches: unknown[] = []
+      page.on('request', (r) => r.method() === 'PATCH' && patches.push(r.postDataJSON()))
+      await page.getByRole('button', { name: 'Default currency SGD' }).click()
+      const sheet = page.getByRole('dialog')
+      await sheet.getByRole('button', { name: /SGD/ }).first().click() // same currency: no-op
+      await expect(sheet).toBeHidden()
+      await page.getByRole('button', { name: 'Default currency SGD' }).click()
+      page.once('dialog', (d) => {
+        expect(d.message()).toContain('All balances convert from SGD to IDR at today’s rate.')
+        expect(d.message()).toContain('Rounding leftovers under half a cent (0.005 SGD) are ignored and count as settled.')
+        void d.accept()
+      })
+      const sent = page.waitForRequest((r) => r.method() === 'PATCH' && r.url().endsWith('/api/groups/12'))
+      await page.getByRole('dialog').getByRole('button', { name: /IDR/ }).first().click()
+      expect((await sent).postDataJSON()).toEqual({ default_currency: 'IDR' })
+      expect(patches).toHaveLength(1)
+    })
+
+    test('only the owner gets the currency switch', async ({ page }) => {
+      await openApp(page, { theme, path: '/groups/12/settings', api: api('admin') })
+      await expect(page.getByRole('heading', { name: 'Bali Trip' })).toBeVisible()
+      await expect(page.getByRole('button', { name: /Default currency/ })).toHaveCount(0)
+    })
+
+    test('rate API down: currency switch shows the server message', async ({ page }) => {
+      await openApp(page, {
+        theme, path: '/groups/12/settings',
+        api: {
+          ...api('owner'), 'GET /api/currencies': currenciesOut(),
+          'PATCH /api/groups/12': { status: 503, body: { error: { code: 'rate_unavailable', message: 'Exchange rates are unavailable right now. Try again in a bit.', details: null } } },
+        },
+      })
+      await page.getByRole('button', { name: 'Default currency SGD' }).click()
+      page.once('dialog', (d) => void d.accept())
+      await page.getByRole('dialog').getByRole('button', { name: /IDR/ }).first().click()
+      await expect(page.getByRole('alert')).toHaveText('Exchange rates are unavailable right now. Try again in a bit.')
     })
 
     test('a refused write shows the server message', async ({ page }) => {
