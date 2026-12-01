@@ -27,6 +27,7 @@ from shared import (
     UserNotFoundException,
 )
 
+from .currency_service import CurrencyService
 from .group_service import GroupService
 from .split_calculator import SplitCalculator
 from .user_service import UserService
@@ -97,11 +98,16 @@ class ExpenseService:
             split_data=expense_data.get("split_data", None),
         )
 
+        exchange_rate = await CurrencyService.get_rate(
+            expense_data["currency"], group["default_currency"]
+        )
+
         new_expense = Expense(
             group_id=expense_data["group_id"],
             description=expense_data["description"],
             amount=expense_data["amount"],
             currency=expense_data["currency"],
+            exchange_rate=exchange_rate,
             payer_id=expense_data["payer_id"],
             expense_date=expense_data["expense_date"],
             category=expense_data["category"],
@@ -828,6 +834,15 @@ class ExpenseService:
         )
         expense = result.scalar_one_or_none()
 
+        # Look up the new rate before any mutation so a failure leaves everything untouched.
+        # (Group isn't returned by _assert_modifiable; one small query beats restructuring it.)
+        new_rate = None
+        if "currency" in update_data and update_data["currency"] != expense.currency:
+            group_currency = await db.scalar(
+                select(Group.default_currency).where(Group.id == expense.group_id)
+            )
+            new_rate = await CurrencyService.get_rate(update_data["currency"], group_currency)
+
         # Track what's changing for recalculation logic
         amount_changed = "amount" in update_data and update_data["amount"] != expense.amount
         participants_changed = "participant_ids" in update_data
@@ -943,6 +958,8 @@ class ExpenseService:
         if "amount" in update_data:
             expense.amount = update_data["amount"]
         if "currency" in update_data:
+            if new_rate is not None:
+                expense.exchange_rate = new_rate
             expense.currency = update_data["currency"]
         if "expense_date" in update_data:
             expense.expense_date = update_data["expense_date"]

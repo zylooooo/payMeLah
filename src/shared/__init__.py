@@ -1,4 +1,5 @@
 from shared.exceptions.expense_exceptions import (
+    ExchangeRateUnavailableException,
     ExpenseNotEditableException,
     ExpenseNotFoundException,
     ExpenseValidationException,
@@ -35,6 +36,7 @@ __all__ = [
     "OutstandingBalanceException",
     "InvalidSplitException",
     "ExpenseNotFoundException",
+    "ExchangeRateUnavailableException",
     "ExpenseValidationException",
     "ExpenseNotEditableException",
     "PaymentNotFoundException",

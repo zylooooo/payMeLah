@@ -7,7 +7,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 
-from models import GroupMember, Payment
+from models import Group, GroupMember, Payment
 from shared import (
     DuplicatePaymentException,
     GroupMemberNotFoundException,
@@ -15,6 +15,8 @@ from shared import (
     PaymentValidationException,
     UnauthorizedActionException,
 )
+
+from .currency_service import CurrencyService
 
 logger = logging.getLogger(__name__)
 
@@ -113,12 +115,16 @@ class PaymentService:
                 f"Recipient {to_user_id} is not a member of group {group_id}."
             )
 
+        group_currency = await db.scalar(select(Group.default_currency).where(Group.id == group_id))
+        exchange_rate = await CurrencyService.get_rate(currency, group_currency)
+
         payment = Payment(
             group_id=group_id,
             from_user_id=from_user_id,
             to_user_id=to_user_id,
             amount=amount,
             currency=currency,
+            exchange_rate=exchange_rate,
             description=description,
             created_at=datetime.now(timezone.utc),
         )

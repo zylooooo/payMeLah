@@ -4,13 +4,15 @@ Tests validation rules and authorization without a real database.
 """
 
 from decimal import Decimal
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from services.currency_service import CurrencyService
 from services.payment_service import PaymentService
 from shared import (
     DuplicatePaymentException,
+    ExchangeRateUnavailableException,
     GroupMemberNotFoundException,
     PaymentNotFoundException,
     PaymentValidationException,
@@ -65,6 +67,7 @@ def _make_db(payer_member=None, recipient_member=None) -> AsyncMock:
     recipient_result.scalar_one_or_none.return_value = recipient_member
 
     db.execute.side_effect = [no_dup_result, payer_result, recipient_result]
+    db.scalar = AsyncMock(return_value=CURRENCY)  # group default currency
     db.add = MagicMock()  # Session.add is sync; an AsyncMock here warns "never awaited"
     return db
 
@@ -87,6 +90,38 @@ class TestRecordPayment:
         db.add.assert_called_once()
         db.commit.assert_awaited_once()
         assert result["from_user_id"] == PAYER_ID
+
+    @pytest.mark.asyncio
+    async def test_records_payment_locks_rate(self):
+        db = _make_db(
+            payer_member=_make_member_mock(PAYER_ID),
+            recipient_member=_make_member_mock(RECIPIENT_ID),
+        )
+        db.scalar = AsyncMock(return_value="MYR")
+        db.refresh = AsyncMock(return_value=None)
+        get_rate = AsyncMock(return_value=Decimal("3.26"))
+        with patch.object(CurrencyService, "get_rate", get_rate):
+            await PaymentService.record_payment(
+                db, GROUP_ID, PAYER_ID, RECIPIENT_ID, Decimal("50.00"), "SGD"
+            )
+        get_rate.assert_awaited_once_with("SGD", "MYR")
+        assert db.add.call_args.args[0].exchange_rate == Decimal("3.26")
+
+    @pytest.mark.asyncio
+    async def test_rate_unavailable_saves_no_payment(self):
+        db = _make_db(
+            payer_member=_make_member_mock(PAYER_ID),
+            recipient_member=_make_member_mock(RECIPIENT_ID),
+        )
+        db.scalar = AsyncMock(return_value="MYR")
+        get_rate = AsyncMock(side_effect=ExchangeRateUnavailableException("down"))
+        with patch.object(CurrencyService, "get_rate", get_rate):
+            with pytest.raises(ExchangeRateUnavailableException):
+                await PaymentService.record_payment(
+                    db, GROUP_ID, PAYER_ID, RECIPIENT_ID, Decimal("50.00"), "SGD"
+                )
+        db.add.assert_not_called()
+        db.commit.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_raises_if_paying_self(self):

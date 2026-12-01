@@ -66,6 +66,7 @@ class Expense(Base):
     description = Column(Text, nullable=True, comment='Optional description of the expense')
     amount = Column(Numeric(12, 2), nullable=False, comment='Amount of the expense in the currency of this specific expense')
     currency = Column(String(3), nullable=False, comment='Currency of the expense')
+    exchange_rate = Column(Numeric, nullable=False, comment="Group-currency units per 1 unit of this row's currency, locked when recorded")
     payer_id = Column(BigInteger, ForeignKey('users.id', ondelete='SET NULL'), nullable=True, comment='ID of the user who paid for the expense')
     expense_date = Column(Date, nullable=False, default=lambda: datetime.now(timezone.utc).date(), comment='Date that the expense was incurred')
     category = Column(String(100), nullable=True, comment='Optional category of the expense')
@@ -88,6 +89,7 @@ class Expense(Base):
             'description': self.description,
             'amount': self.amount,
             'currency': self.currency,
+            'exchange_rate': self.exchange_rate,
             'payer_id': self.payer_id,
             'expense_date': self.expense_date.isoformat() if self.expense_date else None,
             'category': self.category,

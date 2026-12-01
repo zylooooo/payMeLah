@@ -17,6 +17,7 @@ from bot.utils import ERROR_MSG, h
 from infrastructure import get_db
 from services.balance_service import BalanceService
 from services.payment_service import PaymentService
+from shared import ExchangeRateUnavailableException
 
 from .states import SettleStates
 
@@ -393,6 +394,10 @@ async def handle_confirmation(update: Update, context: ContextTypes.DEFAULT_TYPE
         )
         return ConversationHandler.END
 
+    except ExchangeRateUnavailableException as e:
+        _cleanup(context)
+        await query.edit_message_text(str(e))
+        return ConversationHandler.END
     except Exception as e:
         logger.error(f"Error recording payment: {e}", exc_info=True)
         _cleanup(context)

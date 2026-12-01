@@ -9,6 +9,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from shared import (
     DuplicatePaymentException,
+    ExchangeRateUnavailableException,
     ExpenseNotEditableException,
     ExpenseNotFoundException,
     ExpenseValidationException,
@@ -55,6 +56,7 @@ EXCEPTION_MAP: dict[type[Exception], tuple[int, str]] = {
     PaymentNotFoundException: (404, "not_found"),
     PaymentValidationException: (422, "validation"),
     DuplicatePaymentException: (409, "conflict"),
+    ExchangeRateUnavailableException: (503, "rate_unavailable"),
 }
 
 _HTTP_CODES = {401: "unauthorized", 403: "forbidden", 404: "not_found", 405: "method_not_allowed"}

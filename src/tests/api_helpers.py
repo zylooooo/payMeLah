@@ -76,6 +76,7 @@ def expense_row(id: int = 1, **overrides) -> dict:
         "description": "Grab to airport",
         "amount": Decimal("32.40"),
         "currency": "SGD",
+        "exchange_rate": Decimal("1"),
         "payer_id": OTHER["id"],
         "expense_date": "2026-09-26",
         "category": "transport",

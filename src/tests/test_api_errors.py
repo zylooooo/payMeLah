@@ -8,7 +8,11 @@ from httpx import ASGITransport, AsyncClient
 from pydantic import BaseModel
 
 from api.errors import EXCEPTION_MAP, ApiError, not_found, register_error_handlers
-from shared import ExpenseNotFoundException, OutstandingBalanceException
+from shared import (
+    ExchangeRateUnavailableException,
+    ExpenseNotFoundException,
+    OutstandingBalanceException,
+)
 
 
 def _app(exc: Exception) -> FastAPI:
@@ -94,3 +98,10 @@ async def test_unexpected_exception_is_generic_500():
     assert r.status_code == 500
     assert r.json()["error"]["code"] == "internal"
     assert "SELECT" not in r.text
+
+
+async def test_rate_unavailable_is_503_with_message():
+    msg = "Couldn't get the SGD → MYR exchange rate right now. Please try again in a few minutes."
+    r = await _get(_app(ExchangeRateUnavailableException(msg)))
+    assert r.status_code == 503
+    assert r.json() == {"error": {"code": "rate_unavailable", "message": msg, "details": None}}

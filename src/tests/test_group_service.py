@@ -11,6 +11,7 @@ import pytest
 from models import GroupMemberRole
 from services.group_service import GroupService
 from shared import (
+    ExchangeRateUnavailableException,
     GroupMemberNotFoundException,
     OutstandingBalanceException,
     UnauthorizedActionException,
@@ -325,6 +326,67 @@ class TestUpdateGroup:
 
         assert group.simplify_debts is False
         assert group.name == "Old"
+
+    @pytest.mark.asyncio
+    @patch.object(GroupService, "get_member_role", new_callable=AsyncMock)
+    async def test_currency_change_rescales_rates(self, mock_get_role):
+        mock_get_role.return_value = GroupMemberRole.ADMIN
+        group = self._group()
+        group.default_currency = "MYR"
+        db = _make_db(group)
+        order = []
+        db.execute.side_effect = lambda stmt, *a, **k: (order.append(("x", stmt)), db.execute.return_value)[1]
+        db.commit.side_effect = lambda: order.append(("commit", None))
+
+        with patch(
+            "services.group_service.CurrencyService.get_rate", new_callable=AsyncMock
+        ) as get_rate:
+            get_rate.return_value = Decimal("0.3067")
+            await GroupService.update_group(db, GROUP_ID, ADMIN_ID, default_currency="SGD")
+
+        get_rate.assert_awaited_once_with("MYR", "SGD")
+        updates = [str(s) for k, s in order if k == "x" and str(s).lstrip().startswith("UPDATE")]
+        assert len(updates) == 2
+        assert all("exchange_rate * " in u for u in updates)
+        assert any("UPDATE expenses" in u for u in updates)
+        assert any("UPDATE payments" in u for u in updates)
+        assert order[-1][0] == "commit"
+        assert group.default_currency == "SGD"
+
+    @pytest.mark.asyncio
+    @patch.object(GroupService, "get_member_role", new_callable=AsyncMock)
+    async def test_currency_change_rate_unavailable_changes_nothing(self, mock_get_role):
+        mock_get_role.return_value = GroupMemberRole.ADMIN
+        group = self._group()
+        group.default_currency = "MYR"
+        db = _make_db(group)
+
+        with patch(
+            "services.group_service.CurrencyService.get_rate", new_callable=AsyncMock
+        ) as get_rate:
+            get_rate.side_effect = ExchangeRateUnavailableException("down")
+            with pytest.raises(ExchangeRateUnavailableException):
+                await GroupService.update_group(
+                    db, GROUP_ID, ADMIN_ID, name="X", default_currency="SGD"
+                )
+
+        assert group.default_currency == "MYR"
+        assert group.name == "Old"
+        assert db.execute.await_count == 1  # only the group load, no UPDATE
+        db.commit.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    @patch.object(GroupService, "get_member_role", new_callable=AsyncMock)
+    async def test_same_currency_or_other_fields_no_rescale(self, mock_get_role):
+        mock_get_role.return_value = GroupMemberRole.ADMIN
+        with patch(
+            "services.group_service.CurrencyService.get_rate", new_callable=AsyncMock
+        ) as get_rate:
+            for kwargs in ({"default_currency": "SGD"}, {"name": "New"}):
+                db = _make_db(self._group())
+                await GroupService.update_group(db, GROUP_ID, ADMIN_ID, **kwargs)
+                assert db.execute.await_count == 1  # only the group load
+            get_rate.assert_not_awaited()
 
 
 class TestMemberActions:

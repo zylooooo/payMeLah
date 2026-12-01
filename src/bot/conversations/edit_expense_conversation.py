@@ -18,6 +18,7 @@ from infrastructure import get_db
 from models import CATEGORY_DISPLAY, ExpenseCategory, ExpenseSplitType
 from services import ExpenseService, GroupService, SplitCalculator
 from shared import (
+    ExchangeRateUnavailableException,
     ExpenseNotEditableException,
     ExpenseNotFoundException,
     UnauthorizedActionException,
@@ -1208,7 +1209,7 @@ async def _save_expense(update: Update, context: ContextTypes.DEFAULT_TYPE) -> i
         await query.edit_message_text("Expense not found. It may have been deleted.")
     except UnauthorizedActionException as e:
         await query.edit_message_text(str(e))
-    except ExpenseNotEditableException as e:
+    except (ExpenseNotEditableException, ExchangeRateUnavailableException) as e:
         await query.edit_message_text(str(e))
     except Exception as e:
         logger.error(f"Error saving expense changes: {e}", exc_info=True)

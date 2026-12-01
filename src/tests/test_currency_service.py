@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from services.currency_service import _CACHE_TTL, CurrencyService, _rate_cache
+from shared import ExchangeRateUnavailableException
 
 
 def _mock_http_response(rates: dict) -> MagicMock:
@@ -92,69 +93,58 @@ class TestGetRate:
     @pytest.mark.asyncio
     @patch("services.currency_service.httpx.AsyncClient")
     async def test_raises_for_unsupported_currency(self, mock_client_cls):
-        """ValueError raised when the target currency is not in the API response."""
+        """Typed error raised when the target currency is not in the API response."""
         mock_response = _mock_http_response({"USD": 0.74})
         mock_client = AsyncMock()
         mock_client.get = AsyncMock(return_value=mock_response)
         mock_client_cls.return_value.__aenter__ = AsyncMock(return_value=mock_client)
         mock_client_cls.return_value.__aexit__ = AsyncMock(return_value=False)
 
-        with pytest.raises(ValueError, match="not available"):
+        with pytest.raises(ExchangeRateUnavailableException, match="SGD → XYZ"):
             await CurrencyService.get_rate("SGD", "XYZ")
 
 
-class TestConvert:
-    @pytest.mark.asyncio
-    async def test_same_currency_returns_original_amount(self):
-        amount = Decimal("100.00")
-        result = await CurrencyService.convert(amount, "SGD", "SGD")
-        assert result == amount
-
-    @pytest.mark.asyncio
-    @patch("services.currency_service.httpx.AsyncClient")
-    async def test_converts_and_rounds_to_two_decimals(self, mock_client_cls):
-        """Converted amount is quantized to 2 decimal places."""
-        mock_response = _mock_http_response({"MYR": 3.3512345})
-        mock_client = AsyncMock()
-        mock_client.get = AsyncMock(return_value=mock_response)
-        mock_client_cls.return_value.__aenter__ = AsyncMock(return_value=mock_client)
-        mock_client_cls.return_value.__aexit__ = AsyncMock(return_value=False)
-
-        result = await CurrencyService.convert(Decimal("10.00"), "SGD", "MYR")
-
-        assert result == Decimal("33.51")  # 10 * 3.3512345 = 33.512345 → 33.51
-
-    @pytest.mark.asyncio
-    @patch("services.currency_service.httpx.AsyncClient")
-    async def test_zero_amount_converts_to_zero(self, mock_client_cls):
-        mock_response = _mock_http_response({"USD": 0.74})
-        mock_client = AsyncMock()
-        mock_client.get = AsyncMock(return_value=mock_response)
-        mock_client_cls.return_value.__aenter__ = AsyncMock(return_value=mock_client)
-        mock_client_cls.return_value.__aexit__ = AsyncMock(return_value=False)
-
-        result = await CurrencyService.convert(Decimal("0.00"), "SGD", "USD")
-        assert result == Decimal("0.00")
-
-
 class TestDescribeConversion:
-    """Display-only conversion for the Expense detail chip."""
+    """Display-only conversion for the Expense detail chip, from a stored rate."""
 
-    async def test_same_currency_returns_none(self):
-        assert await CurrencyService.describe_conversion(Decimal("10.00"), "SGD", "sgd") is None
+    def test_same_currency_returns_none(self):
+        assert (
+            CurrencyService.describe_conversion(Decimal("10.00"), Decimal("1"), "SGD", "sgd")
+            is None
+        )
 
-    async def test_converts_and_inverts_rate(self):
-        with patch.object(CurrencyService, "get_rate", AsyncMock(return_value=Decimal("0.000085"))):
-            out = await CurrencyService.describe_conversion(Decimal("7200000.00"), "IDR", "SGD")
+    def test_converts_and_inverts_rate(self):
+        out = CurrencyService.describe_conversion(
+            Decimal("7200000.00"), Decimal("0.000085"), "IDR", "SGD"
+        )
 
         assert out == {"currency": "SGD", "amount": Decimal("612.00"), "rate": Decimal("11764.71")}
 
-    async def test_small_inverse_rate_keeps_precision(self):
-        with patch.object(CurrencyService, "get_rate", AsyncMock(return_value=Decimal("11764.71"))):
-            out = await CurrencyService.describe_conversion(Decimal("10.00"), "SGD", "IDR")
+    def test_small_inverse_rate_keeps_precision(self):
+        out = CurrencyService.describe_conversion(
+            Decimal("10.00"), Decimal("11764.71"), "SGD", "IDR"
+        )
 
         assert out["rate"] == Decimal("0.000085")
 
-    async def test_rate_unavailable_returns_none(self):
-        with patch.object(CurrencyService, "get_rate", AsyncMock(side_effect=ValueError("429"))):
-            assert await CurrencyService.describe_conversion(Decimal("5.00"), "IDR", "SGD") is None
+    def test_non_positive_rate_returns_none(self):
+        assert CurrencyService.describe_conversion(Decimal("5.00"), Decimal("0"), "IDR", "SGD") is None
+
+
+class TestErrors:
+    @pytest.mark.asyncio
+    @patch("services.currency_service.httpx.AsyncClient")
+    async def test_429_raises_typed_error(self, mock_client_cls):
+        response = MagicMock(status_code=429)
+        mock_client = AsyncMock()
+        mock_client.get = AsyncMock(return_value=response)
+        mock_client_cls.return_value.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client_cls.return_value.__aexit__ = AsyncMock(return_value=False)
+
+        with pytest.raises(ExchangeRateUnavailableException) as exc:
+            await CurrencyService.get_rate("sgd", "usd")
+
+        assert str(exc.value) == (
+            "Couldn't get the SGD → USD exchange rate right now. "
+            "Please try again in a few minutes."
+        )

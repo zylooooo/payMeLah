@@ -7,7 +7,6 @@ from tests.api_helpers import OTHER, USER, api_client, as_member, expense_row, u
 
 SVC = "api.routers.expenses.ExpenseService"
 USERS = "api.routers.expenses.UserService.get_user_by_id"
-CURRENCY = "api.routers.expenses.CurrencyService.describe_conversion"
 
 
 # ---------- GET /api/groups/{group_id}/expenses ----------
@@ -113,7 +112,7 @@ def participant_row(user: dict, share: str, settled: bool = False) -> dict:
 
 
 def detail_patches(
-    expense: dict, can_edit=True, can_delete=True, settlements=False, conversion=None
+    expense: dict, can_edit=True, can_delete=True, settlements=False
 ):
     return (
         patch(f"{SVC}.get_expense_by_id", AsyncMock(return_value=expense)),
@@ -126,13 +125,12 @@ def detail_patches(
         patch(f"{SVC}.can_modify_expense", AsyncMock(return_value=(can_edit, ""))),
         patch(f"{SVC}.can_delete_expense", AsyncMock(return_value=(can_delete, ""))),
         patch(f"{SVC}.has_related_settlements", AsyncMock(return_value=settlements)),
-        patch(CURRENCY, AsyncMock(return_value=conversion)),
     )
 
 
 async def test_get_expense_returns_detail_with_permissions():
     p = detail_patches(expense_row())
-    with as_member(GroupMemberRole.MEMBER), p[0], p[1], p[2], p[3], p[4], p[5]:
+    with as_member(GroupMemberRole.MEMBER), p[0], p[1], p[2], p[3], p[4]:
         async with api_client(USER) as client:
             r = await client.get("/api/expenses/1")
 
@@ -156,10 +154,11 @@ async def test_get_expense_returns_detail_with_permissions():
 
 
 async def test_get_expense_foreign_currency_and_settlement_warning():
-    conversion = {"currency": "SGD", "amount": Decimal("612.00"), "rate": Decimal("11764.71")}
-    expense = expense_row(amount=Decimal("7200000.00"), currency="IDR")
-    p = detail_patches(expense, can_edit=False, settlements=True, conversion=conversion)
-    with as_member(GroupMemberRole.MEMBER), p[0], p[1], p[2], p[3], p[4], p[5] as conv:
+    expense = expense_row(
+        amount=Decimal("7200000.00"), currency="IDR", exchange_rate=Decimal("0.000085")
+    )
+    p = detail_patches(expense, can_edit=False, settlements=True)
+    with as_member(GroupMemberRole.MEMBER), p[0], p[1], p[2], p[3], p[4]:
         async with api_client(USER) as client:
             r = await client.get("/api/expenses/1")
 
@@ -167,12 +166,11 @@ async def test_get_expense_foreign_currency_and_settlement_warning():
     assert body["conversion"] == {"currency": "SGD", "amount": "612.00", "rate": "11764.71"}
     assert body["can_edit"] is False
     assert body["may_be_settled"] is True
-    conv.assert_awaited_once_with(Decimal("7200000.00"), "IDR", "SGD")
 
 
 async def test_get_expense_read_only_skips_settlement_query():
     p = detail_patches(expense_row(), can_edit=False, can_delete=False)
-    with as_member(GroupMemberRole.MEMBER), p[0], p[1], p[2], p[3], p[4] as settled, p[5]:
+    with as_member(GroupMemberRole.MEMBER), p[0], p[1], p[2], p[3], p[4] as settled:
         async with api_client(USER) as client:
             r = await client.get("/api/expenses/1")
 
@@ -193,7 +191,6 @@ async def test_get_expense_looks_up_payer_outside_participants():
         p[2],
         p[3],
         p[4],
-        p[5],
         patch(USERS, lookup),
     ):
         async with api_client(USER) as client:

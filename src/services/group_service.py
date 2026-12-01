@@ -3,11 +3,11 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from typing import List, Optional
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from models import Expense, Group, GroupMember, GroupMemberRole, User
+from models import Expense, Group, GroupMember, GroupMemberRole, Payment, User
 from shared import (
     GroupMemberAlreadyExistsException,
     GroupMemberNotFoundException,
@@ -18,6 +18,7 @@ from shared import (
     UserNotFoundException,
 )
 
+from .currency_service import CurrencyService
 from .user_service import UserService
 
 logger = logging.getLogger(__name__)
@@ -700,7 +701,8 @@ class GroupService:
         Update group settings. Only admins and owners may do this. None means "leave as is".
 
         Raises:
-            UnauthorizedActionException, GroupNotFoundException.
+            UnauthorizedActionException, GroupNotFoundException,
+            ExchangeRateUnavailableException (currency change, rate fetch failed).
         """
         logger.info(f"User {requesting_user_id} updating settings of group {group_id}")
 
@@ -712,6 +714,18 @@ class GroupService:
         group = result.scalar_one_or_none()
         if not group:
             raise GroupNotFoundException(f"Group {group_id} not found")
+
+        # Fetch the rate before any mutation so a failure changes nothing. Rescaling every
+        # stored rate by one factor keeps a settled group settled (rows with group_id NULL
+        # belong to no group and are left alone).
+        if default_currency is not None and default_currency != group.default_currency:
+            rate = await CurrencyService.get_rate(group.default_currency, default_currency)
+            for model in (Expense, Payment):
+                await db.execute(
+                    update(model)
+                    .where(model.group_id == group_id)
+                    .values(exchange_rate=model.exchange_rate * rate)
+                )
 
         changes = {
             "name": name,

@@ -6,7 +6,7 @@ The algorithm should minimize the number of transactions to settle all debts.
 
 from collections import defaultdict
 from decimal import Decimal
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from services.balance_service import BalanceService
 from services.group_service import GroupService
@@ -157,3 +157,66 @@ class TestSimplifiedCount:
     async def test_simplified_view_counts_its_own_debts(self):
         simplified = await _balances(simplify=True)
         assert simplified["simplified_count"] == len(simplified["debts"]) == 1
+
+
+# ---- Locked exchange rates: balances use the stored per-row rate, never the network ----
+from services.currency_service import CurrencyService  # noqa: E402
+
+
+def _no_network():
+    return patch.object(CurrencyService, "get_rate", AsyncMock(side_effect=AssertionError))
+
+
+def _db_with(rows):
+    db = AsyncMock()
+    db.execute.return_value = MagicMock(all=MagicMock(return_value=rows))
+    return db
+
+
+class TestStoredRates:
+    async def test_expense_debts_use_stored_rate(self):
+        db = _db_with([(2, 1, Decimal("15.00"), Decimal("3.26"))])
+        with _no_network():
+            debts, warnings = await BalanceService._calculate_expense_debts(db, 1, [1, 2], "SGD")
+        assert dict(debts) == {(2, 1): Decimal("48.9000")}
+        assert warnings == []
+
+    async def test_settled_foreign_expense_stays_settled(self):
+        with _no_network():
+            debts, _ = await BalanceService._calculate_expense_debts(
+                _db_with([(2, 1, Decimal("15.00"), Decimal("3.26"))]), 1, [1, 2], "SGD"
+            )
+            credits, _ = await BalanceService._calculate_payment_credits(
+                _db_with([(2, 1, Decimal("48.90"), Decimal("1"))]), 1, [1, 2], "SGD"
+            )
+        assert BalanceService._combine_debts_and_payments(debts, credits) == {}
+
+    async def test_rescaled_settled_group_stays_settled(self):
+        k = Decimal("0.3067")
+        with _no_network():
+            debts, _ = await BalanceService._calculate_expense_debts(
+                _db_with([(2, 1, Decimal("15.00"), Decimal("3.26") * k)]), 1, [1, 2], "SGD"
+            )
+            credits, _ = await BalanceService._calculate_payment_credits(
+                _db_with([(2, 1, Decimal("48.90"), Decimal("1") * k)]), 1, [1, 2], "SGD"
+            )
+        assert BalanceService._combine_debts_and_payments(debts, credits) == {}
+
+    def test_combine_quantizes_sub_cent_noise(self):
+        combine = BalanceService._combine_debts_and_payments
+        assert combine({(2, 1): Decimal("48.9000001")}, {(2, 1): Decimal("48.90")}) == {}
+        assert combine({(2, 1): Decimal("49.0123")}, {(2, 1): Decimal("48.90")}) == {
+            (2, 1): Decimal("0.11")
+        }
+
+    async def test_spend_stats_use_stored_rate(self):
+        db = _db_with(
+            [(Decimal("10.00"), "SGD", Decimal("3.26")), (Decimal("5.00"), "MYR", Decimal("1"))]
+        )
+        with _no_network():
+            total, per_currency, warnings = await BalanceService._get_expense_currency_data(
+                db, 1, "SGD"
+            )
+        assert total == Decimal("37.60")
+        assert per_currency == {"SGD": Decimal("10.00"), "MYR": Decimal("5.00")}
+        assert warnings == []

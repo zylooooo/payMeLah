@@ -5,6 +5,8 @@ from typing import Dict
 
 import httpx
 
+from shared import ExchangeRateUnavailableException
+
 logger = logging.getLogger(__name__)
 
 _CACHE_TTL = timedelta(hours=1)
@@ -35,7 +37,8 @@ class CurrencyService:
             Exchange rate as a Decimal.
 
         Raises:
-            ValueError: If the rate cannot be obtained (unsupported currency or API failure).
+            ExchangeRateUnavailableException: If the rate cannot be obtained (unsupported
+                currency, rate limit, or API/network failure).
         """
         from_currency = from_currency.upper()
         to_currency = to_currency.upper()
@@ -43,50 +46,28 @@ class CurrencyService:
         if from_currency == to_currency:
             return Decimal("1")
 
-        rates = await cls._get_rates_for_base(from_currency)
+        try:
+            rates = await cls._get_rates_for_base(from_currency)
+            if to_currency not in rates:
+                raise ValueError(f"{to_currency} not in rates for {from_currency}")
+            return Decimal(str(rates[to_currency]))
+        except ValueError as e:
+            logger.warning(f"Rate {from_currency} → {to_currency} unavailable: {e}")
+            raise ExchangeRateUnavailableException(
+                f"Couldn't get the {from_currency} → {to_currency} exchange rate right now. "
+                "Please try again in a few minutes."
+            ) from e
 
-        if to_currency not in rates:
-            raise ValueError(
-                f"Exchange rate not available for {from_currency} → {to_currency}. "
-                "The currency may not be supported by the rate provider."
-            )
-
-        return Decimal(str(rates[to_currency]))
-
-    @classmethod
-    async def convert(cls, amount: Decimal, from_currency: str, to_currency: str) -> Decimal:
-        """
-        Convert an amount from one currency to another, rounded to 2 decimal places.
-
-        Args:
-            amount: The amount to convert.
-            from_currency: Source currency code.
-            to_currency: Target currency code.
-
-        Returns:
-            Converted amount rounded to 2 decimal places.
-        """
-        if from_currency.upper() == to_currency.upper():
-            return amount
-        rate = await cls.get_rate(from_currency, to_currency)
-        return (amount * rate).quantize(Decimal("0.01"))
-
-    @classmethod
-    async def describe_conversion(
-        cls, amount: Decimal, from_currency: str, to_currency: str
+    @staticmethod
+    def describe_conversion(
+        amount: Decimal, rate: Decimal, from_currency: str, to_currency: str
     ) -> dict | None:
         """
-        Display helper: `amount` converted into to_currency, plus the rate expressed as
-        "1 <to_currency> = rate <from_currency>". Returns None when the currencies match
-        or no rate is available, so callers simply hide the conversion.
+        Display helper: `amount` converted into to_currency at the stored `rate`, plus the
+        rate expressed as "1 <to_currency> = rate <from_currency>". Returns None when the
+        currencies match or the rate is not positive, so callers simply hide the conversion.
         """
-        if from_currency.upper() == to_currency.upper():
-            return None
-        try:
-            rate = await cls.get_rate(from_currency, to_currency)
-        except ValueError:
-            return None
-        if rate <= 0:
+        if from_currency.upper() == to_currency.upper() or rate <= 0:
             return None
         inverse = Decimal(1) / rate
         return {

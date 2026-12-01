@@ -13,3 +13,8 @@ class ExpenseValidationException(Exception):
 class ExpenseNotEditableException(Exception):
     """Exception raised when trying to edit a settled expense."""
     pass
+
+
+class ExchangeRateUnavailableException(ValueError):
+    """Exception raised when a live exchange rate can't be fetched and none can be locked."""
+    pass

@@ -93,6 +93,7 @@ export function saveErrorCopy(err: unknown): string {
     if (err.code === 'unauthorized') return 'Your session expired. Close and reopen the app.'
     if (err.code === 'conflict' && /archived/i.test(err.message)) return err.message
     if (err.code === 'conflict') return 'Someone has already settled part of this, so it can’t be edited any more.'
+    if (err.code === 'rate_unavailable') return err.message
     if (err.code === 'forbidden') return 'Only the person who added or paid for this can edit it.'
     if (err.code === 'not_found') return 'This group or expense isn’t there any more.'
     if (err.code === 'validation' && err.details?.user_ids) return 'Someone in this split is no longer in the group.'

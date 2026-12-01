@@ -98,8 +98,11 @@ async def get_expense(expense_id: PathId, user: CurrentUser, db: DbSession) -> E
             )
             for p in participants
         ],
-        conversion=await CurrencyService.describe_conversion(
-            expense["amount"], expense["currency"], member.group["default_currency"]
+        conversion=CurrencyService.describe_conversion(
+            expense["amount"],
+            expense["exchange_rate"],
+            expense["currency"],
+            member.group["default_currency"],
         ),
         can_edit=can_edit,
         can_delete=can_delete,

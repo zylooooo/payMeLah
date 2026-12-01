@@ -87,6 +87,11 @@ test('saveErrorCopy', () => {
   expect(saveErrorCopy(new TypeError('Failed to fetch'))).toBe('Couldn’t save. Check your connection and try again.')
 })
 
+test('saveErrorCopy: rate_unavailable passes the server message through', () => {
+  const msg = 'Couldn’t get the USD → SGD exchange rate right now. Please try again in a few minutes.'
+  expect(saveErrorCopy(new ApiError(503, 'rate_unavailable', msg))).toBe(msg)
+})
+
 test('saveErrorCopy: a stranger in the split gets its own message', () => {
   expect(saveErrorCopy(new ApiError(422, 'validation', 'x', { user_ids: [4242] }))).toBe('Someone in this split is no longer in the group.')
 })

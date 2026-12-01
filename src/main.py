@@ -54,10 +54,9 @@ def run_alembic_migrations():
     except subprocess.CalledProcessError as e:
         logger.error(f"Migration failed: {e.stderr}")
         logger.error(f"Migration output: {e.stdout}")
-        logger.warning("Bot will continue starting, but database may be out of sync.")
-        # We don't raise here in development to allow the container to stay alive
-        # In production, you might want to raise to prevent the bot from running with old schema
-        if ENV == "production":
+        # Fail closed: only an explicit dev/test ENV tolerates an out-of-date schema.
+        # Unset or any other value (e.g. production) must not run against old tables.
+        if ENV not in ("dev", "test"):
             raise
     except FileNotFoundError:
         logger.warning("Alembic not found. Ensure migrations are run manually.")

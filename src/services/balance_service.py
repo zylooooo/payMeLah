@@ -9,7 +9,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from models import Expense, ExpenseParticipant, Payment
 from shared import GroupNotFoundException, UnauthorizedActionException
 
-from .currency_service import CurrencyService
 from .group_service import GroupService
 
 logger = logging.getLogger(__name__)
@@ -43,7 +42,7 @@ class BalanceService:
             simplify: If True, apply min-transactions simplification to debts.
 
         Returns:
-            Dict with keys: group, members, debts, simplified_count, currency, conversion_warnings,
+            Dict with keys: group, members, debts, simplified_count, currency, conversion_warnings (always empty; kept for API shape),
             total_spend, per_currency_totals, requesting_user_stats.
             members: sorted list of {user_id, username, first_name, last_name, balance}.
             debts: list of {from_user_id, to_user_id, amount} — simplified or raw.
@@ -68,7 +67,8 @@ class BalanceService:
         group_currency = group["default_currency"]
 
         # Calculate raw net debts (expense debts minus payments already made).
-        # All amounts are converted to the group's default currency before summing.
+        # Amounts are converted to the group's default currency using each row's stored
+        # exchange_rate (no live lookups) before summing.
         expense_debts, expense_warnings = await BalanceService._calculate_expense_debts(
             db, group_id, member_ids, group_currency
         )
@@ -281,30 +281,26 @@ class BalanceService:
         group_currency: str,
     ) -> Tuple[Decimal, dict, List[str]]:
         """
-        Single-query computation of total group spend (converted to group_currency)
+        Single-query computation of total group spend (converted to group_currency via each expense's stored exchange_rate)
         and per-original-currency expense totals.
 
         Returns:
-            Tuple of (total_spend, per_currency_totals, conversion_warning_strings).
+            Tuple of (total_spend, per_currency_totals, warning strings; always empty, kept for API shape).
         """
         total = Decimal("0")
         per_currency: dict = {}
-        warnings: set = set()
 
         result = await db.execute(
-            select(Expense.amount, Expense.currency).where(Expense.group_id == group_id)
+            select(Expense.amount, Expense.currency, Expense.exchange_rate).where(
+                Expense.group_id == group_id
+            )
         )
-        for amount, currency in result.all():
+        for amount, currency, rate in result.all():
             amount = Decimal(str(amount))
             per_currency[currency] = per_currency.get(currency, Decimal("0")) + amount
-            if currency != group_currency:
-                try:
-                    amount = await CurrencyService.convert(amount, currency, group_currency)
-                except ValueError:
-                    warnings.add(f"{currency} → {group_currency}")
-            total += amount
+            total += amount * Decimal(str(rate))
 
-        return total, per_currency, list(warnings)
+        return total.quantize(Decimal("0.01")), per_currency, []
 
     @staticmethod
     async def _calculate_user_spend_stats(
@@ -318,42 +314,30 @@ class BalanceService:
         share across all group expenses is (regardless of settlement status).
 
         Returns:
-            Tuple of (total_paid, total_share, conversion_warning_strings).
+            Tuple of (total_paid, total_share, warnings).
         """
         total_paid = Decimal("0")
         total_share = Decimal("0")
-        warnings: set = set()
 
         paid_result = await db.execute(
-            select(Expense.amount, Expense.currency).where(
+            select(Expense.amount, Expense.exchange_rate).where(
                 and_(Expense.group_id == group_id, Expense.payer_id == user_id)
             )
         )
-        for amount, currency in paid_result.all():
-            amount = Decimal(str(amount))
-            if currency != group_currency:
-                try:
-                    amount = await CurrencyService.convert(amount, currency, group_currency)
-                except ValueError:
-                    warnings.add(f"{currency} → {group_currency}")
-            total_paid += amount
+        for amount, rate in paid_result.all():
+            total_paid += Decimal(str(amount)) * Decimal(str(rate))
 
         # Sum of the user's share across all participations
         share_result = await db.execute(
-            select(ExpenseParticipant.share_amount, Expense.currency)
+            select(ExpenseParticipant.share_amount, Expense.exchange_rate)
             .join(Expense, ExpenseParticipant.expense_id == Expense.id)
             .where(and_(Expense.group_id == group_id, ExpenseParticipant.user_id == user_id))
         )
-        for share_amount, currency in share_result.all():
-            amount = Decimal(str(share_amount))
-            if currency != group_currency:
-                try:
-                    amount = await CurrencyService.convert(amount, currency, group_currency)
-                except ValueError:
-                    warnings.add(f"{currency} → {group_currency}")
-            total_share += amount
+        for share_amount, rate in share_result.all():
+            total_share += Decimal(str(share_amount)) * Decimal(str(rate))
 
-        return total_paid, total_share, list(warnings)
+        cent = Decimal("0.01")
+        return total_paid.quantize(cent), total_share.quantize(cent), []
 
     @staticmethod
     async def _calculate_expense_debts(
@@ -364,35 +348,30 @@ class BalanceService:
     ) -> Tuple[Dict[Tuple[int, int], Decimal], List[str]]:
         """
         Calculate debts from unsettled expense participations.
-        Each share amount is converted to group_currency before summing.
+        Each share is multiplied by the rate stored on its expense (no network).
 
         Returns:
-            Tuple of (debts dict, list of human-readable conversion warning strings).
+            Tuple of (debts dict, list of warning strings, always empty; kept for API shape).
             debts: {(debtor_id, creditor_id): amount} in group_currency.
         """
         debts: Dict[Tuple[int, int], Decimal] = defaultdict(Decimal)
-        warnings: set = set()
 
         result = await db.execute(
-            select(ExpenseParticipant, Expense.payer_id, Expense.currency)
+            select(
+                ExpenseParticipant.user_id,
+                Expense.payer_id,
+                ExpenseParticipant.share_amount,
+                Expense.exchange_rate,
+            )
             .join(Expense, ExpenseParticipant.expense_id == Expense.id)
             .where(
                 and_(Expense.group_id == group_id, ExpenseParticipant.user_id != Expense.payer_id)
             )
         )
-        for participation, payer_id, expense_currency in result.all():
-            amount = Decimal(str(participation.share_amount))
-            if expense_currency != group_currency:
-                try:
-                    amount = await CurrencyService.convert(amount, expense_currency, group_currency)
-                except ValueError as e:
-                    logger.warning(
-                        f"Currency conversion failed ({expense_currency}→{group_currency}): {e}"
-                    )
-                    warnings.add(f"{expense_currency} → {group_currency}")
-            debts[(participation.user_id, payer_id)] += amount
+        for user_id, payer_id, share_amount, rate in result.all():
+            debts[(user_id, payer_id)] += Decimal(str(share_amount)) * Decimal(str(rate))
 
-        return debts, list(warnings)
+        return debts, []
 
     @staticmethod
     async def _calculate_payment_credits(
@@ -403,31 +382,23 @@ class BalanceService:
     ) -> Tuple[Dict[Tuple[int, int], Decimal], List[str]]:
         """
         Calculate credits from recorded payments/settlements.
-        Each payment amount is converted to group_currency before summing.
+        Each payment is multiplied by the rate stored on it (no network).
 
         Returns:
-            Tuple of (credits dict, list of conversion warning strings).
+            Tuple of (credits dict, list of warning strings, always empty; kept for API shape).
         """
         credits: Dict[Tuple[int, int], Decimal] = defaultdict(Decimal)
-        warnings: set = set()
 
-        result = await db.execute(select(Payment).where(Payment.group_id == group_id))
-        for payment in result.scalars().all():
-            if payment.from_user_id and payment.to_user_id:
-                amount = Decimal(str(payment.amount))
-                if payment.currency != group_currency:
-                    try:
-                        amount = await CurrencyService.convert(
-                            amount, payment.currency, group_currency
-                        )
-                    except ValueError as e:
-                        logger.warning(
-                            f"Payment currency conversion failed ({payment.currency}→{group_currency}): {e}"
-                        )
-                        warnings.add(f"{payment.currency} → {group_currency}")
-                credits[(payment.from_user_id, payment.to_user_id)] += amount
+        result = await db.execute(
+            select(
+                Payment.from_user_id, Payment.to_user_id, Payment.amount, Payment.exchange_rate
+            ).where(Payment.group_id == group_id)
+        )
+        for from_id, to_id, amount, rate in result.all():
+            if from_id and to_id:
+                credits[(from_id, to_id)] += Decimal(str(amount)) * Decimal(str(rate))
 
-        return credits, list(warnings)
+        return credits, []
 
     @staticmethod
     def _combine_debts_and_payments(
@@ -450,7 +421,7 @@ class BalanceService:
             if (from_user, to_user) in processed:
                 continue
             reverse = net.get((to_user, from_user), Decimal("0"))
-            net_amount = amount - reverse
+            net_amount = (amount - reverse).quantize(Decimal("0.01"))
             if net_amount > 0:
                 consolidated[(from_user, to_user)] = net_amount
             elif net_amount < 0:
