@@ -220,3 +220,27 @@ class TestStoredRates:
         assert total == Decimal("37.60")
         assert per_currency == {"SGD": Decimal("10.00"), "MYR": Decimal("5.00")}
         assert warnings == []
+
+
+class TestSettleToleranceAfterCurrencyChange:
+    """Regression: a settled pair's sub-cent residue, scaled by a currency change, must stay settled."""
+
+    def test_rescaled_residue_stays_settled(self):
+        # SGD era: A owes B 4.480848 (USD share at 1.3456), A paid the shown 4.48 → settled.
+        debts = {(1, 2): Decimal("4.480848")}
+        paid = {(1, 2): Decimal("4.48")}
+        assert BalanceService._combine_debts_and_payments(debts, paid) == {}
+
+        # Switch to IDR at 12000: everything scales; the 0.000848 residue becomes ~10 IDR.
+        rate = Decimal("12000")
+        debts = {k: v * rate for k, v in debts.items()}
+        paid = {k: v * rate for k, v in paid.items()}
+        assert BalanceService._combine_debts_and_payments(debts, paid) != {}  # the old bug
+        tolerance = Decimal("0.005") * rate
+        assert BalanceService._combine_debts_and_payments(debts, paid, tolerance) == {}
+
+    def test_real_debt_above_tolerance_still_shows(self):
+        debts = {(1, 2): Decimal("1000.004")}
+        assert BalanceService._combine_debts_and_payments(debts, {}, Decimal("60")) == {
+            (1, 2): Decimal("1000.00")
+        }

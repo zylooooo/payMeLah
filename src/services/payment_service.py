@@ -115,7 +115,10 @@ class PaymentService:
                 f"Recipient {to_user_id} is not a member of group {group_id}."
             )
 
-        group_currency = await db.scalar(select(Group.default_currency).where(Group.id == group_id))
+        # FOR SHARE: serialises with a group currency change (see ExpenseService.create_expense).
+        group_currency = await db.scalar(
+            select(Group.default_currency).where(Group.id == group_id).with_for_update(read=True)
+        )
         exchange_rate = await CurrencyService.get_rate(currency, group_currency)
 
         payment = Payment(

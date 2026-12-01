@@ -98,9 +98,14 @@ class ExpenseService:
             split_data=expense_data.get("split_data", None),
         )
 
-        exchange_rate = await CurrencyService.get_rate(
-            expense_data["currency"], group["default_currency"]
+        # FOR SHARE: a concurrent group currency change waits until this row is committed
+        # (and so gets rescaled), or this read sees the new currency.
+        group_currency = await db.scalar(
+            select(Group.default_currency)
+            .where(Group.id == expense_data["group_id"])
+            .with_for_update(read=True)
         )
+        exchange_rate = await CurrencyService.get_rate(expense_data["currency"], group_currency)
 
         new_expense = Expense(
             group_id=expense_data["group_id"],
@@ -839,7 +844,9 @@ class ExpenseService:
         new_rate = None
         if "currency" in update_data and update_data["currency"] != expense.currency:
             group_currency = await db.scalar(
-                select(Group.default_currency).where(Group.id == expense.group_id)
+                select(Group.default_currency)
+                .where(Group.id == expense.group_id)
+                .with_for_update(read=True)  # see create_expense
             )
             new_rate = await CurrencyService.get_rate(update_data["currency"], group_currency)
 

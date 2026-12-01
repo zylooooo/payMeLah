@@ -287,6 +287,7 @@ class TestUpdateGroup:
         group = MagicMock()
         group.name, group.description = "Old", "keep me"
         group.default_currency, group.simplify_debts = "SGD", True
+        group.settle_tolerance = Decimal("0.005")
         group.to_dict.return_value = {"id": GROUP_ID}
         return group
 
@@ -330,7 +331,7 @@ class TestUpdateGroup:
     @pytest.mark.asyncio
     @patch.object(GroupService, "get_member_role", new_callable=AsyncMock)
     async def test_currency_change_rescales_rates(self, mock_get_role):
-        mock_get_role.return_value = GroupMemberRole.ADMIN
+        mock_get_role.return_value = GroupMemberRole.OWNER
         group = self._group()
         group.default_currency = "MYR"
         db = _make_db(group)
@@ -342,7 +343,7 @@ class TestUpdateGroup:
             "services.group_service.CurrencyService.get_rate", new_callable=AsyncMock
         ) as get_rate:
             get_rate.return_value = Decimal("0.3067")
-            await GroupService.update_group(db, GROUP_ID, ADMIN_ID, default_currency="SGD")
+            await GroupService.update_group(db, GROUP_ID, OWNER_ID, default_currency="SGD")
 
         get_rate.assert_awaited_once_with("MYR", "SGD")
         updates = [str(s) for k, s in order if k == "x" and str(s).lstrip().startswith("UPDATE")]
@@ -352,11 +353,38 @@ class TestUpdateGroup:
         assert any("UPDATE payments" in u for u in updates)
         assert order[-1][0] == "commit"
         assert group.default_currency == "SGD"
+        assert group.settle_tolerance == Decimal("0.005")  # shrinking rate: never below base
+
+    @pytest.mark.asyncio
+    @patch.object(GroupService, "get_member_role", new_callable=AsyncMock)
+    async def test_currency_change_scales_settle_tolerance_up(self, mock_get_role):
+        mock_get_role.return_value = GroupMemberRole.OWNER
+        group = self._group()
+        db = _make_db(group)
+        with patch(
+            "services.group_service.CurrencyService.get_rate",
+            new_callable=AsyncMock,
+            return_value=Decimal("12000"),
+        ):
+            await GroupService.update_group(db, GROUP_ID, OWNER_ID, default_currency="IDR")
+        assert group.settle_tolerance == Decimal("60.000")
+
+    @pytest.mark.asyncio
+    @patch.object(GroupService, "get_member_role", new_callable=AsyncMock)
+    async def test_admin_cannot_change_currency(self, mock_get_role):
+        mock_get_role.return_value = GroupMemberRole.ADMIN
+        group = self._group()
+        db = _make_db(group)
+        with pytest.raises(UnauthorizedActionException):
+            await GroupService.update_group(db, GROUP_ID, ADMIN_ID, name="X", default_currency="MYR")
+        assert group.default_currency == "SGD"
+        assert group.name == "Old"
+        db.commit.assert_not_awaited()
 
     @pytest.mark.asyncio
     @patch.object(GroupService, "get_member_role", new_callable=AsyncMock)
     async def test_currency_change_rate_unavailable_changes_nothing(self, mock_get_role):
-        mock_get_role.return_value = GroupMemberRole.ADMIN
+        mock_get_role.return_value = GroupMemberRole.OWNER
         group = self._group()
         group.default_currency = "MYR"
         db = _make_db(group)
@@ -367,7 +395,7 @@ class TestUpdateGroup:
             get_rate.side_effect = ExchangeRateUnavailableException("down")
             with pytest.raises(ExchangeRateUnavailableException):
                 await GroupService.update_group(
-                    db, GROUP_ID, ADMIN_ID, name="X", default_currency="SGD"
+                    db, GROUP_ID, OWNER_ID, name="X", default_currency="SGD"
                 )
 
         assert group.default_currency == "MYR"

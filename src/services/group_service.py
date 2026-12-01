@@ -30,6 +30,8 @@ class GroupService:
     Provide CRUD functionality for users to manage their groups.
     """
 
+    BASE_SETTLE_TOLERANCE = Decimal("0.005")  # half a cent: what quantize-to-cents rounds away
+
     @staticmethod
     async def create_group(
         db: AsyncSession,
@@ -698,7 +700,7 @@ class GroupService:
         simplify_debts: Optional[bool] = None,
     ) -> dict:
         """
-        Update group settings. Only admins and owners may do this. None means "leave as is".
+        Update group settings. Only admins and owners may do this; only the owner may change the currency. None means "leave as is".
 
         Raises:
             UnauthorizedActionException, GroupNotFoundException,
@@ -710,7 +712,9 @@ class GroupService:
         if member_role not in [GroupMemberRole.ADMIN, GroupMemberRole.OWNER]:
             raise UnauthorizedActionException("Only admins and owners can change group settings.")
 
-        result = await db.execute(select(Group).where(Group.id == group_id))
+        # FOR UPDATE: expense/payment writers read the currency FOR SHARE, so no row can be
+        # written against the old currency after the rescale below.
+        result = await db.execute(select(Group).where(Group.id == group_id).with_for_update())
         group = result.scalar_one_or_none()
         if not group:
             raise GroupNotFoundException(f"Group {group_id} not found")
@@ -719,6 +723,9 @@ class GroupService:
         # stored rate by one factor keeps a settled group settled (rows with group_id NULL
         # belong to no group and are left alone).
         if default_currency is not None and default_currency != group.default_currency:
+            if member_role != GroupMemberRole.OWNER:
+                raise UnauthorizedActionException("Only the owner can change the group currency.")
+            # ponytail: rate fetched while holding the row lock; fine at ~1 currency change ever.
             rate = await CurrencyService.get_rate(group.default_currency, default_currency)
             for model in (Expense, Payment):
                 await db.execute(
@@ -726,6 +733,11 @@ class GroupService:
                     .where(model.group_id == group_id)
                     .values(exchange_rate=model.exchange_rate * rate)
                 )
+            # A settled pair keeps a sub-cent residue (< tolerance) that the rescale multiplies
+            # too; scale the threshold with it so that residue never surfaces as a debt.
+            group.settle_tolerance = max(
+                GroupService.BASE_SETTLE_TOLERANCE, Decimal(group.settle_tolerance) * rate
+            )
 
         changes = {
             "name": name,

@@ -47,6 +47,7 @@ def _patch_group(group_currency):
 
 async def _create(currency, group_currency, db=None):
     db = db or _create_db()
+    db.scalar.return_value = group_currency  # the FOR SHARE currency read
     p1, p2 = _patch_group(group_currency)
     with p1, p2:
         await ExpenseService.create_expense(db, _data(currency))
@@ -71,6 +72,7 @@ async def test_create_group_currency_expense_rate_is_one():
 async def test_create_expense_rate_unavailable_saves_nothing():
     get_rate = AsyncMock(side_effect=ExchangeRateUnavailableException("down"))
     db = _create_db()
+    db.scalar.return_value = "MYR"
     p1, p2 = _patch_group("MYR")
     with p1, p2, patch.object(CurrencyService, "get_rate", get_rate):
         with pytest.raises(ExchangeRateUnavailableException):

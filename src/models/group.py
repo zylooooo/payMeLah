@@ -1,5 +1,6 @@
 import enum
 from datetime import datetime, timezone
+from decimal import Decimal
 
 from sqlalchemy import (
     BigInteger,
@@ -9,6 +10,7 @@ from sqlalchemy import (
     Enum,
     ForeignKey,
     Integer,
+    Numeric,
     String,
     Text,
 )
@@ -43,6 +45,7 @@ class Group(Base):
     updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc), nullable=False, comment='Group last update timestamp')
     simplify_debts = Column(Boolean, default=True, nullable=False, comment='Whether to show simplified debts by default for this group')
     is_archived = Column(Boolean, default=False, nullable=False, comment='Whether this group has been archived by the owner')
+    settle_tolerance = Column(Numeric, nullable=False, default=Decimal('0.005'), server_default='0.005', comment='Pair debts at or below this count as settled; grows when a currency change scales up old sub-cent residues')
 
     # Relationships
     members = relationship('GroupMember', back_populates='group', cascade='all, delete-orphan')
@@ -61,6 +64,7 @@ class Group(Base):
             'updated_at': self.updated_at.isoformat(),
             'simplify_debts': self.simplify_debts,
             'is_archived': self.is_archived,
+            'settle_tolerance': self.settle_tolerance,
         }
 
 class GroupMember(Base):

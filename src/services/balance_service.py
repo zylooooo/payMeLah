@@ -75,7 +75,10 @@ class BalanceService:
         payment_credits, payment_warnings = await BalanceService._calculate_payment_credits(
             db, group_id, member_ids, group_currency
         )
-        net_debts = BalanceService._combine_debts_and_payments(expense_debts, payment_credits)
+        tolerance = Decimal(str(group.get("settle_tolerance", GroupService.BASE_SETTLE_TOLERANCE)))
+        net_debts = BalanceService._combine_debts_and_payments(
+            expense_debts, payment_credits, tolerance
+        )
         conversion_warnings = expense_warnings + payment_warnings
 
         # Produce the debt list — simplified or raw
@@ -402,11 +405,14 @@ class BalanceService:
 
     @staticmethod
     def _combine_debts_and_payments(
-        debts: Dict[Tuple[int, int], Decimal], payments: Dict[Tuple[int, int], Decimal]
+        debts: Dict[Tuple[int, int], Decimal],
+        payments: Dict[Tuple[int, int], Decimal],
+        tolerance: Decimal = Decimal("0.005"),
     ) -> Dict[Tuple[int, int], Decimal]:
         """
         Combine expense debts and payment credits into net pairwise debts.
         Also consolidates bidirectional debts (A owes B and B owes A → one net debt).
+        A pair whose net is within `tolerance` (the group's settle_tolerance) is settled.
         """
         net: Dict[Tuple[int, int], Decimal] = defaultdict(Decimal)
         for key, amount in debts.items():
@@ -421,7 +427,8 @@ class BalanceService:
             if (from_user, to_user) in processed:
                 continue
             reverse = net.get((to_user, from_user), Decimal("0"))
-            net_amount = (amount - reverse).quantize(Decimal("0.01"))
+            raw = amount - reverse
+            net_amount = Decimal("0") if abs(raw) <= tolerance else raw.quantize(Decimal("0.01"))
             if net_amount > 0:
                 consolidated[(from_user, to_user)] = net_amount
             elif net_amount < 0:
