@@ -1540,6 +1540,7 @@
   "paths": {
     "/api/activity": {
       "get": {
+        "description": "Newest-first feed of my expenses and payments. Page on by passing the last item's created_at\nas `before`; a page shorter than `limit` is the end. group_id: one group (not a member \u2192 empty).",
         "operationId": "list_activity",
         "parameters": [
           {
@@ -1552,6 +1553,41 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          },
+          {
+            "in": "query",
+            "name": "group_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2147483647,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Group Id"
             }
           }
         ],

@@ -23,12 +23,45 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(flat.getByTestId('amount-value')).toHaveCSS('color', TONE_RGB.owe[theme])
 
       const makan = page.getByTestId('group-card').filter({ hasText: 'Friday Makan' })
-      await expect(makan).toContainText('last week')
-      await expect(makan.getByTestId('amount')).toContainText('all settled')
+      // A settled row on Home drops the amount column; the subtitle says it instead.
+      await expect(makan).toContainText('6 members · settled up · last week')
+      await expect(makan.getByTestId('amount')).toHaveCount(0)
 
       await expectToneColours(page, theme, ['owed', 'owe', 'brand-text'])
       if (theme === 'light') expect(await mangoOnWhite(page)).toEqual([])
       else await compareShot(page, '01D-home')
+    })
+
+    test('settled groups quiet for a week fold into one row that opens in place', async ({ page }) => {
+      const old = (id: number, name: string) =>
+        groupSummary({ id, name, my_net: '0.00', last_activity_at: hoursAgo(24 * (10 + id)) })
+      await openApp(page, {
+        theme,
+        api: {
+          ...homeApi(),
+          'GET /api/groups': groupList(
+            [old(20, 'Penang'), groupSummary(), old(21, 'Croatia'), groupSummary({ id: 22, name: 'Fresh', my_net: '0.00', last_activity_at: hoursAgo(5) })],
+            1,
+          ),
+        },
+      })
+      // Open balance first, then the recently settled group; the two quiet ones are folded away.
+      await expect(page.locator('[data-testid=group-card]:not(#settled-groups *)')).toHaveText([/Bali Trip/, /Fresh/])
+      const fold = page.getByTestId('settled-groups')
+      const toggle = page.getByTestId('settled-toggle')
+      await expect(toggle).toHaveText('2 settled groups')
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+      await expect(fold).toHaveAttribute('inert', '') // out of tab order and the a11y tree
+      await expect(fold).toHaveJSProperty('offsetHeight', 0)
+
+      await toggle.click()
+      await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+      await expect(fold).not.toHaveAttribute('inert')
+      await expect(fold.getByTestId('group-card')).toHaveText([/Penang/, /Croatia/])
+      await expect.poll(() => fold.evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThan(100)
+
+      await toggle.click()
+      await expect(fold).toHaveAttribute('inert', '')
     })
 
     test('shows the archived row with its count', async ({ page }) => {
@@ -73,16 +106,22 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page.getByTestId('standing-sub')).toHaveText("Everything's settled across 1 group.")
     })
 
-    test('activity is grouped by day and capped at five until Show more', async ({ page }) => {
+    test('activity previews five rows by day, with See all for the rest', async ({ page }) => {
       const items = Array.from({ length: 8 }, (_, i) =>
         activityItem({ id: i + 1, description: `Item ${i + 1}`, created_at: hoursAgo(i * 6) }),
       )
       await openApp(page, { theme, api: { ...homeApi(), 'GET /api/activity': items } })
       await expect(page.getByTestId('activity-row')).toHaveCount(5)
       await expect(page.getByRole('heading', { level: 3 }).first()).toHaveText('Today')
-      await page.getByTestId('activity-toggle').click()
-      await expect(page.getByTestId('activity-row')).toHaveCount(8)
-      await expect(page.getByTestId('activity-toggle')).toHaveText('Show less')
+      await page.getByTestId('activity-see-all').click()
+      await expect(page).toHaveURL(/\/activity$/)
+      await expect(page.getByRole('heading', { level: 1, name: 'Activity' })).toBeVisible()
+    })
+
+    test('five or fewer activity rows need no See all', async ({ page }) => {
+      await openApp(page, { theme, api: homeApi() })
+      await expect(page.getByTestId('activity-row').first()).toBeVisible()
+      await expect(page.getByTestId('activity-see-all')).toHaveCount(0)
     })
 
     test('Home has no back button; its main button is Add expense', async ({ page }) => {
@@ -185,4 +224,14 @@ test('tapping a group card opens Group home', async ({ page }) => {
 
   await expect(page).toHaveURL(/\/groups\/12$/)
   await expect(page.getByRole('heading', { name: 'Bali Trip' })).toBeVisible()
+})
+
+test('opening a group from Home shows its header at once, before the detail loads', async ({ page }) => {
+  await openApp(page, { api: homeApi() })
+  // Detail never answers: the header still comes from the cached Home row.
+  await page.route('**/api/groups/12', () => {})
+  await page.getByTestId('group-card').filter({ hasText: 'Bali Trip' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Bali Trip' })).toBeVisible()
+  await expect(page.getByText('5 members')).toBeVisible()
+  await expect(page.getByRole('status', { name: 'Loading' })).toBeVisible()
 })

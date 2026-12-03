@@ -12,16 +12,36 @@ export const markBack = () => {
   goingBack = true
 }
 
+const GROUP = /^\/groups\/(\d+)$/
+const LISTS = ['/', '/archived']
+/** A group list ⇄ that group's screen: the id whose name glides between its row and the header. */
+export function morphId(from: string, to: string): string | undefined {
+  const m = (LISTS.includes(from) && GROUP.exec(to)) || (LISTS.includes(to) && GROUP.exec(from))
+  return m ? m[1] : undefined
+}
+
+/** Names the group's [data-morph-id] element for this transition only, so no other navigation morphs it. */
+function nameMorph(id: string | undefined) {
+  const el = id ? document.querySelector<HTMLElement>(`[data-morph-id="${id}"]`) : null
+  el?.style.setProperty('view-transition-name', 'group-name')
+  return el
+}
+
 /** Run a navigation inside a View Transition (tokens.css draws the slide). Instant where unsupported or reduced. */
-function withTransition(update: () => void) {
+function withTransition(update: () => void, to: string) {
   const dir = goingBack ? 'back' : 'forward'
   goingBack = false
   if (typeof document.startViewTransition !== 'function' || reducedMotion()) return update()
   document.documentElement.dataset.nav = dir
-  const t = document.startViewTransition(() => flushSync(update))
+  const id = morphId(window.location.pathname, to)
+  const named = [nameMorph(id)]
+  const t = document.startViewTransition(() => {
+    flushSync(update)
+    named.push(nameMorph(id))
+  })
   // A navigation landing mid-slide skips this one; the DOM update still ran, so the rejection is noise.
   t.ready.catch(() => {})
-  t.finished.catch(() => {})
+  t.finished.catch(() => {}).finally(() => named.forEach((el) => el?.style.removeProperty('view-transition-name')))
 }
 
 /** wouter location hook: every navigate() and <Link> goes through withTransition. */
@@ -31,8 +51,9 @@ export const useTransitionLocation: BaseLocationHook = (opts?: object) => {
     (to, o) => {
       // Same path, new ?query (the expense form's Split step) is a step within one screen: no slide.
       // Input is paused during a View Transition, so this also keeps in-screen steps tappable at once.
-      if (String(to).split('?')[0] === window.location.pathname) return navigate(to, o)
-      withTransition(() => navigate(to, o))
+      const path = String(to).split('?')[0]
+      if (path === window.location.pathname) return navigate(to, o)
+      withTransition(() => navigate(to, o), path)
     },
     [navigate],
   )

@@ -62,7 +62,7 @@ for (const theme of ['light', 'dark'] as const) {
       const beach = row(page, 'Beach club')
       await expect(beach.getByText('Jun paid S$120.00 · 18 Sep')).toBeVisible()
       await expect(beach.getByText('not involved')).toBeVisible()
-      await expect(beach.getByText('—')).toBeVisible()
+      await expect(beach.getByTestId('amount')).toHaveCount(0) // not mine: no amount column, just the note
 
       await expect(page.getByTestId('main-button')).toHaveText('Add expense')
       await expect(page.getByTestId('back-button')).toBeVisible()

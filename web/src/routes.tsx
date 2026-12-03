@@ -1,4 +1,5 @@
 import { Redirect, Route, Switch } from 'wouter'
+import { ActivityScreen } from './screens/activity/ActivityScreen'
 import { Archived } from './screens/archived/Archived'
 import { BalancesScreen } from './screens/balances/BalancesScreen'
 import { AddExpenseScreen, EditExpenseScreen } from './screens/expense/ExpenseFormScreen'
@@ -32,6 +33,7 @@ export function AppRoutes() {
       <Route path="/payments/:id" component={PaymentDetailScreen} />
       <Route path="/profile" component={Profile} />
       <Route path="/archived" component={Archived} />
+      <Route path="/activity" component={ActivityScreen} />
       <Route>
         <Redirect to="/" replace />
       </Route>

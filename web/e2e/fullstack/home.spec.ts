@@ -17,8 +17,8 @@ test('Home shows seeded groups with real balances and activity', async ({ page }
   await expect(flat.getByTestId('amount')).toContainText('you owe')
   await expect(flat.getByTestId('amount')).toContainText('S$18.20')
 
-  // Home previews five rows; the seed may push these behind "Show more".
-  const more = page.getByTestId('activity-toggle')
+  // Home previews five rows; the seed may push these onto the Activity page.
+  const more = page.getByTestId('activity-see-all')
   if (await more.isVisible()) await more.click()
   await expect(page.getByTestId('activity-row').filter({ hasText: 'PUB bill' })).toContainText('you borrowed')
   await expect(page.getByTestId('activity-row').filter({ hasText: 'Chicken rice & kopi' })).toContainText('you lent')

@@ -11,7 +11,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Activity */
+        /**
+         * List Activity
+         * @description Newest-first feed of my expenses and payments. Page on by passing the last item's created_at
+         *     as `before`; a page shorter than `limit` is the end. group_id: one group (not a member → empty).
+         */
         get: operations["list_activity"];
         put?: never;
         post?: never;
@@ -917,6 +921,8 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
+                before?: string | null;
+                group_id?: number | null;
             };
             header?: never;
             path?: never;

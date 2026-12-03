@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { HandMoneyIcon, WalletIcon } from '@solar-icons/react/bold-duotone'
 import { SettingsIcon } from '@solar-icons/react/linear'
 import { Link, useLocation, useParams } from 'wouter'
@@ -17,6 +18,7 @@ import { CATEGORY_LABELS, CATEGORY_ORDER, type Category } from '../../lib/catego
 import { TONE_CLASS, heroSummary, isEmptyGroup, sectionize } from '../../lib/expenseView'
 import { formatMoney } from '../../lib/money'
 import { isNotFound } from '../../lib/notFound'
+import { qk } from '../../lib/queryKeys'
 import { useCountUp } from '../../lib/motion'
 import { haptic, useBackButton, useMainButton } from '../../lib/telegram'
 import { shortDate } from '../../lib/time'
@@ -32,6 +34,7 @@ export function GroupHome() {
   const valid = Number.isSafeInteger(groupId) && groupId > 0
   const group = useGroup(groupId, valid)
   const me = useMe()
+  const qc = useQueryClient()
   useBackButton('/')
 
   if (!valid || isNotFound(group.error)) return <NotFoundView subject="group" />
@@ -48,7 +51,20 @@ export function GroupHome() {
       />
     )
   }
-  if (!group.data || !me.data) return <LoadingView />
+  if (!group.data || !me.data) {
+    // Opened from a list: draw the header from the cached row at once, so the name has somewhere to
+    // glide to (lib/motion.ts) and the screen doesn't flash a generic skeleton.
+    const row = [false, true]
+      .flatMap((a) => qc.getQueryData<Schemas['GroupList']>(qk.groups(a))?.groups ?? [])
+      .find((g) => g.id === groupId)
+    if (!row) return <LoadingView />
+    return (
+      <Screen>
+        <GroupHeader id={row.id} name={row.name} members={row.member_count} archived={row.is_archived} />
+        <div role="status" aria-busy="true" aria-label="Loading" className="skeleton h-40 rounded-2xl bg-section" />
+      </Screen>
+    )
+  }
   return <GroupHomeLoaded g={group.data} meId={me.data.id} />
 }
 
@@ -78,13 +94,7 @@ function GroupHomeLoaded({ g, meId }: { g: Group; meId: number }) {
 
   return (
     <Screen>
-      <header className="px-1 pb-3">
-        <h1 className="font-display text-h2 break-words">{g.name}</h1>
-        <p className="text-footnote text-hint">
-          {g.member_count} {g.member_count === 1 ? 'member' : 'members'}
-          {g.is_archived && ' · Archived'}
-        </p>
-      </header>
+      <GroupHeader id={g.id} name={g.name} members={g.member_count} archived={g.is_archived} />
 
       <BalanceHero g={g} />
 
@@ -176,6 +186,21 @@ function GroupHomeLoaded({ g, meId }: { g: Group; meId: number }) {
         </>
       )}
     </Screen>
+  )
+}
+
+function GroupHeader({ id, name, members, archived }: { id: number; name: string; members: number; archived: boolean }) {
+  return (
+    <header className="px-1 pb-3">
+      {/* w-fit: the morph snapshot is the text, not the full-width line */}
+      <h1 data-morph-id={id} className="w-fit max-w-full font-display text-h2 break-words">
+        {name}
+      </h1>
+      <p className="text-footnote text-hint">
+        {members} {members === 1 ? 'member' : 'members'}
+        {archived && ' · Archived'}
+      </p>
+    </header>
   )
 }
 

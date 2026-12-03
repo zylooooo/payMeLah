@@ -211,6 +211,11 @@ input, textarea { caret-color: var(--pml-brand-text); }
 ::view-transition-new(root) { animation-name: pml-vt-over; z-index: 1; box-shadow: -10px 0 28px rgb(0 0 0 / 0.14); }
 :root[data-nav=back]::view-transition-old(root) { animation-name: pml-vt-off; z-index: 1; box-shadow: -10px 0 28px rgb(0 0 0 / 0.14); }
 :root[data-nav=back]::view-transition-new(root) { animation-name: pml-vt-back-in; z-index: 0; }
+/* Shared element (lib/motion.ts morphId): the group's name glides between its list row and the screen
+   header on the same curve as the slide. Text snapshots keep their own size and sit left-aligned, so the
+   two font sizes crossfade instead of stretching. */
+::view-transition-group(group-name) { animation-duration: 420ms; animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1); z-index: 2; }
+::view-transition-old(group-name), ::view-transition-new(group-name) { height: 100%; width: auto; object-fit: none; object-position: left center; }
 @keyframes pml-vt-over { from { translate: 100% 0; } }
 @keyframes pml-vt-under { to { translate: -30% 0; filter: brightness(0.82); } }
 @keyframes pml-vt-off { to { translate: 100% 0; } }

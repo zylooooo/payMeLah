@@ -60,3 +60,14 @@ export function shortDate(iso: string, now: Date = new Date()): string {
   if (days > 1 && days < 7) return DAYS[d.getDay()]
   return dayMonth(iso, now)
 }
+
+/** Consecutive items sharing a local calendar day, newest day first (the API already sorts). */
+export function byDay<T extends { created_at: string }>(items: T[]): [string, T[]][] {
+  const days: [string, T[]][] = []
+  for (const item of items) {
+    const day = localDate(item.created_at)
+    if (days.at(-1)?.[0] === day) days.at(-1)![1].push(item)
+    else days.push([day, [item]])
+  }
+  return days
+}

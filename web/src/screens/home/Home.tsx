@@ -1,4 +1,4 @@
-import { AltArrowRightIcon, ArchiveIcon } from '@solar-icons/react/linear'
+import { AltArrowDownIcon, AltArrowRightIcon, ArchiveIcon, CheckCircleIcon } from '@solar-icons/react/linear'
 import { Avatar } from '../../components/Avatar'
 import { Card } from '../../components/Card'
 import { PaymentRow } from '../../components/PaymentRow'
@@ -11,14 +11,15 @@ import { Link, useLocation } from 'wouter'
 import type { Schemas } from '../../lib/api'
 import { formatMoney, moneyTone, sumMoney } from '../../lib/money'
 import { useBackButton, useMainButton, useSecondaryButton } from '../../lib/telegram'
-import { localDate, shortDate } from '../../lib/time'
+import { byDay, shortDate } from '../../lib/time'
 import { ActivityRow } from './ActivityRow'
 import { AddExpenseGroupSheet } from './AddExpenseGroupSheet'
 import { FirstRun } from './FirstRun'
 import { GroupCard } from './GroupCard'
+import { splitGroups } from './splitGroups'
 import { useActivity, useGroups, useMe } from './queries'
 
-/** Rows shown before "Show more"; the API returns up to 20. */
+/** Rows Home previews; more than this (the API returns up to 20) earns a "See all" link to /activity. */
 const ACTIVITY_PREVIEW = 5
 
 // Figma Doodle/underline (node 15:2), stroked with the themed doodle ink.
@@ -74,15 +75,72 @@ function Standing({ groups }: { groups: Schemas['GroupSummary'][] }) {
   )
 }
 
-/** Consecutive items sharing a local calendar day, newest day first (the API already sorts). */
-function byDay<T extends { created_at: string }>(items: T[]): [string, T[]][] {
-  const days: [string, T[]][] = []
-  for (const item of items) {
-    const day = localDate(item.created_at)
-    if (days.at(-1)?.[0] === day) days.at(-1)![1].push(item)
-    else days.push([day, [item]])
-  }
-  return days
+/** Module-level so Back from a settled group lands on the list as it was left; a reload resets it. */
+let settledOpen = false
+
+function GroupsCard({ groups, archivedCount }: { groups: Schemas['GroupSummary'][]; archivedCount: number }) {
+  const [open, setOpen] = useState(settledOpen)
+  const { shown, folded } = splitGroups(groups)
+  return (
+    <Card className="inset-rows">
+      {shown.map((g) => (
+        <GroupCard key={g.id} group={g} flat />
+      ))}
+      {folded.length > 0 && (
+        <button
+          type="button"
+          data-testid="settled-toggle"
+          aria-expanded={open}
+          aria-controls="settled-groups"
+          onClick={() => setOpen((settledOpen = !open))}
+          className="hover-row flex min-h-11 w-full items-center gap-3 px-4 py-3 text-left"
+        >
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-tint text-brand-text">
+            <CheckCircleIcon size={20} aria-hidden />
+          </span>
+          <span className="min-w-0 flex-1 text-body">{folded.length} settled groups</span>
+          <span className={`text-hint transition-[rotate] duration-300 ease-out-expo ${open ? 'rotate-180' : ''}`}>
+            <AltArrowDownIcon size={18} aria-hidden />
+          </span>
+        </button>
+      )}
+      {folded.length > 0 && (
+        // 0fr → 1fr animates to the content's own height; inert keeps folded rows out of tab order and
+        // screen readers. Its hairline only shows once open, or it would double the archived row's.
+        <div
+          id="settled-groups"
+          data-testid="settled-groups"
+          inert={!open}
+          data-open={open}
+          className="group/fold grid grid-rows-[0fr] transition-[grid-template-rows] duration-[400ms] ease-out-expo data-[open=true]:grid-rows-[1fr] data-[open=false]:before:hidden"
+        >
+          <div className="inset-rows min-h-0 overflow-hidden">
+            {folded.map((g, i) => (
+              <div
+                key={g.id}
+                style={{ transitionDelay: open ? `${80 + i * 40}ms` : '0ms' }}
+                className="-translate-y-1.5 opacity-0 transition-[opacity,translate] duration-300 ease-out-expo group-data-[open=true]/fold:translate-y-0 group-data-[open=true]/fold:opacity-100"
+              >
+                <GroupCard group={g} flat />
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      {archivedCount > 0 && (
+        <Link href="/archived" data-testid="archived-row" className="hover-row flex min-h-11 items-center gap-3 px-4 py-3 active:opacity-80">
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-tint text-brand-text">
+            <ArchiveIcon size={20} aria-hidden />
+          </span>
+          <span className="min-w-0 flex-1 text-body">Archived groups</span>
+          <span className="text-body text-hint tabular-nums">{archivedCount}</span>
+          <span className="text-hint">
+            <AltArrowRightIcon size={18} aria-hidden />
+          </span>
+        </Link>
+      )}
+    </Card>
+  )
 }
 
 export function Home() {
@@ -93,7 +151,6 @@ export function Home() {
   const failed = me.error ?? groups.error ?? activity.error
   const [, navigate] = useLocation()
   const [picking, setPicking] = useState(false)
-  const [showAll, setShowAll] = useState(false)
   // Only once everything loaded: QueryErrorView owns the MainButton ("Try again") on error, and
   // the button must not float over LoadingView.
   const loaded = !failed && me.data && activity.data
@@ -126,8 +183,8 @@ export function Home() {
   if (groups.data.groups.length === 0 && groups.data.archived_count === 0) return <FirstRun />
 
   const { groups: active, archived_count } = groups.data
-  const hidden = activity.data.length - ACTIVITY_PREVIEW
-  const shown = showAll ? activity.data : activity.data.slice(0, ACTIVITY_PREVIEW)
+  const more = activity.data.length > ACTIVITY_PREVIEW
+  const shown = activity.data.slice(0, ACTIVITY_PREVIEW)
   return (
     <Screen>
       <div className="flex flex-col gap-7">
@@ -143,25 +200,7 @@ export function Home() {
 
         <section className="flex flex-col gap-2">
           <SectionHeader>Your groups</SectionHeader>
-          {active.length > 0 || archived_count > 0 ? (
-            <Card className="inset-rows">
-              {active.map((g) => (
-                <GroupCard key={g.id} group={g} flat />
-              ))}
-              {archived_count > 0 && (
-                <Link href="/archived" data-testid="archived-row" className="hover-row flex min-h-11 items-center gap-3 px-4 py-3 active:opacity-80">
-                  <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-tint text-brand-text">
-                    <ArchiveIcon size={20} aria-hidden />
-                  </span>
-                  <span className="min-w-0 flex-1 text-body">Archived groups</span>
-                  <span className="text-body text-hint tabular-nums">{archived_count}</span>
-                  <span className="text-hint">
-                    <AltArrowRightIcon size={18} aria-hidden />
-                  </span>
-                </Link>
-              )}
-            </Card>
-          ) : null}
+          <GroupsCard groups={active} archivedCount={archived_count} />
           {active.length === 0 && (
             <p data-testid="groups-empty" className="px-1 text-footnote text-subtitle">
               Unarchive a group or start a new one to split again.
@@ -170,7 +209,19 @@ export function Home() {
         </section>
 
         <section className="flex flex-col gap-2">
-          <SectionHeader>Recent activity</SectionHeader>
+          <div className="flex items-baseline justify-between gap-3">
+            <SectionHeader>Recent activity</SectionHeader>
+            {more && (
+              <Link
+                href="/activity"
+                data-testid="activity-see-all"
+                className="pressable -my-2 flex min-h-11 items-center gap-0.5 rounded-full px-3 text-callout text-brand-text hover:bg-brand-tint"
+              >
+                See all
+                <AltArrowRightIcon size={16} aria-hidden />
+              </Link>
+            )}
+          </div>
           {activity.data.length === 0 ? (
             <Card>
               <p data-testid="activity-empty" className="px-4 py-6 text-center text-callout text-subtitle">
@@ -193,16 +244,6 @@ export function Home() {
                   </Card>
                 </div>
               ))}
-              {hidden > 0 && (
-                <button
-                  type="button"
-                  data-testid="activity-toggle"
-                  onClick={() => setShowAll((v) => !v)}
-                  className="pressable mx-auto min-h-11 rounded-full px-4 text-callout text-brand-text hover:bg-brand-tint"
-                >
-                  {showAll ? 'Show less' : `Show ${hidden} more`}
-                </button>
-              )}
             </div>
           )}
         </section>
