@@ -445,13 +445,20 @@ class ExpenseService:
         return [expense.to_dict() for expense in expenses]
 
     @staticmethod
-    async def get_user_activity(db: AsyncSession, user_id: int, limit: int = 20) -> List[dict]:
+    async def get_user_activity(
+        db: AsyncSession,
+        user_id: int,
+        limit: int = 20,
+        before: Optional[datetime] = None,
+        group_id: Optional[int] = None,
+    ) -> List[dict]:
         """
         Newest expenses the user paid for or shares in, limited to groups they still belong to.
         my_net: + what others owe the user for it ("you lent"), - the user's share ("you borrowed").
+        before: only older than this (the activity page's cursor). group_id: one group only.
         """
         mine = aliased(ExpenseParticipant)
-        result = await db.execute(
+        query = (
             select(Expense, Group.name, User, mine.share_amount)
             .join(Group, Group.id == Expense.group_id)
             .join(
@@ -461,9 +468,14 @@ class ExpenseService:
             .outerjoin(User, User.id == Expense.payer_id)
             .outerjoin(mine, and_(mine.expense_id == Expense.id, mine.user_id == user_id))
             .where(or_(Expense.payer_id == user_id, mine.id.is_not(None)))
-            .order_by(Expense.created_at.desc())
+            .order_by(Expense.created_at.desc(), Expense.id.desc())
             .limit(limit)
         )
+        if before is not None:
+            query = query.where(Expense.created_at < before)
+        if group_id is not None:
+            query = query.where(Expense.group_id == group_id)
+        result = await db.execute(query)
         items = []
         for expense, group_name, payer, my_share in result.all():
             share = my_share or Decimal("0")

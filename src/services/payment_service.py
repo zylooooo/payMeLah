@@ -211,11 +211,12 @@ class PaymentService:
         offset: int = 0,
         group_id: Optional[int] = None,
         member_id: Optional[int] = None,
+        before: Optional[datetime] = None,
     ) -> List[dict]:
         """
         Newest payments with people and group name. group_id: one group's feed.
         member_id: payments that user paid or received, in groups they still belong to
-        (Home activity, mirroring expense activity).
+        (Home activity, mirroring expense activity). before: only older than this (activity cursor).
         """
         query = (
             select(Payment)
@@ -230,6 +231,8 @@ class PaymentService:
         )
         if group_id is not None:
             query = query.where(Payment.group_id == group_id)
+        if before is not None:
+            query = query.where(Payment.created_at < before)
         if member_id is not None:
             query = query.where(
                 Payment.group_id.in_(

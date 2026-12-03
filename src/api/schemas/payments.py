@@ -57,8 +57,8 @@ class PaymentPage(BaseModel):
 
 def merge_newest_first(*lists: list, limit: int) -> list:
     """Merge feeds that are each already newest-first (items with .created_at)."""
-    # ponytail: each source is fetched with the same limit and merged here; a SQL UNION
-    # is only worth it if Home ever pages past the first screen.
+    # ponytail: each source is fetched with the same limit (and the same `before` cursor when
+    # paging) and merged here; a SQL UNION is only worth it if pages get deep or large.
     merged = sorted(
         (item for items in lists for item in items), key=lambda i: i.created_at, reverse=True
     )
