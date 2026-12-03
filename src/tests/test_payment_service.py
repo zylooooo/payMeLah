@@ -3,6 +3,7 @@ Unit tests for PaymentService.record_payment and delete_payment.
 Tests validation rules and authorization without a real database.
 """
 
+from datetime import datetime, timezone
 from decimal import Decimal
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -333,6 +334,12 @@ class TestListPayments:
         assert "group_members.user_id = 1" in sql
         assert "payments.group_id IN" in sql
         assert f"payments.from_user_id = {PAYER_ID} OR payments.to_user_id = {PAYER_ID}" in sql
+
+    async def test_member_feed_pages_by_before(self):
+        db = self._db([])
+        when = datetime(2026, 9, 26, 8, tzinfo=timezone.utc)
+        await PaymentService.list_payments(db, limit=20, member_id=PAYER_ID, before=when)
+        assert "payments.created_at < '2026-09-26 08:00:00+00:00'" in self._sql(db)
 
     async def test_count_payments(self):
         db = AsyncMock()

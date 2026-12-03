@@ -60,4 +60,15 @@ async def test_query_scopes_to_my_groups_and_my_expenses():
     sql = str(db.execute.await_args.args[0])
     assert "group_members.user_id =" in sql  # only groups I still belong to
     assert "expenses.payer_id =" in sql and " OR " in sql  # I paid OR I'm a participant
-    assert "ORDER BY expenses.created_at DESC" in sql
+    assert "ORDER BY expenses.created_at DESC, expenses.id DESC" in sql  # stable pages
+
+
+async def test_before_and_group_id_narrow_the_query():
+    db = AsyncMock()
+    db.execute.return_value = MagicMock(all=MagicMock(return_value=[]))
+    await ExpenseService.get_user_activity(db, 1001, limit=20, before=WHEN, group_id=12)
+    sql = str(db.execute.await_args.args[0])
+    assert "expenses.created_at <" in sql
+    assert "expenses.group_id =" in sql
+    # The membership join stays, so a group I'm not in returns nothing.
+    assert "group_members.user_id =" in sql

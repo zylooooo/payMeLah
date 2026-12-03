@@ -52,7 +52,9 @@ async def test_activity_merges_payments_newest_first(svc, payments):
     assert first["from_user"]["display_name"] == "Jun"
     assert first["can_delete"] is True
     assert second["kind"] == "expense"
-    assert payments.await_args.kwargs == {"limit": 5, "member_id": 1001}
+    assert payments.await_args.kwargs == {
+        "limit": 5, "member_id": 1001, "before": None, "group_id": None
+    }
 
 
 @patch("api.routers.me.ExpenseService.get_user_activity", new_callable=AsyncMock)
@@ -67,7 +69,7 @@ async def test_activity_items(svc):
     assert first["my_net"] == "-8.10"
     assert first["payer"] == {"id": 1002, "display_name": "Mei", "username": "mei"}
     assert second["payer"] is None
-    assert svc.await_args.args[1:] == (1001, 20)
+    assert svc.await_args.args[1:] == (1001, 20, None, None)
 
 
 @patch("api.routers.me.ExpenseService.get_user_activity", new_callable=AsyncMock)
@@ -77,3 +79,28 @@ async def test_activity_limit_bounds(svc):
         assert (await c.get("/api/activity", params={"limit": 5})).status_code == 200
         assert (await c.get("/api/activity", params={"limit": 0})).status_code == 422
         assert (await c.get("/api/activity", params={"limit": 101})).status_code == 422
+
+
+@patch("api.routers.me.ExpenseService.get_user_activity", new_callable=AsyncMock)
+async def test_activity_pages_with_before_and_filters_by_group(svc, payments):
+    svc.return_value = []
+    cursor = "2026-09-26T08:00:00+00:00"
+    async with api_client(USER) as c:
+        r = await c.get("/api/activity", params={"before": cursor, "group_id": 12, "limit": 10})
+    assert r.status_code == 200
+    when = datetime(2026, 9, 26, 8, tzinfo=timezone.utc)
+    assert svc.await_args.args[1:] == (1001, 10, when, 12)
+    assert payments.await_args.kwargs == {
+        "limit": 10, "member_id": 1001, "before": when, "group_id": 12
+    }
+
+
+@patch("api.routers.me.ExpenseService.get_user_activity", new_callable=AsyncMock)
+async def test_activity_rejects_bad_cursor_and_group(svc):
+    svc.return_value = []
+    async with api_client(USER) as c:
+        # A cursor without an offset is ambiguous against timestamptz: refused, never guessed.
+        assert (await c.get("/api/activity", params={"before": "2026-09-26T08:00:00"})).status_code == 422
+        assert (await c.get("/api/activity", params={"before": "yesterday"})).status_code == 422
+        assert (await c.get("/api/activity", params={"group_id": 0})).status_code == 422
+        assert (await c.get("/api/activity", params={"group_id": 2**31})).status_code == 422
