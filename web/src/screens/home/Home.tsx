@@ -13,7 +13,7 @@ import { formatMoney, moneyTone, sumMoney } from '../../lib/money'
 import { useBackButton, useMainButton, useSecondaryButton } from '../../lib/telegram'
 import { byDay, shortDate } from '../../lib/time'
 import { ActivityRow } from './ActivityRow'
-import { AddExpenseGroupSheet } from './AddExpenseGroupSheet'
+import { GroupPickerSheet } from '../../components/GroupPickerSheet'
 import { FirstRun } from './FirstRun'
 import { GroupCard } from './GroupCard'
 import { splitGroups } from './splitGroups'
@@ -248,7 +248,13 @@ export function Home() {
           )}
         </section>
       </div>
-      <AddExpenseGroupSheet groups={activeGroups} open={picking} onOpenChange={setPicking} />
+      <GroupPickerSheet
+        groups={activeGroups}
+        open={picking}
+        onOpenChange={setPicking}
+        title="Add to which group?"
+        onPick={(id) => navigate(`/groups/${id}/expenses/new`)}
+      />
     </Screen>
   )
 }

@@ -1,10 +1,12 @@
+import { AltArrowDownIcon, CloseCircleIcon } from '@solar-icons/react/linear'
 import { useEffect, useRef, useState } from 'react'
 import { Card } from '../../components/Card'
+import { GroupPickerSheet } from '../../components/GroupPickerSheet'
 import { PaymentRow } from '../../components/PaymentRow'
 import { QueryErrorView } from '../../components/QueryErrorView'
 import { Screen } from '../../components/Screen'
 import { haptic, useBackButton } from '../../lib/telegram'
-import { byDay, shortDate } from '../../lib/time'
+import { byDay, shortDate, timeAgo } from '../../lib/time'
 import { ActivityRow } from '../home/ActivityRow'
 import { useActivityFeed, useGroups, useMe } from '../home/queries'
 
@@ -14,6 +16,7 @@ export function ActivityScreen() {
   const me = useMe()
   const groups = useGroups(false)
   const [groupId, setGroupId] = useState<number>()
+  const [picking, setPicking] = useState(false)
   const feed = useActivityFeed(groupId)
   const end = useRef<HTMLDivElement>(null)
   const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = feed
@@ -30,29 +33,49 @@ export function ActivityScreen() {
 
   if (me.error) return <QueryErrorView error={me.error} subject="your activity" onRetry={() => void me.refetch()} />
   const items = feed.data?.pages.flat() ?? []
-  const chip = (active: boolean) =>
-    `hover-fill pressable flex h-9 max-w-48 shrink-0 items-center rounded-full px-3 text-callout ${active ? 'bg-text text-bg' : 'bg-section text-text'}`
   const pick = (id?: number) => {
     haptic.selection()
     setGroupId(id)
+    setPicking(false)
   }
-  const activeGroups = groups.data?.groups ?? []
+  // Most recently active first: the group you want is usually near the top.
+  const activeGroups = [...(groups.data?.groups ?? [])].sort((a, b) => Date.parse(b.last_activity_at) - Date.parse(a.last_activity_at))
+  const picked = activeGroups.find((g) => g.id === groupId)
 
   return (
     <Screen>
       <h1 className="px-1 font-display text-h2">Activity</h1>
       {activeGroups.length > 1 && (
-        <div role="group" aria-label="Filter by group" className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none]">
-          <button type="button" aria-pressed={groupId === undefined} className={chip(groupId === undefined)} onClick={() => pick()}>
-            All groups
-          </button>
-          {activeGroups.map((g) => (
-            <button key={g.id} type="button" aria-pressed={groupId === g.id} className={chip(groupId === g.id)} onClick={() => pick(g.id)}>
-              <span className="truncate">{g.name}</span>
+        <div className="mt-3 flex">
+          <div className={`flex h-9 max-w-full items-center rounded-full text-callout ${picked ? 'bg-text text-bg' : 'bg-section text-text'}`}>
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              aria-label={`Filter by group: ${picked?.name ?? 'All groups'}`}
+              className={`hover-fill pressable flex h-full min-w-0 items-center gap-1 rounded-full pl-3.5 ${picked ? 'pr-1' : 'pr-3'}`}
+              onClick={() => setPicking(true)}
+            >
+              <span className="truncate">{picked?.name ?? 'All groups'}</span>
+              {!picked && <AltArrowDownIcon size={16} aria-hidden className="shrink-0" />}
             </button>
-          ))}
+            {picked && (
+              <button type="button" aria-label="Show all groups" className="pressable flex size-9 shrink-0 items-center justify-center rounded-full" onClick={() => pick()}>
+                <CloseCircleIcon size={18} aria-hidden />
+              </button>
+            )}
+          </div>
         </div>
       )}
+      <GroupPickerSheet
+        groups={activeGroups}
+        open={picking}
+        onOpenChange={setPicking}
+        title="Filter by group"
+        allLabel="All groups"
+        value={groupId}
+        onPick={pick}
+        subtitle={(g) => `Active ${timeAgo(g.last_activity_at)}`}
+      />
 
       {feed.isError && !feed.data ? (
         <p role="alert" className="px-4 py-10 text-center text-callout text-subtitle">

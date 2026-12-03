@@ -69,12 +69,15 @@ test('a failed older page keeps the rows and offers Try again', async ({ page })
   await expect(page.getByTestId('activity-row').filter({ hasText: 'Oldest one' })).toBeVisible()
 })
 
-test('group chips filter the feed by group', async ({ page }) => {
+test('the group filter opens a sheet, filters the feed, and clears back to all', async ({ page }) => {
   await openApp(page, {
     path: '/activity',
     api: {
       'GET /api/me': me(),
-      'GET /api/groups': groupList([groupSummary(), groupSummary({ id: 14, name: 'Flat 12-34' })]),
+      'GET /api/groups': groupList([
+        groupSummary({ last_activity_at: hoursAgo(30) }),
+        groupSummary({ id: 14, name: 'Flat 12-34', last_activity_at: hoursAgo(2) }),
+      ]),
       'GET /api/activity': [activityItem()],
     },
   })
@@ -86,9 +89,28 @@ test('group chips filter the feed by group', async ({ page }) => {
   })
   await page.reload()
   await expect(page.getByTestId('activity-row')).toHaveCount(1)
-  await expect(page.getByRole('button', { name: 'All groups' })).toHaveAttribute('aria-pressed', 'true')
-  await page.getByRole('button', { name: 'Flat 12-34' }).click()
-  await expect(page.getByRole('button', { name: 'Flat 12-34' })).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('button', { name: 'Filter by group: All groups' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Filter by group' })
+  // Most recently active first, after the All row.
+  await expect(sheet.getByRole('button')).toHaveText([/All groups/, /Flat 12-34/, /Bali Trip/])
+  await expect(sheet.getByRole('button', { name: /All groups/ })).toHaveAttribute('aria-current', 'true')
+  await expect(sheet.getByRole('searchbox')).toHaveCount(0) // two groups need no search
+  await sheet.getByRole('button', { name: /Flat 12-34/ }).click()
+  await expect(sheet).toBeHidden()
   await expect(page.getByTestId('activity-empty')).toHaveText('Nothing in this group yet.')
   expect(asked).toEqual(['14'])
+  await page.getByRole('button', { name: 'Show all groups' }).click()
+  await expect(page.getByTestId('activity-row')).toHaveCount(1)
+  await expect(page.getByRole('button', { name: 'Filter by group: All groups' })).toBeVisible()
+})
+
+test('many groups get a search box in the filter sheet', async ({ page }) => {
+  const groups = Array.from({ length: 10 }, (_, i) => groupSummary({ id: 30 + i, name: i === 7 ? 'Penang <3' : `Trip ${i}` }))
+  await openApp(page, { path: '/activity', api: { ...homeApi(), 'GET /api/groups': groupList(groups) } })
+  await page.getByRole('button', { name: 'Filter by group: All groups' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Filter by group' })
+  await sheet.getByRole('searchbox', { name: 'Search groups' }).fill('pen')
+  await expect(sheet.getByRole('button')).toHaveText([/Penang <3/])
+  await sheet.getByRole('searchbox').fill('zzz')
+  await expect(sheet.getByText('No group matches “zzz”.')).toBeVisible()
 })
