@@ -54,3 +54,33 @@ def test_create_purges_expired_tokens_of_other_users():
     pending.create(1002, PAYLOAD, now=T0)
     pending.create(1001, PAYLOAD, now=T0 + pending.TTL_SECONDS + 1)
     assert len(pending._pending) == 1
+
+
+def test_request_id_is_int32_and_only_matches_its_creator():
+    token = pending.create(1001, PAYLOAD, now=T0)
+    rid = pending.request_id(token)
+    assert 0 < rid < 2**31
+    assert pending.token_for_request(1001, rid) == token
+    assert pending.token_for_request(1002, rid) is None
+
+
+def test_replacing_a_token_drops_its_request_id():
+    first = pending.create(1001, PAYLOAD, now=T0)
+    rid = pending.request_id(first)
+    pending.create(1001, PAYLOAD, now=T0 + 1)
+    assert pending.token_for_request(1001, rid) is None
+
+
+def test_status_follows_claim_release_and_finish():
+    token = pending.create(1001, PAYLOAD, now=T0)
+    assert pending.status(token, 1001, now=T0) == (pending.PENDING, None)
+    assert pending.status(token, 1002, now=T0) is None  # someone else's
+    pending.pop(token, 1001, now=T0)
+    assert pending.status(token, 1001, now=T0) == (pending.WORKING, None)
+    assert pending.pop(token, 1001, now=T0) is None  # claimed: no second claim
+    pending.release(token, pending.NEEDS_BOT, now=T0)
+    assert pending.pop(token, 1001, now=T0) == PAYLOAD  # released: claimable again
+    pending.finish(token, 12)
+    assert pending.status(token, 1001, now=T0) == (pending.CREATED, 12)
+    assert pending.pop(token, 1001, now=T0) is None  # done
+    assert pending.status(token, 1001, now=T0 + pending.TTL_SECONDS + 1) is None  # expired

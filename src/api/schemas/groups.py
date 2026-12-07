@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel
 
@@ -62,7 +63,16 @@ class PendingGroupIn(StrictModel):
 
 
 class PendingGroupOut(BaseModel):
+    token: str
     startgroup_url: str
+    # For WebApp.requestChat (Bot API 9.6). None if Telegram refused to prepare the button:
+    # the Mini App then uses startgroup_url.
+    chat_button_id: str | None
+
+
+class PendingGroupStatusOut(BaseModel):
+    status: Literal["pending", "working", "created", "needs_bot", "failed"]
+    group_id: int | None
 
 
 class InvitePreviewOut(BaseModel):

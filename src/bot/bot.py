@@ -20,6 +20,7 @@ from bot.handlers import (
     profile_command,
     start_command,
 )
+from bot.handlers.pending_group_handler import create_chat_shared_handler
 from config import BOT_API_TOKEN
 
 logger = logging.getLogger(__name__)
@@ -50,6 +51,8 @@ def build_application(use_webhook: bool) -> Application:
     app.add_handler(create_group_callback_handler())
     app.add_handler(create_expense_view_callback_handler())
     app.add_handler(create_balance_callback_handler())
+    # Mini App chat picker result (requestChat); no other handler matches service messages.
+    app.add_handler(create_chat_shared_handler())
 
     app.add_error_handler(_error_handler)
     logger.info("Bot handlers registered")

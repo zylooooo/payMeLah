@@ -1,4 +1,7 @@
+import logging
+
 from fastapi import APIRouter, BackgroundTasks
+from telegram import Bot
 
 from api import pending
 from api.deps import CurrentUser, DbSession, Member, TgBot
@@ -13,12 +16,14 @@ from api.schemas.groups import (
     InvitePreviewOut,
     PendingGroupIn,
     PendingGroupOut,
+    PendingGroupStatusOut,
 )
 from bot.utils import get_display_name, h
 from bot.utils.telegram_chat import get_telegram_group_member_ids, joined_text
 from config import BOT_NAME
 from services import BalanceService, ExpenseService, GroupService, PaymentService
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["groups"])
 
 
@@ -35,10 +40,45 @@ async def list_groups(user: CurrentUser, db: DbSession, archived: bool = False) 
 
 
 @router.post("/groups/pending", response_model=PendingGroupOut)
-async def create_pending_group(body: PendingGroupIn, user: CurrentUser) -> PendingGroupOut:
-    """Spec 3.5 step 1. The bot creates the group when /start cg_<token> arrives in the picked chat."""
+async def create_pending_group(body: PendingGroupIn, user: CurrentUser, bot: TgBot) -> PendingGroupOut:
+    """Spec 3.5 step 1. The bot creates the group when the creator picks a chat: via the Mini App
+    chat picker (chat_shared) or, as a fallback, the startgroup link (/start cg_<token>)."""
     token = pending.create(user["id"], body.model_dump())
-    return PendingGroupOut(startgroup_url=f"https://t.me/{BOT_NAME}?startgroup=cg_{token}")
+    return PendingGroupOut(
+        token=token,
+        startgroup_url=f"https://t.me/{BOT_NAME}?startgroup=cg_{token}",
+        chat_button_id=await _prepare_chat_button(bot, user["id"], pending.request_id(token)),
+    )
+
+
+async def _prepare_chat_button(bot: Bot | None, user_id: int, request_id: int) -> str | None:
+    """Bot API 9.6 savePreparedKeyboardButton (PTB 22.5 predates it, hence do_api_request)."""
+    if bot is None:
+        return None
+    try:
+        result = await bot.do_api_request(
+            "savePreparedKeyboardButton",
+            api_kwargs={
+                "user_id": user_id,
+                "button": {
+                    "text": "Pick a group",
+                    "request_chat": {"request_id": request_id, "chat_is_channel": False},
+                },
+            },
+        )
+        return result["id"]
+    except Exception as e:
+        logger.warning(f"Could not prepare the chat picker for user {user_id}: {e}")
+        return None
+
+
+@router.get("/groups/pending/{token}", response_model=PendingGroupStatusOut)
+async def get_pending_group(token: str, user: CurrentUser) -> PendingGroupStatusOut:
+    """Polled by the Mini App after the chat picker closes. Only the creator can see it."""
+    found = pending.status(token, user["id"])
+    if found is None:
+        raise not_found("Pending group not found")
+    return PendingGroupStatusOut(status=found[0], group_id=found[1])
 
 
 @router.get("/groups/{group_id}", response_model=GroupDetail)

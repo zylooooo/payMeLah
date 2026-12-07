@@ -27,6 +27,8 @@ async def test_create_pending_group_returns_startgroup_url_bound_to_caller():
     prefix = f"https://t.me/{BOT_NAME}?startgroup=cg_"
     assert url.startswith(prefix)
     token = url.removeprefix(prefix)
+    assert r.json()["token"] == token
+    assert r.json()["chat_button_id"] is None  # no bot in tests: Mini App uses startgroup_url
     assert pending.pop(token, 1002) is None  # not the caller
     assert pending.pop(token, 1001) == {
         "name": "Bali Trip",
@@ -214,3 +216,38 @@ async def test_join_group_with_bot_disabled_fails_closed_403():
             r = await client.post("/api/groups/12/join")
     assert r.status_code == 403
     assert join.await_args.args[3] == []
+
+
+async def test_prepare_chat_button_asks_telegram_for_a_group_picker_bound_to_the_user():
+    from api.routers.groups import _prepare_chat_button
+
+    bot = AsyncMock()
+    bot.do_api_request.return_value = {"id": "btn42"}
+    assert await _prepare_chat_button(bot, 1001, 777) == "btn42"
+    endpoint = bot.do_api_request.await_args.args[0]
+    kwargs = bot.do_api_request.await_args.kwargs["api_kwargs"]
+    assert endpoint == "savePreparedKeyboardButton"
+    assert kwargs["user_id"] == 1001
+    assert kwargs["button"]["request_chat"] == {"request_id": 777, "chat_is_channel": False}
+
+
+async def test_prepare_chat_button_failure_falls_back_to_none():
+    from api.routers.groups import _prepare_chat_button
+
+    bot = AsyncMock()
+    bot.do_api_request.side_effect = RuntimeError("Bad Request: method not found")
+    assert await _prepare_chat_button(bot, 1001, 777) is None
+    assert await _prepare_chat_button(None, 1001, 777) is None
+
+
+async def test_pending_status_is_visible_only_to_its_creator():
+    token = pending.create(1001, {"name": "x"})
+    async with api_client() as c:  # USER is 1001
+        r = await c.get(f"/api/groups/pending/{token}")
+    assert r.status_code == 200
+    assert r.json() == {"status": "pending", "group_id": None}
+    other = pending.create(1002, {"name": "y"})
+    async with api_client() as c:
+        r = await c.get(f"/api/groups/pending/{other}")
+        assert r.status_code == 404
+        assert (await c.get("/api/groups/pending/nope")).status_code == 404
