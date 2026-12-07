@@ -23,12 +23,16 @@ import {
   themeParams,
   viewport,
 } from '@tma.js/sdk-react'
+// Raw bridge call: the SDK's postEvent refuses methods it doesn't know (requestChat is newer than it).
+import { postEvent as rawPostEvent } from '@tma.js/bridge'
 
 declare global {
   interface Window {
     __PML_THEME__?: 'light' | 'dark'
     __PML_INIT_DATA__?: string
     __PML_START_PARAM__?: string
+    __PML_TG_VERSION__?: string // Playwright: pretend to be this Telegram client version
+    __PML_REQUEST_CHAT__?: 'sent' | 'cancelled' | 'error' // Playwright: the mock chat picker's outcome
   }
 }
 
@@ -116,7 +120,7 @@ function installMock(): void {
       tgWebAppThemeParams: theme,
       tgWebAppData: signed ? new URLSearchParams(signed) : unsigned,
       tgWebAppStartParam: window.__PML_START_PARAM__,
-      tgWebAppVersion: '8.0',
+      tgWebAppVersion: window.__PML_TG_VERSION__ ?? '8.0',
       tgWebAppPlatform: 'tdesktop',
     },
     onEvent(e) {
@@ -126,6 +130,16 @@ function installMock(): void {
           height: window.innerHeight, width: window.innerWidth, is_expanded: true, is_state_stable: true,
         })
       if (e.name === 'web_app_request_safe_area') return emitEvent('safe_area_changed', noInsets)
+      if ((e.name as string) === 'web_app_request_chat') {
+        ;(window as unknown as { __chatRequests?: unknown[] }).__chatRequests = [
+          ...((window as unknown as { __chatRequests?: unknown[] }).__chatRequests ?? []),
+          (e as unknown as { params: unknown }).params,
+        ]
+        const outcome = window.__PML_REQUEST_CHAT__ ?? 'sent'
+        return outcome === 'sent'
+          ? emitEvent('requested_chat_sent', undefined)
+          : emitEvent('requested_chat_failed', { error: outcome === 'cancelled' ? 'USER_DECLINED' : 'UNKNOWN_ERROR' })
+      }
       // Room for the mock header bar below, like Telegram's own header in fullscreen.
       if (e.name === 'web_app_request_content_safe_area') return emitEvent('content_safe_area_changed', { ...noInsets, top: MOCK_HEADER_PX })
     },
@@ -338,6 +352,45 @@ export const haptic = {
   selection() {
     if (!isMockEnv() && hapticFeedback.selectionChanged.isAvailable()) hapticFeedback.selectionChanged()
   },
+}
+
+/** True when this Telegram client has WebApp.requestChat (Bot API 9.6+). */
+export function supportsRequestChat(): boolean {
+  try {
+    const [major, minor] = String(retrieveLaunchParams().tgWebAppVersion).split('.').map(Number)
+    return major > 9 || (major === 9 && (minor ?? 0) >= 6)
+  } catch {
+    return false
+  }
+}
+
+export type RequestChatResult = { ok: true } | { ok: false; error?: string }
+
+/**
+ * WebApp.requestChat (Bot API 9.6): Telegram's chat picker over the Mini App. `ok` means the
+ * pick was sent to the bot as a chat_shared message; the bot does the rest. Mirrors the official
+ * telegram-web-app.js (web_app_request_chat → requested_chat_sent | requested_chat_failed).
+ */
+export function requestChat(buttonId: string, timeoutMs = 120_000): Promise<RequestChatResult> {
+  return new Promise((resolve) => {
+    const listen = on as unknown as (event: string, fn: (payload: unknown) => void) => () => void
+    const finish = (result: RequestChatResult) => {
+      clearTimeout(timer)
+      offs.forEach((off) => off())
+      resolve(result)
+    }
+    // A client that claims 9.6 but ignores the call would otherwise leave Create spinning forever.
+    const timer = setTimeout(() => finish({ ok: false, error: 'TIMEOUT' }), timeoutMs)
+    const offs = [
+      listen('requested_chat_sent', () => finish({ ok: true })),
+      listen('requested_chat_failed', (p) => finish({ ok: false, error: (p as { error?: string } | undefined)?.error })),
+    ]
+    try {
+      ;(rawPostEvent as unknown as (method: string, params: object) => void)('web_app_request_chat', { req_id: buttonId })
+    } catch (e) {
+      finish({ ok: false, error: String(e) })
+    }
+  })
 }
 
 export function openLink(url: string): void {

@@ -89,9 +89,30 @@ export interface paths {
         put?: never;
         /**
          * Create Pending Group
-         * @description Spec 3.5 step 1. The bot creates the group when /start cg_<token> arrives in the picked chat.
+         * @description Spec 3.5 step 1. The bot creates the group when the creator picks a chat: via the Mini App
+         *     chat picker (chat_shared) or, as a fallback, the startgroup link (/start cg_<token>).
          */
         post: operations["create_pending_group"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/groups/pending/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Pending Group
+         * @description Polled by the Mini App after the chat picker closes. Only the creator can see it.
+         */
+        get: operations["get_pending_group"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -863,8 +884,22 @@ export interface components {
         };
         /** PendingGroupOut */
         PendingGroupOut: {
+            /** Chat Button Id */
+            chat_button_id: string | null;
             /** Startgroup Url */
             startgroup_url: string;
+            /** Token */
+            token: string;
+        };
+        /** PendingGroupStatusOut */
+        PendingGroupStatusOut: {
+            /** Group Id */
+            group_id: number | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "working" | "created" | "needs_bot" | "failed";
         };
         /** RoleIn */
         RoleIn: {
@@ -1127,6 +1162,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PendingGroupOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_pending_group: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PendingGroupStatusOut"];
                 };
             };
             /** @description Validation Error */

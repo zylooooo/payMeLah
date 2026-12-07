@@ -1385,15 +1385,64 @@
       },
       "PendingGroupOut": {
         "properties": {
+          "chat_button_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chat Button Id"
+          },
           "startgroup_url": {
             "title": "Startgroup Url",
+            "type": "string"
+          },
+          "token": {
+            "title": "Token",
             "type": "string"
           }
         },
         "required": [
-          "startgroup_url"
+          "token",
+          "startgroup_url",
+          "chat_button_id"
         ],
         "title": "PendingGroupOut",
+        "type": "object"
+      },
+      "PendingGroupStatusOut": {
+        "properties": {
+          "group_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Id"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "working",
+              "created",
+              "needs_bot",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "group_id"
+        ],
+        "title": "PendingGroupStatusOut",
         "type": "object"
       },
       "RoleIn": {
@@ -1864,7 +1913,7 @@
     },
     "/api/groups/pending": {
       "post": {
-        "description": "Spec 3.5 step 1. The bot creates the group when /start cg_<token> arrives in the picked chat.",
+        "description": "Spec 3.5 step 1. The bot creates the group when the creator picks a chat: via the Mini App\nchat picker (chat_shared) or, as a fallback, the startgroup link (/start cg_<token>).",
         "operationId": "create_pending_group",
         "requestBody": {
           "content": {
@@ -1899,6 +1948,49 @@
           }
         },
         "summary": "Create Pending Group",
+        "tags": [
+          "groups"
+        ]
+      }
+    },
+    "/api/groups/pending/{token}": {
+      "get": {
+        "description": "Polled by the Mini App after the chat picker closes. Only the creator can see it.",
+        "operationId": "get_pending_group",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PendingGroupStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Pending Group",
         "tags": [
           "groups"
         ]

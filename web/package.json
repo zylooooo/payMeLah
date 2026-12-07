@@ -21,6 +21,7 @@
     "@fontsource-variable/inter": "^5.3.0",
     "@solar-icons/react": "^2.3.2",
     "@tanstack/react-query": "^5.104.0",
+    "@tma.js/bridge": "^2.3.3",
     "@tma.js/sdk-react": "^3.0.23",
     "openapi-fetch": "^0.17.0",
     "react": "^19.2.8",

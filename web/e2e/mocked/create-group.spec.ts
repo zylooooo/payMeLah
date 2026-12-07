@@ -1,7 +1,9 @@
-import { groupList, homeApi, me } from '../support/fixtures'
+import { expensePage, groupDetail, groupList, homeApi, me, paymentPage } from '../support/fixtures'
 import { expect, openApp, test } from '../support/test'
 
-const PENDING = { startgroup_url: 'https://t.me/payMeLahzDevBot?startgroup=cg_tok123' }
+// chat_button_id null: Telegram couldn't prepare the in-app picker, so the startgroup link is used.
+const PENDING = { token: 'tok123', startgroup_url: 'https://t.me/payMeLahzDevBot?startgroup=cg_tok123', chat_button_id: null }
+const PICKER = { ...PENDING, chat_button_id: 'btn42' }
 
 for (const theme of ['light', 'dark'] as const) {
   test.describe(`create group (${theme})`, () => {
@@ -111,3 +113,89 @@ for (const theme of ['light', 'dark'] as const) {
     })
   })
 }
+
+// Telegram 9.6+: the in-app chat picker (requestChat). Bot replies are mocked via the status poll.
+test.describe('create group via the in-app chat picker', () => {
+  const opened = (page: import('@playwright/test').Page) =>
+    page.evaluate(() => (window as unknown as { __opened?: string[] }).__opened ?? [])
+  const chatRequests = (page: import('@playwright/test').Page) =>
+    page.evaluate(() => (window as unknown as { __chatRequests?: unknown[] }).__chatRequests ?? [])
+
+  async function submit(
+    page: import('@playwright/test').Page,
+    outcome: 'sent' | 'cancelled' | 'error',
+    api: Record<string, unknown> = {},
+    version = '9.6',
+  ) {
+    await page.addInitScript(
+      ({ version, outcome }) => {
+        Object.assign(window, { __PML_TG_VERSION__: version, __PML_REQUEST_CHAT__: outcome })
+        window.open = ((url: string) => {
+          const w = window as unknown as { __opened?: string[] }
+          w.__opened = [...(w.__opened ?? []), url]
+          return null
+        }) as typeof window.open
+      },
+      { version, outcome },
+    )
+    await openApp(page, { path: '/groups/new', api: { ...homeApi(), 'POST /api/groups/pending': PICKER, ...api } })
+    await page.getByRole('textbox', { name: 'Group name' }).fill('Bali Trip')
+    await page.getByTestId('main-button').click()
+  }
+
+  test('bot already in the picked chat: opens the new group', async ({ page }) => {
+    await submit(page, 'sent', {
+      'GET /api/groups/pending/tok123': { status: 'created', group_id: 12 },
+      'GET /api/groups/12': groupDetail(),
+      'GET /api/groups/12/expenses*': expensePage([]),
+      'GET /api/groups/12/payments*': paymentPage([]),
+    })
+    await expect(page).toHaveURL(/\/groups\/12$/)
+    expect(await chatRequests(page)).toEqual([{ req_id: 'btn42' }])
+    expect(await opened(page)).toEqual([])
+  })
+
+  test('bot not in the picked chat: falls back to the add-bot link', async ({ page }) => {
+    await submit(page, 'sent', { 'GET /api/groups/pending/tok123': { status: 'needs_bot', group_id: null } })
+    await expect(page).toHaveURL(/\/$/)
+    expect(await opened(page)).toEqual([PICKER.startgroup_url])
+  })
+
+  test('bot failed to create it: shows an error and Create works again', async ({ page }) => {
+    await submit(page, 'sent', { 'GET /api/groups/pending/tok123': { status: 'failed', group_id: null } })
+    await expect(page.getByRole('alert')).toContainText('Please try again')
+    await expect(page).toHaveURL(/\/groups\/new$/)
+    await expect(page.getByTestId('main-button')).toBeEnabled()
+  })
+
+  test('server forgot the token while polling: goes Home, no error, no second link', async ({ page }) => {
+    await submit(page, 'sent', {
+      'GET /api/groups/pending/tok123': { status: 404, body: { error: { code: 'not_found', message: 'Pending group not found', details: null } } },
+    })
+    await expect(page).toHaveURL(/\/$/)
+    expect(await opened(page)).toEqual([])
+  })
+
+  test('closing the picker stays on the form and Create works again', async ({ page }) => {
+    await submit(page, 'cancelled')
+    await expect(page.getByTestId('main-button')).toBeEnabled()
+    await expect(page).toHaveURL(/\/groups\/new$/)
+    expect(await chatRequests(page)).toHaveLength(1)
+    expect(await opened(page)).toEqual([])
+    await page.getByTestId('main-button').click() // the tap guard was reset
+    await expect.poll(() => chatRequests(page)).toHaveLength(2)
+  })
+
+  test('a broken picker falls back to the add-bot link', async ({ page }) => {
+    await submit(page, 'error')
+    await expect(page).toHaveURL(/\/$/)
+    expect(await opened(page)).toEqual([PICKER.startgroup_url])
+  })
+
+  test('older Telegram (< 9.6) uses the add-bot link straight away', async ({ page }) => {
+    await submit(page, 'sent', {}, '9.5')
+    await expect(page).toHaveURL(/\/$/)
+    expect(await chatRequests(page)).toEqual([])
+    expect(await opened(page)).toEqual([PICKER.startgroup_url])
+  })
+})
