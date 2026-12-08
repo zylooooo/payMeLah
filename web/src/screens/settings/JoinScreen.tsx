@@ -64,7 +64,9 @@ function Invite({ invite }: { invite: Schemas['InvitePreviewOut'] }) {
       }
       haptic.notify('error')
       setError(
-        e instanceof ApiError && e.code === 'forbidden'
+        // The API answers 404 (not 403) when you're not in the chat, so ids can't be probed;
+        // the preview already loaded, so here it means you left the chat since.
+        e instanceof ApiError && e.code === 'not_found'
           ? 'You need to be in the group’s Telegram chat first. Ask someone there to add you.'
           : e.message,
       )

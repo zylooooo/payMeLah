@@ -186,11 +186,12 @@ async def test_join_group_success_posts_the_join_message():
     assert buttons[0][0] == "Open Bali Trip" and buttons[0][1].endswith("?startapp=g12")
 
 
-async def test_join_group_not_in_chat_403():
+async def test_join_group_not_in_chat_is_indistinguishable_from_missing():
     denied = AsyncMock(side_effect=UnauthorizedGroupJoinException("not in chat"))
     r, join, notify = await _join(join=denied, chat_ids=None)
-    assert r.status_code == 403
-    assert r.json()["error"]["code"] == "forbidden"
+    missing, _, _ = await _join(group=None)
+    assert r.status_code == 404
+    assert r.json() == missing.json()  # no existence oracle
     assert join.await_args.args[3] == []  # None from the helper becomes "no verified ids"
     notify.assert_not_called()
 
@@ -203,7 +204,7 @@ async def test_join_group_already_member_409():
     notify.assert_not_called()
 
 
-async def test_join_group_with_bot_disabled_fails_closed_403():
+async def test_join_group_with_bot_disabled_fails_closed_404():
     """Real helper + app.state.bot None: can't verify the chat, so the service refuses."""
     with (
         patch(f"{GROUPS}.GroupService.get_group_by_id", AsyncMock(return_value=group_row())),
@@ -214,7 +215,7 @@ async def test_join_group_with_bot_disabled_fails_closed_403():
     ):
         async with api_client(user=OTHER_TG) as client:
             r = await client.post("/api/groups/12/join")
-    assert r.status_code == 403
+    assert r.status_code == 404
     assert join.await_args.args[3] == []
 
 

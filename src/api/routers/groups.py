@@ -22,6 +22,7 @@ from bot.utils import get_display_name, h
 from bot.utils.telegram_chat import get_telegram_group_member_ids, joined_text
 from config import BOT_NAME
 from services import BalanceService, ExpenseService, GroupService, PaymentService
+from shared import UnauthorizedGroupJoinException
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["groups"])
@@ -40,7 +41,9 @@ async def list_groups(user: CurrentUser, db: DbSession, archived: bool = False) 
 
 
 @router.post("/groups/pending", response_model=PendingGroupOut)
-async def create_pending_group(body: PendingGroupIn, user: CurrentUser, bot: TgBot) -> PendingGroupOut:
+async def create_pending_group(
+    body: PendingGroupIn, user: CurrentUser, bot: TgBot
+) -> PendingGroupOut:
     """Spec 3.5 step 1. The bot creates the group when the creator picks a chat: via the Mini App
     chat picker (chat_shared) or, as a fallback, the startgroup link (/start cg_<token>)."""
     token = pending.create(user["id"], body.model_dump())
@@ -175,7 +178,10 @@ async def join_group(
     if not group:
         raise not_found()
     chat_ids = await get_telegram_group_member_ids(bot, group["telegram_chat_id"], user["id"])
-    await GroupService.join_group(db, group_id, user, chat_ids or [])
+    try:
+        await GroupService.join_group(db, group_id, user, chat_ids or [])
+    except UnauthorizedGroupJoinException:
+        raise not_found() from None  # same 404 as a missing group, so ids can't be probed
     text = joined_text(get_display_name(user), h(group["name"]))
     buttons = [(f"Open {group['name']}", startapp_url(f"g{group_id}"))]
     background_tasks.add_task(notify_group, bot, group["telegram_chat_id"], text, buttons)

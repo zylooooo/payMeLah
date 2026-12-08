@@ -71,7 +71,7 @@ for (const theme of ['light', 'dark'] as const) {
     })
 
     test('join refused (left the chat since): explains why', async ({ page }) => {
-      await openApp(page, { theme, path: '/join/12', api: api({ 'POST /api/groups/12/join': err(403, 'forbidden', 'not in chat') }) })
+      await openApp(page, { theme, path: '/join/12', api: api({ 'POST /api/groups/12/join': err(404, 'not_found', 'Not found') }) })
       await page.getByTestId('main-button').click()
       await expect(page.getByRole('alert')).toHaveText('You need to be in the group’s Telegram chat first. Ask someone there to add you.')
       await expect(page).toHaveURL(/\/join\/12$/)
