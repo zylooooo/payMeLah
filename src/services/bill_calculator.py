@@ -1,0 +1,222 @@
+"""Bill calculator maths: Python twin of web/src/lib/billMath.ts (shared case table: calcCases.json).
+
+Expressions are exact Fractions, rounded half-up to cents ONCE at the end. No eval/ast.
+"""
+
+import re
+from dataclasses import dataclass
+from decimal import ROUND_HALF_UP, Decimal
+from fractions import Fraction
+
+MAX_LEN = 100
+MAX_CENTS = 100_000_000  # 1,000,000.00
+
+_THOUSANDS = re.compile(r"[0-9]{1,3}(,[0-9]{3})+")
+_NUMBER = re.compile(r"([0-9]*)(?:\.([0-9]*))?")
+_RUN = re.compile(r"[0-9.,]+")
+_OPS = {"+": "+", "-": "-", "*": "*", "/": "/", "%": "%", "(": "(", ")": ")"}
+_OPS.update({"x": "*", "X": "*", "×": "*", "÷": "/"})
+_EXPR_CHARS = re.compile(r"[-+*/×÷xX%()]")
+
+
+class _Bad(Exception):
+    pass
+
+
+def _cents(d: Decimal) -> int:
+    return int((d * 100).to_integral_value(rounding=ROUND_HALF_UP))
+
+
+def _money(cents: int) -> Decimal:
+    return Decimal(cents).scaleb(-2)
+
+
+def _half_up(n: int, d: int) -> int:
+    """Round n/d half-up for n >= 0, d > 0."""
+    return (2 * n + d) // (2 * d)
+
+
+def _literal(raw: str) -> Fraction:
+    """Comma rule of sanitizeMoney, per literal: '1,234' thousands, '12,5' decimal."""
+    if "." in raw or _THOUSANDS.fullmatch(raw):
+        s = raw.replace(",", "")
+    else:
+        s = raw.replace(",", ".", 1)
+    m = _NUMBER.fullmatch(s)
+    if not m or not (m[1] or m[2]):
+        raise _Bad
+    frac = m[2] or ""
+    return Fraction(int((m[1] or "0") + frac), 10 ** len(frac))
+
+
+def _tokenize(s: str) -> list:
+    out: list = []
+    i = 0
+    while i < len(s):
+        ch = s[i]
+        if ch.isspace():
+            i += 1
+        elif ch in "0123456789.,":
+            run = _RUN.match(s, i)[0]
+            out.append(_literal(run))
+            i += len(run)
+        elif ch in _OPS:
+            out.append(_OPS[ch])
+            i += 1
+        else:
+            raise _Bad
+    return out
+
+
+def evaluate(expr: str) -> Decimal | None:
+    """Money as Decimal(0.01), or None if incomplete/invalid/negative/over the limit."""
+    if len(expr) > MAX_LEN:
+        return None
+    s = expr.strip()
+    for prefix in ("S$", "$"):
+        if s.startswith(prefix):
+            s = s[len(prefix) :]
+            break
+    try:
+        toks = _tokenize(s)
+        if not toks:
+            return None
+        r = _Parser(toks).run()
+    except (_Bad, RecursionError):
+        return None
+    if r < 0:
+        return None
+    cents = _half_up(r.numerator * 100, r.denominator)
+    return None if cents > MAX_CENTS else _money(cents)
+
+
+class _Parser:
+    def __init__(self, toks: list):
+        self.toks = toks
+        self.p = 0
+
+    def is_op(self, v: str, at: int | None = None) -> bool:
+        i = self.p if at is None else at
+        return i < len(self.toks) and self.toks[i] == v
+
+    def run(self) -> Fraction:
+        r = self.expr()
+        if self.p != len(self.toks):
+            raise _Bad
+        return r
+
+    # defer: first factor of a term after +/- leaves a trailing % for the "% of running total"
+    # rule, unless the term goes on with * or / ("120+10%*2" -> 10% is just 0.1).
+    def factor(self, defer: bool) -> Fraction:
+        if self.is_op("-"):
+            self.p += 1
+            return -self.factor(defer)
+        if self.is_op("("):
+            self.p += 1
+            v = self.expr()
+            if not self.is_op(")"):
+                raise _Bad
+            self.p += 1
+        else:
+            t = self.toks[self.p] if self.p < len(self.toks) else None
+            if not isinstance(t, Fraction):
+                raise _Bad
+            v = t
+            self.p += 1
+        if self.is_op("%") and not (
+            defer and not self.is_op("*", self.p + 1) and not self.is_op("/", self.p + 1)
+        ):
+            self.p += 1
+            v /= 100
+        return v
+
+    def term(self, defer: bool) -> Fraction:
+        v = self.factor(defer)
+        while True:
+            if self.is_op("*"):
+                self.p += 1
+                v *= self.factor(False)
+            elif self.is_op("/"):
+                self.p += 1
+                d = self.factor(False)
+                if d == 0:
+                    raise _Bad
+                v /= d
+            else:
+                return v
+
+    def expr(self) -> Fraction:
+        acc = self.term(False)
+        while self.is_op("+") or self.is_op("-"):
+            plus = self.is_op("+")
+            self.p += 1
+            rhs = self.term(True)
+            if self.is_op("%"):
+                self.p += 1
+                rhs = acc * rhs / 100
+            acc = acc + rhs if plus else acc - rhs
+        return acc
+
+
+def is_expression(s: str) -> bool:
+    """Text with an operator in it; plain numbers keep today's path."""
+    return bool(_EXPR_CHARS.search(s))
+
+
+def scale_to_total(bases: list[Decimal], total: Decimal) -> list[Decimal] | None:
+    """Largest-remainder allocation: sum(result) == total. None when sum(bases) <= 0.
+
+    Ties go to the earlier index. Negative bases/total -> None, so floor `//` can never differ
+    from the JS BigInt truncation.
+    """
+    cents = [_cents(b) for b in bases]
+    t = _cents(total)
+    s = sum(cents)
+    if s <= 0 or t < 0 or min(cents) < 0:
+        return None
+    parts = [divmod(t * c, s) for c in cents]
+    out = [f for f, _ in parts]
+    left = t - sum(out)
+    order = sorted(range(len(parts)), key=lambda i: (-parts[i][1], i))
+    for i in order[:left]:
+        out[i] += 1
+    return [_money(c) for c in out]
+
+
+def with_svc_gst(base: Decimal) -> Decimal:
+    """Receipt style: svc on the base, then GST on base + svc, each rounded half-up."""
+    b = _cents(base)
+    svc = _half_up(b * 10, 100)
+    return _money(b + svc + _half_up((b + svc) * 9, 100))
+
+
+@dataclass(frozen=True)
+class GapHint:
+    gap: Decimal
+    pct: Decimal  # one dp
+    label: str | None
+    warn: bool
+
+
+def gap_hint(base_sum: Decimal, total: Decimal, currency: str) -> GapHint:
+    base = _cents(base_sum)
+    gap = _cents(total) - base
+    mag = _half_up(abs(gap) * 1000, base) if base > 0 else 0
+    tenths = -mag if gap < 0 else mag
+
+    def near(t: int) -> bool:
+        return abs(tenths - t) <= 5
+
+    if gap < 0:
+        label = "Discount"
+    elif currency != "SGD":
+        label = None
+    elif near(199):
+        label = "matches 10% service + 9% GST"
+    elif near(100):
+        label = "matches 10% service charge"
+    elif near(90):
+        label = "matches 9% GST"
+    else:
+        label = None
+    return GapHint(_money(gap), Decimal(tenths).scaleb(-1), label, tenths > 350 or tenths < -500)
