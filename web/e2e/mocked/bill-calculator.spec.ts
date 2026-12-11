@@ -1,0 +1,41 @@
+import { addExpenseApi } from '../support/fixtures'
+import { expect, openApp, test } from '../support/test'
+
+const PATH = '/groups/12/expenses/new'
+
+for (const theme of ['light', 'dark'] as const) {
+  test.describe(`Bill calculator (${theme})`, () => {
+    test('keypad sheet fills the amount', async ({ page }) => {
+      await openApp(page, { path: PATH, theme, api: addExpenseApi() })
+      await page.getByRole('button', { name: 'Calculator' }).click()
+      const keys = ['1', '2', '0', 'times', '1', 'point', '1', '9', '9']
+      for (const k of keys) await page.getByRole('button', { name: k, exact: true }).click()
+      await page.getByRole('button', { name: 'Use S$143.88' }).click()
+      await expect(page.getByLabel('Amount')).toHaveValue('143.88')
+    })
+
+    test('open keypad passes axe; first digit replaces the seeded amount', async ({ page }) => {
+      await openApp(page, { path: PATH, theme, api: addExpenseApi() })
+      await page.getByLabel('Amount').fill('88')
+      await page.getByRole('button', { name: 'Calculator' }).click()
+      for (const k of ['1', '2', 'percent']) await page.getByRole('button', { name: k, exact: true }).click()
+      await expect(page.getByTestId('calc-expression')).toHaveText('12%')
+      await expect(page.getByRole('button', { name: 'Use S$0.12' })).toBeEnabled()
+      // sheet stays open so the auto axe fixture checks the keypad itself
+    })
+
+    test('svc + GST fill and undo; absent in other currencies', async ({ page }) => {
+      await openApp(page, { path: PATH, theme, api: addExpenseApi() })
+      await page.getByLabel('Amount').fill('88')
+      await page.getByRole('button', { name: '+10% svc +9% GST' }).click()
+      await expect(page.getByLabel('Amount')).toHaveValue('105.51')
+      await expect(page.getByText('S$88.00 + 10% svc + 9% GST')).toBeVisible()
+      await page.getByRole('button', { name: 'Undo' }).click()
+      await expect(page.getByLabel('Amount')).toHaveValue('88')
+      await expect(page.getByRole('button', { name: '+10% svc +9% GST' })).toBeVisible()
+      await page.getByRole('button', { name: 'Currency SGD, change' }).click()
+      await page.getByRole('dialog').getByRole('button', { name: /IDR/ }).first().click()
+      await expect(page.getByRole('button', { name: '+10% svc +9% GST' })).toHaveCount(0)
+    })
+  })
+}

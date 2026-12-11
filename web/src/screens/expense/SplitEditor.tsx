@@ -2,6 +2,7 @@ import { CheckCircleIcon, DangerTriangleIcon } from '@solar-icons/react/linear'
 import { useState, type ReactNode } from 'react'
 import { Avatar } from '../../components/Avatar'
 import { Card } from '../../components/Card'
+import { MoneyInput } from '../../components/MoneyInput'
 import type { Schemas } from '../../lib/api'
 import { currencySymbol, formatMoney, fromCents } from '../../lib/money'
 import { putRestOn, sanitizeMoney, type SplitResult, type SplitType } from './splitMath'
@@ -58,12 +59,12 @@ export function SplitEditor({ amount, currency, members, meId, type, values, res
     }
     if (type === 'exact') {
       return (
-        <label className={`${field} w-32`}>
+        <label className={`${field} w-32 flex-wrap gap-y-0`}>
           <span aria-hidden className="text-hint">{currencySymbol(currency)}</span>
-          <input
-            inputMode="decimal" autoComplete="off" placeholder="0.00" aria-label={`Amount for ${nameOf(m)}`}
-            aria-invalid={invalid || undefined} value={values[m.id] ?? ''} onFocus={() => setFocused(m.id)}
-            onChange={(e) => set(m.id, sanitizeMoney(e.target.value))} className={INPUT}
+          <MoneyInput
+            placeholder="0.00" aria-label={`Amount for ${nameOf(m)}`} currency={currency}
+            invalid={invalid} value={values[m.id] ?? ''} onFocus={() => setFocused(m.id)}
+            onChange={(v) => set(m.id, v)} className={`${INPUT} min-w-0 flex-1`} previewClassName="flex basis-full justify-end whitespace-nowrap"
           />
         </label>
       )

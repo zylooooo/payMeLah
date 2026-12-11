@@ -1,8 +1,10 @@
-import { AltArrowDownIcon, AltArrowRightIcon, CheckCircleIcon } from '@solar-icons/react/linear'
+import { AltArrowDownIcon, AltArrowRightIcon, CalculatorIcon, CheckCircleIcon } from '@solar-icons/react/linear'
 import { useState } from 'react'
 import { useLocation, useSearch } from 'wouter'
 import { Avatar } from '../../components/Avatar'
+import { CalculatorSheet } from '../../components/CalculatorSheet'
 import { Card } from '../../components/Card'
+import { MoneyInput } from '../../components/MoneyInput'
 import { CategoryIcon } from '../../components/CategoryIcon'
 import { CurrencyPicker } from '../../components/CurrencyPicker'
 import { Screen } from '../../components/Screen'
@@ -10,12 +12,13 @@ import { SectionHeader } from '../../components/SectionHeader'
 import { Sheet } from '../../components/Sheet'
 import type { Schemas } from '../../lib/api'
 import { CATEGORY_LABELS, CATEGORY_ORDER } from '../../lib/categories'
-import { formatMoney } from '../../lib/money'
+import { withSvcGst } from '../../lib/billMath'
+import { formatMoney, fromCents } from '../../lib/money'
 import { shortDate } from '../../lib/time'
 import { useBackButton, useClosingConfirmation, useMainButton } from '../../lib/telegram'
 import { SPLIT_WORD, amountIsValid, localToday, splitPhrase, toExpenseIn, type ExpenseFormValues } from './expenseFormState'
 import { SplitEditor } from './SplitEditor'
-import { resolveSplit, sanitizeMoney } from './splitMath'
+import { resolveSplit, toCents } from './splitMath'
 import { splitStatus } from './splitStatus'
 
 type Member = Schemas['MemberOut']
@@ -40,10 +43,25 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 /** Figma 03, with 04–07 as the `?step=split` sub-step of the same route (so state survives). */
 export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, members, meId, initial, saveLabel, saving, error, onSave }: Props) {
   const [form, setForm] = useState(initial)
-  const [sheet, setSheet] = useState<'currency' | 'payer' | null>(null)
+  const [sheet, setSheet] = useState<'currency' | 'payer' | 'calc' | null>(null)
+  const [fillFrom, setFillFrom] = useState<string | null>(null) // amount before the svc+GST fill, for Undo; cleared on any later edit
   const [, navigate] = useLocation()
   const splitStep = new URLSearchParams(useSearch()).get('step') === 'split'
-  const set = (patch: Partial<ExpenseFormValues>) => setForm((f) => ({ ...f, ...patch }))
+  const set = (patch: Partial<ExpenseFormValues>) => {
+    if ('amount' in patch || 'currency' in patch) setFillFrom(null)
+    setForm((f) => ({ ...f, ...patch }))
+  }
+  const baseCents = form.currency === 'SGD' && amountIsValid(form.amount) ? toCents(form.amount) : null
+  const filledCents = baseCents === null ? null : withSvcGst(baseCents)
+  const fill = () => {
+    if (filledCents === null || filledCents > 100_000_000) return
+    const before = form.amount
+    set({ amount: fromCents(filledCents) })
+    setFillFrom(before)
+  }
+  const undoFill = () => {
+    if (fillFrom !== null) set({ amount: fillFrom })
+  }
   const split = resolveSplit(form.splitType, form.amount, members.map((m) => m.id), form.values[form.splitType])
   const status = splitStatus(form.splitType, form.amount, form.currency, split)
   const nameOf = (id: number) => (id === meId ? 'you' : (members.find((m) => m.id === id)?.display_name ?? 'someone'))
@@ -102,7 +120,7 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
       </header>
 
       <div className="flex flex-col items-center gap-1 py-6">
-        <div className="flex items-center gap-2">
+        <div className="mb-5 flex max-w-full min-w-0 items-center gap-2">
           <button
             type="button"
             onClick={() => setSheet('currency')}
@@ -111,18 +129,43 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
           >
             {form.currency} <AltArrowDownIcon size={16} aria-hidden />
           </button>
-          <input
-            aria-label="Amount"
-            inputMode="decimal"
-            autoComplete="off"
-            placeholder="0.00"
-            value={form.amount}
-            onChange={(e) => set({ amount: sanitizeMoney(e.target.value) })}
-            style={{ width: `${Math.max(4, form.amount.length) + 0.5}ch` }}
-            className="bg-transparent font-display text-[44px] leading-none font-extrabold tabular-nums outline-none placeholder:text-hint"
-          />
+          <div className="relative min-w-0">
+            <MoneyInput
+              previewClassName="absolute top-full left-1/2 mt-1 -translate-x-1/2 whitespace-nowrap"
+              aria-label="Amount"
+              placeholder="0.00"
+              value={form.amount}
+              currency={form.currency}
+              onChange={(amount) => set({ amount })}
+              autoWidth
+              className="bg-transparent font-display text-[44px] leading-none font-extrabold tabular-nums outline-none placeholder:text-hint"
+            />
+          </div>
+          <button
+            type="button"
+            aria-label="Calculator"
+            onClick={() => setSheet('calc')}
+            className="hover-fill pressable inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-sunken"
+          >
+            <CalculatorIcon size={22} aria-hidden />
+          </button>
         </div>
         <p className={`text-footnote ${split.issue ? 'rounded-xl bg-section px-3 py-2 text-owe' : 'text-subtitle'}`}>{splitPhrase(form, split)}</p>
+        {fillFrom !== null && form.currency === 'SGD' ? (
+          <p className="flex items-center gap-2 text-footnote text-subtitle">
+            <span>{formatMoney(fillFrom, 'SGD')} + 10% svc + 9% GST</span>
+            <button type="button" onClick={undoFill} className="min-h-6 font-semibold text-link">
+              Undo
+            </button>
+          </p>
+        ) : (
+          filledCents !== null &&
+          filledCents <= 100_000_000 && (
+            <button type="button" onClick={fill} className="hover-fill pressable mt-1 min-h-8 rounded-full bg-brand-tint px-3 text-footnote font-semibold text-brand-text">
+              +10% svc +9% GST
+            </button>
+          )
+        )}
       </div>
 
       <Card>
@@ -204,6 +247,16 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
       </Card>
       {error && <p role="alert" className="mt-3 px-1 text-callout text-destructive">{error}</p>}
 
+      <CalculatorSheet
+        open={sheet === 'calc'}
+        onOpenChange={closeSheet}
+        currency={form.currency}
+        initial={form.amount}
+        onUse={(amount) => {
+          set({ amount })
+          setSheet(null)
+        }}
+      />
       <Sheet open={sheet === 'currency'} onOpenChange={closeSheet} title="Currency">
         <CurrencyPicker
           groupId={groupId}
