@@ -18,12 +18,13 @@ type Props = {
 type Key = { label: string; add: string; name: string; kind: 'num' | 'op' | 'fn' }
 const num = (c: string, name = c): Key => ({ label: c, add: c, name, kind: 'num' })
 const op = (label: string, add: string, name: string): Key => ({ label, add, name, kind: 'op' })
-const KEYS: (Key | 'clear' | 'back')[] = [
-  'clear', { label: '(', add: '(', name: 'open bracket', kind: 'fn' }, { label: ')', add: ')', name: 'close bracket', kind: 'fn' }, op('÷', '/', 'divide'),
+// Google-calculator layout: one smart bracket key frees a slot for "=" without a sixth row.
+const KEYS: (Key | 'clear' | 'brackets' | 'back' | 'equals')[] = [
+  'clear', 'brackets', { label: '%', add: '%', name: 'percent', kind: 'fn' }, op('÷', '/', 'divide'),
   num('7'), num('8'), num('9'), op('×', '*', 'times'),
   num('4'), num('5'), num('6'), op('−', '-', 'minus'),
   num('1'), num('2'), num('3'), op('+', '+', 'plus'),
-  { label: '%', add: '%', name: 'percent', kind: 'num' }, num('0'), num('.', 'point'), 'back',
+  num('0'), num('.', 'point'), 'back', 'equals',
 ]
 const KIND = {
   num: 'bg-section font-display text-[24px] font-semibold',
@@ -32,39 +33,90 @@ const KIND = {
 }
 const KEY = 'pressable hover-fill flex h-14 items-center justify-center rounded-2xl outline-link focus-visible:outline-2 focus-visible:outline-offset-2 motion-reduce:active:scale-100'
 const show = (e: string) => e.replace(/\*/g, '×').replace(/\//g, '÷').replace(/-/g, '−')
+/** ")" closes an open bracket after an operand; after an operand with none open, "×(" (no implied multiply in evaluate). */
+const bracket = (e: string) => {
+  const open = (e.match(/\(/g)?.length ?? 0) - (e.match(/\)/g)?.length ?? 0)
+  const afterOperand = /[\d.)%]$/.test(e)
+  return afterOperand ? (open > 0 ? ')' : '*(') : '('
+}
 
 /** The sheet body is only mounted while open, so each opening starts fresh from `initial`. */
 function Keypad({ currency, initial, onUse }: Omit<Props, 'open' | 'onOpenChange'>) {
   const [expr, setExpr] = useState(initial)
-  // Like a phone calculator: the first digit/bracket replaces the seeded amount; an operator continues from it.
+  // Like a phone calculator: after opening or "=", a digit/bracket starts a new sum; an operator continues.
   const [fresh, setFresh] = useState(true)
+  const [done, setDone] = useState<string | null>(null) // the sum "=" just settled, shown above the result
+  const [pops, setPops] = useState(0) // re-keys the result so its settle animation replays
+  const [shakes, setShakes] = useState(0)
+  const [bad, setBad] = useState(false) // "=" on a sum that can't be worked out
   const cents = expr ? evaluate(expr) : null
   const ok = cents !== null && amountIsValid(fromCents(cents))
-  const press = (fn: (e: string) => string) => {
+  const append = (add: string) => {
     haptic.impact('light')
+    setExpr((e) => (fresh && /[\d.(]/.test(add) ? add : e.length < 100 ? e + add : e))
     setFresh(false)
+    setDone(null)
+    setPops(0)
+    setBad(false)
+  }
+  const edit = (fn: (e: string) => string) => {
+    haptic.impact('light')
     setExpr(fn)
+    setFresh(false)
+    setDone(null)
+    setPops(0)
+    setBad(false)
+  }
+  const equals = () => {
+    if (cents === null) {
+      haptic.notify('error')
+      setShakes((n) => n + 1)
+      setBad(true)
+      return
+    }
+    haptic.impact('medium')
+    setDone(expr)
+    setExpr(fromCents(cents))
+    setFresh(true)
+    setPops((n) => n + 1)
   }
   return (
     <div className="pb-1">
+      {/* Stable live region; only the inner wrapper remounts to replay the shake. */}
       <div className="mb-3 px-1 text-right" aria-live="polite">
-        <div data-testid="calc-expression" className="min-h-7 break-all text-h3 text-subtitle tabular-nums">{show(expr)}</div>
-        <div className={`font-display text-[40px] leading-tight font-extrabold tabular-nums ${cents === null ? 'text-hint' : ''}`}>
+        <div key={shakes} className={shakes ? 'animate-shake' : ''}>
+        <div data-testid="calc-expression" className="min-h-7 break-all text-h3 text-subtitle tabular-nums">
+          {done === null ? show(expr) : `${show(done)} =`}
+        </div>
+        <div
+          key={pops}
+          className={`origin-right font-display text-[40px] leading-tight font-extrabold tabular-nums transition-colors duration-200 ${cents === null ? 'text-hint' : ''} ${pops ? 'animate-calc-pop' : ''}`}
+        >
           {cents === null ? '0.00' : formatMoney(fromCents(cents), currency)}
         </div>
+        </div>
+        <p className="min-h-[18px] text-footnote text-subtitle">{bad ? 'Finish the sum first (max 1,000,000.00)' : ''}</p>
       </div>
       <div className="grid grid-cols-4 gap-2">
         {KEYS.map((k) =>
           k === 'clear' ? (
-            <button key="clear" type="button" aria-label="AC, clear" onClick={() => press(() => '')} className={`${KEY} ${KIND.fn}`}>
+            <button key="clear" type="button" aria-label="AC, clear" onClick={() => edit(() => '')} className={`${KEY} ${KIND.fn}`}>
               AC
             </button>
+          ) : k === 'brackets' ? (
+            <button key="brackets" type="button" aria-label="brackets" onClick={() => append(fresh ? '(' : bracket(expr))} className={`${KEY} ${KIND.fn}`}>
+              ( )
+            </button>
           ) : k === 'back' ? (
-            <button key="back" type="button" aria-label="backspace" onClick={() => press((e) => e.slice(0, -1))} className={`${KEY} bg-sunken`}>
+            <button key="back" type="button" aria-label="backspace" onClick={() => edit((e) => e.slice(0, -1))} className={`${KEY} bg-section`}>
               <BackspaceIcon size={26} aria-hidden />
             </button>
+          ) : k === 'equals' ? (
+            <button key="equals" type="button" aria-label="equals" onClick={equals} className={`${KEY} ${KIND.op}`}>
+              =
+            </button>
           ) : (
-            <button key={k.name} type="button" aria-label={k.name} onClick={() => press((e) => (fresh && /[\d.(]/.test(k.add) ? k.add : e.length < 100 ? e + k.add : e))} className={`${KEY} ${KIND[k.kind]}`}>
+            <button key={k.name} type="button" aria-label={k.name} onClick={() => append(k.add)} className={`${KEY} ${KIND[k.kind]}`}>
               {k.label}
             </button>
           ),

@@ -72,8 +72,11 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
 
   useClosingConfirmation(JSON.stringify(form) !== JSON.stringify(initial))
   useBackButton(splitStep ? basePath : parentPath)
+  // The calculator owns the screen while open: no Save button to mis-tap under the keypad.
   useMainButton(
-    splitStep
+    sheet === 'calc'
+      ? null
+      : splitStep
       ? { text: status.cta, enabled: split.issue === null, onClick: () => navigate(basePath, { replace: true }) }
       : {
           text: saveLabel,
