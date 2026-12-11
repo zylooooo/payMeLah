@@ -1,4 +1,6 @@
+import { gapHint } from '../../lib/billMath'
 import { formatMoney, fromCents } from '../../lib/money'
+import type { ItemsResult } from './itemsMath'
 import { halfUp, toCents, type SplitResult, type SplitType } from './splitMath'
 
 export type SplitStatus = { tone: 'ok' | 'warn'; text: string; aside: string; cta: string }
@@ -41,4 +43,26 @@ export function splitStatus(type: SplitType, amount: string, currency: string, r
   }
   if (type === 'percentage') return { tone: 'ok', text: `100% · ${money(total)} covered`, aside: '✓', cta: 'Done' }
   return { tone: 'ok', text: `${people(r.participants.length)} · ${money(total)} covered`, aside: '✓', cta: 'Done' }
+}
+
+/** Spec §4 footnote under Spread: "+19.9% · matches 10% service + 9% GST". */
+export function gapNote(baseSum: number, totalCents: number, currency: string): string {
+  const { pctTenths, label, warn } = gapHint(baseSum, totalCents, currency)
+  const pct = `${pctTenths < 0 ? '−' : '+'}${(Math.abs(pctTenths) / 10).toFixed(1)}%`
+  return [pct, label, warn ? 'Big gap — missed an item?' : null].filter(Boolean).join(' · ')
+}
+
+/** Items tab status: its own blockers, otherwise the same as a finished exact split. */
+export function itemsStatus(amount: string, currency: string, r: ItemsResult): SplitStatus {
+  const issue = r.itemIssue
+  if (!issue) return splitStatus('exact', amount, currency, r)
+  const text =
+    issue.kind === 'noItems'
+      ? 'Add the first item'
+      : issue.kind === 'noPrice'
+        ? `Add a price for ${issue.itemName}`
+        : issue.kind === 'untagged'
+          ? `Tag someone on ${issue.itemName}`
+          : 'Enter the bill total'
+  return { tone: 'warn', text, aside: '', cta: text }
 }

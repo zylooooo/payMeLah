@@ -1,7 +1,7 @@
 import { fromCents } from '../../lib/money'
 import cases from './splitCases.json'
 import {
-  equalShares, putRestOn, recoverShares, resolveSplit, sanitizeMoney, toCents, weightedShares,
+  equalShares, putRestOn, spreadExact, recoverShares, resolveSplit, sanitizeMoney, toCents, weightedShares,
   type SplitType,
 } from './splitMath'
 
@@ -110,4 +110,14 @@ test('recoverShares finds whole ratios that reproduce stored amounts exactly, el
   expect(recoverShares('10.00', ['3.33', '3.34', '3.33'])).toBeNull() // cent landed on someone else
   expect(recoverShares('10.00', ['0.01', '9.99'])).toBeNull() // ratio > 100
   expect(recoverShares('100.00', ['40.00', '60.00'])).toBeNull() // 2:3 isn't a multiple of the smallest
+})
+
+test('spreadExact scales non-zero rows to the total (spec §4)', () => {
+  expect(spreadExact('105.51', [1, 2], { 1: '50', 2: '38' })).toEqual({ 1: '59.95', 2: '45.56' })
+  expect(spreadExact('90', [1, 2], { 1: '60', 2: '40' })).toEqual({ 1: '54.00', 2: '36.00' })
+  expect(spreadExact('105.51', [1, 2, 3], { 1: '50', 2: '38', 3: '' })).toEqual({ 1: '59.95', 2: '45.56', 3: '' })
+  const bad = { 1: '50', 2: 'x' }
+  expect(spreadExact('100', [1, 2], bad)).toBe(bad)
+  const none = { 1: '', 2: '0' }
+  expect(spreadExact('100', [1, 2], none)).toBe(none)
 })

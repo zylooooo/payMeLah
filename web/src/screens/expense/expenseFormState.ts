@@ -1,7 +1,11 @@
 import { ApiError, type Schemas } from '../../lib/api'
 import type { Category } from '../../lib/categories'
 import { formatMoney, fromCents } from '../../lib/money'
+import type { Item } from './itemsMath'
 import { recoverShares, toCents, type SplitResult, type SplitType } from './splitMath'
+
+/** The tab bar: the backend's split types plus the client-only Items mode (saved as exact). */
+export type SplitMode = SplitType | 'items'
 
 export type ExpenseFormValues = {
   amount: string
@@ -10,18 +14,20 @@ export type ExpenseFormValues = {
   category: Category
   expenseDate: string // YYYY-MM-DD
   payerId: number
-  splitType: SplitType
+  splitType: SplitMode
   values: Record<SplitType, Record<number, string>> // each tab keeps its own inputs
+  items: Item[] // Items tab; not stored server-side
 }
 
 type Detail = Schemas['ExpenseDetail']
 type DetailParticipant = Detail['participants'][number]
 
-export const SPLIT_WORD: Record<SplitType, string> = {
+export const SPLIT_WORD: Record<SplitMode, string> = {
   equal: 'equally',
   exact: 'by exact amounts',
   percentage: 'by percentage',
   custom: 'by shares',
+  items: 'by items',
 }
 
 /** Today in the user's timezone as YYYY-MM-DD (en-CA formats dates that way). */
@@ -37,6 +43,7 @@ export function newExpenseForm(memberIds: number[], payerId: number, currency: s
   return {
     amount: '', currency, description: '', category: 'other', expenseDate: today, payerId, splitType: 'equal',
     values: { equal: all('on'), exact: {}, percentage: {}, custom: all('1') },
+    items: [],
   }
 }
 
@@ -72,7 +79,7 @@ export function toExpenseIn(f: ExpenseFormValues, split: SplitResult): Schemas['
     category: f.category,
     expense_date: f.expenseDate,
     payer_id: f.payerId,
-    split_type: f.splitType,
+    split_type: f.splitType === 'items' ? 'exact' : f.splitType,
     participants: split.participants,
   }
 }

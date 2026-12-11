@@ -3,6 +3,7 @@
  * ROUND_HALF_UP per share, then the rounding difference goes to the FIRST participant.
  * splitCases.json is the shared table that both pytest and Vitest run.
  */
+import { scaleToTotal } from '../../lib/billMath'
 import { fromCents } from '../../lib/money'
 
 export type SplitType = 'equal' | 'exact' | 'percentage' | 'custom'
@@ -112,6 +113,19 @@ export function putRestOn(
   const others = cents.reduce<number>((sum, c) => sum + (c ?? 0), 0)
   const rest = (toCents(amount) ?? 0) - others
   return rest > 0 ? { ...values, [userId]: fromCents(rest) } : values
+}
+
+/**
+ * Spec §4 "Spread as tax & service" / "Spread … discount": scale every non-zero row in proportion
+ * so the rows add up to the total. Zero / empty rows stay out. Unreadable rows → unchanged.
+ */
+export function spreadExact(amount: string, memberIds: number[], values: Record<number, string>): Record<number, string> {
+  const rows = memberIds.map((id) => ({ id, cents: toCents((values[id] ?? '').trim() || '0') }))
+  if (rows.some((r) => r.cents === null)) return values
+  const inn = rows.filter((r) => (r.cents ?? 0) > 0)
+  const scaled = scaleToTotal(inn.map((r) => r.cents ?? 0), toCents(amount) ?? 0)
+  if (!scaled) return values
+  return { ...values, ...Object.fromEntries(inn.map((r, i) => [r.id, fromCents(scaled[i])])) }
 }
 
 /**

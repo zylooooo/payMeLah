@@ -16,10 +16,11 @@ import { withSvcGst } from '../../lib/billMath'
 import { formatMoney, fromCents } from '../../lib/money'
 import { shortDate } from '../../lib/time'
 import { useBackButton, useClosingConfirmation, useMainButton } from '../../lib/telegram'
+import { resolveItems } from './itemsMath'
 import { SPLIT_WORD, amountIsValid, localToday, splitPhrase, toExpenseIn, type ExpenseFormValues } from './expenseFormState'
 import { SplitEditor } from './SplitEditor'
-import { resolveSplit, toCents } from './splitMath'
-import { splitStatus } from './splitStatus'
+import { resolveSplit, toCents, type SplitResult } from './splitMath'
+import { itemsStatus, splitStatus, type SplitStatus } from './splitStatus'
 
 type Member = Schemas['MemberOut']
 type Props = {
@@ -62,8 +63,17 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
   const undoFill = () => {
     if (fillFrom !== null) set({ amount: fillFrom })
   }
-  const split = resolveSplit(form.splitType, form.amount, members.map((m) => m.id), form.values[form.splitType])
-  const status = splitStatus(form.splitType, form.amount, form.currency, split)
+  const ids = members.map((m) => m.id)
+  const mode = form.splitType
+  let split: SplitResult, status: SplitStatus
+  if (mode === 'items') {
+    const r = resolveItems(form.amount, ids, form.items)
+    split = r
+    status = itemsStatus(form.amount, form.currency, r)
+  } else {
+    split = resolveSplit(mode, form.amount, ids, form.values[mode])
+    status = splitStatus(mode, form.amount, form.currency, split)
+  }
   const nameOf = (id: number) => (id === meId ? 'you' : (members.find((m) => m.id === id)?.display_name ?? 'someone'))
   const openSplit = () => navigate(`${basePath}?step=split`, { replace: true })
   const closeSheet = (open: boolean) => {
@@ -102,11 +112,14 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
           members={members}
           meId={meId}
           type={form.splitType}
-          values={form.values[form.splitType]}
+          values={form.splitType === 'items' ? {} : form.values[form.splitType]}
+          items={form.items}
           result={split}
           status={status}
           onTypeChange={(splitType) => set({ splitType })}
           onValuesChange={(v) => set({ values: { ...form.values, [form.splitType]: v } })}
+          onItemsChange={(items) => set({ items })}
+          onAmountChange={(amount) => set({ amount })}
         />
       </Screen>
     )
@@ -222,7 +235,7 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
           <span className="flex-1">Between</span>{' '}
           {people > 0 && (
             <span aria-hidden className="flex -space-x-1 max-[359px]:hidden">
-              {members.filter((m) => split.shares.has(m.id)).map((m) => (
+              {members.filter((m) => split.participants.some((p) => p.user_id === m.id)).map((m) => (
                 <Avatar key={m.id} name={m.display_name} id={m.id} size="sm" round />
               ))}
             </span>

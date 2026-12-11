@@ -1,16 +1,19 @@
 import { CheckCircleIcon, DangerTriangleIcon } from '@solar-icons/react/linear'
-import { useState, type ReactNode } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { Avatar } from '../../components/Avatar'
 import { Card } from '../../components/Card'
 import { MoneyInput } from '../../components/MoneyInput'
 import type { Schemas } from '../../lib/api'
 import { currencySymbol, formatMoney, fromCents } from '../../lib/money'
-import { putRestOn, sanitizeMoney, type SplitResult, type SplitType } from './splitMath'
-import type { SplitStatus } from './splitStatus'
+import type { SplitMode } from './expenseFormState'
+import { ItemsEditor } from './ItemsEditor'
+import type { Item, ItemsResult } from './itemsMath'
+import { putRestOn, sanitizeMoney, spreadExact, type SplitResult } from './splitMath'
+import { gapNote, type SplitStatus } from './splitStatus'
 
 type Member = Schemas['MemberOut']
 
-const TABS: { type: SplitType; label: ReactNode; hint: string }[] = [
+const TABS: { type: SplitMode; label: ReactNode; hint: string }[] = [
   { type: 'equal', label: 'Equal', hint: 'Everyone ticked pays the same. Untick anyone who wasn’t in on it.' },
   { type: 'exact', label: 'Exact', hint: 'Type what each person owes. We’ll shout if it doesn’t add up.' },
   {
@@ -19,6 +22,7 @@ const TABS: { type: SplitType; label: ReactNode; hint: string }[] = [
     hint: 'Percentages must total 100%. Leave someone at 0% to skip them.',
   },
   { type: 'custom', label: 'Shares', hint: 'Good for “I ate double lah”. Each share is worth the same.' },
+  { type: 'items', label: 'Items', hint: 'Tap who shared each item. Tax, service and discounts are spread for you.' },
 ]
 
 const FIELD = 'flex items-center gap-1 rounded-lg bg-sunken px-3 py-2 focus-within:ring-2 focus-within:ring-brand'
@@ -30,23 +34,29 @@ type Props = {
   currency: string
   members: Member[]
   meId: number
-  type: SplitType
+  type: SplitMode
   values: Record<number, string>
-  result: SplitResult
+  result: SplitResult // an ItemsResult when type is 'items'
   status: SplitStatus
-  onTypeChange: (type: SplitType) => void
+  items: Item[]
+  onTypeChange: (type: SplitMode) => void
   onValuesChange: (values: Record<number, string>) => void
+  onItemsChange: (items: Item[]) => void
+  onAmountChange: (amount: string) => void
 }
 
 /** Figma 04–07: one row per member; unticked / 0 = not in this expense. */
-export function SplitEditor({ amount, currency, members, meId, type, values, result, status, onTypeChange, onValuesChange }: Props) {
+export function SplitEditor({ amount, currency, members, meId, type, values, result, status, items, onTypeChange, onValuesChange, onItemsChange, onAmountChange }: Props) {
   const [focused, setFocused] = useState<number | null>(null)
+  const noteId = useId()
   const ids = members.map((m) => m.id)
   const money = (cents: number) => formatMoney(fromCents(cents), currency)
   const nameOf = (m: Member) => (m.id === meId ? 'You' : m.display_name)
   const set = (id: number, v: string) => onValuesChange({ ...values, [id]: v })
   const hint = TABS.find((t) => t.type === type)!.hint
   const restOn = type === 'exact' && result.issue === 'under' ? members.find((m) => m.id === focused) : undefined
+  const gap = result.target - result.assigned
+  const canSpread = type === 'exact' && (result.issue === 'under' || result.issue === 'over') && result.assigned > 0 && result.target > 0
 
   const trailing = (m: Member) => {
     const share = result.shares.get(m.id)
@@ -95,12 +105,12 @@ export function SplitEditor({ amount, currency, members, meId, type, values, res
 
   return (
     <div className="flex flex-col gap-3">
-      <fieldset className="grid grid-cols-4 gap-1 rounded-xl bg-sunken p-1">
+      <fieldset className="grid grid-cols-5 gap-1 rounded-xl bg-sunken p-1">
         <legend className="sr-only">Split type</legend>
         {TABS.map((t) => (
           <label
             key={t.type}
-            className="grid min-h-11 cursor-pointer place-items-center rounded-lg text-center text-callout text-subtitle transition-colors hover:text-text has-checked:bg-section has-checked:text-text has-checked:shadow-sm has-focus-visible:ring-2 has-focus-visible:ring-brand"
+            className="grid min-h-11 cursor-pointer place-items-center rounded-lg text-center text-callout max-[359px]:text-footnote text-subtitle transition-colors hover:text-text has-checked:bg-section has-checked:text-text has-checked:shadow-sm has-focus-visible:ring-2 has-focus-visible:ring-brand"
           >
             <input type="radio" name="split-type" className="sr-only" checked={t.type === type} onChange={() => onTypeChange(t.type)} />
             {t.label}
@@ -109,6 +119,12 @@ export function SplitEditor({ amount, currency, members, meId, type, values, res
       </fieldset>
       <p className="text-footnote text-subtitle">{hint}</p>
 
+      {type === 'items' ? (
+        <ItemsEditor
+          currency={currency} members={members} meId={meId} items={items} result={result as ItemsResult}
+          onItemsChange={onItemsChange} onAmountChange={onAmountChange}
+        />
+      ) : (
       <Card className="divide-y divide-separator">
         {members.map((m) => {
           const share = result.shares.get(m.id)
@@ -137,6 +153,7 @@ export function SplitEditor({ amount, currency, members, meId, type, values, res
           )
         })}
       </Card>
+      )}
 
       {type === 'equal' && (
         <div className="flex justify-around">
@@ -144,10 +161,22 @@ export function SplitEditor({ amount, currency, members, meId, type, values, res
           <button type="button" className={LINK} onClick={() => onValuesChange({})}>Clear</button>
         </div>
       )}
-      {restOn && (
-        <button type="button" className={`${LINK} mx-auto`} onClick={() => onValuesChange(putRestOn(amount, ids, values, restOn.id))}>
-          Put the rest on {restOn.id === meId ? 'you' : restOn.display_name}
-        </button>
+      {(restOn || canSpread) && (
+        <div className="flex flex-col items-center">
+          <div className="flex flex-wrap justify-center">
+            {restOn && (
+              <button type="button" className={LINK} onClick={() => onValuesChange(putRestOn(amount, ids, values, restOn.id))}>
+                Put the rest on {restOn.id === meId ? 'you' : restOn.display_name}
+              </button>
+            )}
+            {canSpread && (
+              <button type="button" aria-describedby={noteId} className={LINK} onClick={() => onValuesChange(spreadExact(amount, ids, values))}>
+                Spread {money(Math.abs(gap))} {gap > 0 ? 'as tax & service' : 'discount'}
+              </button>
+            )}
+          </div>
+          {canSpread && <p id={noteId} className="text-footnote text-subtitle tabular-nums">{gapNote(result.assigned, result.target, currency)}</p>}
+        </div>
       )}
 
       <div

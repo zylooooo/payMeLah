@@ -2,7 +2,8 @@ import { ApiError, type Schemas } from '../../lib/api'
 import {
   amountIsValid, formFromExpense, newExpenseForm, saveErrorCopy, splitPhrase, toExpenseIn,
 } from './expenseFormState'
-import { resolveSplit } from './splitMath'
+import { resolveItems } from './itemsMath'
+import { resolveSplit, type SplitType } from './splitMath'
 
 const IDS = [1001, 1002, 1003, 1004]
 const ref = (id: number, display_name: string) => ({ id, display_name, username: null })
@@ -25,6 +26,7 @@ test('newExpenseForm: everyone in, me paying, group currency, category Other', (
       equal: { 1001: 'on', 1002: 'on', 1003: 'on', 1004: 'on' }, exact: {}, percentage: {},
       custom: { 1001: '1', 1002: '1', 1003: '1', 1004: '1' },
     },
+    items: [],
   })
 })
 
@@ -64,7 +66,7 @@ test('toExpenseIn builds the API body', () => {
 
 test('splitPhrase (the line under the amount, Figma 03)', () => {
   const base = newExpenseForm(IDS, 1001, 'SGD')
-  const phrase = (f: typeof base) => splitPhrase(f, resolveSplit(f.splitType, f.amount, IDS, f.values[f.splitType]))
+  const phrase = (f: typeof base) => splitPhrase(f, resolveSplit(f.splitType as SplitType, f.amount, IDS, f.values[f.splitType as SplitType]))
   expect(phrase({ ...base, amount: '84' })).toBe('Split 4 ways ≈ S$21.00 each')
   expect(phrase(base)).toBe('Split 4 ways')
   expect(phrase({ ...base, amount: '84', splitType: 'custom' })).toBe('Split 4 ways · by shares')
@@ -95,4 +97,14 @@ test('saveErrorCopy: rate_unavailable passes the server message through', () => 
 
 test('saveErrorCopy: a stranger in the split gets its own message', () => {
   expect(saveErrorCopy(new ApiError(422, 'validation', 'x', { user_ids: [4242] }))).toBe('Someone in this split is no longer in the group.')
+})
+
+test('items mode saves as a plain exact split', () => {
+  const f = { ...newExpenseForm(IDS, 1001, 'SGD'), amount: '20', splitType: 'items' as const,
+    items: [{ id: 'a', name: 'Kopi', price: '10', people: [1001, 1002] }] }
+  const r = resolveItems(f.amount, IDS, f.items)
+  expect(toExpenseIn(f, r)).toMatchObject({
+    split_type: 'exact', participants: [{ user_id: 1001, value: '10.00' }, { user_id: 1002, value: '10.00' }],
+  })
+  expect(splitPhrase(f, r)).toBe('Split 2 ways · by items')
 })

@@ -1,10 +1,12 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import type { Schemas } from '../../lib/api'
 import { SplitEditor } from './SplitEditor'
+import type { SplitMode } from './expenseFormState'
+import { resolveItems, type Item } from './itemsMath'
 import { resolveSplit, type SplitType } from './splitMath'
-import { splitStatus } from './splitStatus'
+import { itemsStatus, splitStatus } from './splitStatus'
 
 const MEMBERS: Schemas['MemberOut'][] = [
   { id: 1001, display_name: 'Ash Loo', username: 'ash', role: 'owner', balance: '0.00', is_me: true, actions: [] },
@@ -15,17 +17,26 @@ const MEMBERS: Schemas['MemberOut'][] = [
 const IDS = MEMBERS.map((m) => m.id)
 const all = (v: string) => Object.fromEntries(IDS.map((id) => [id, v]))
 
-function Harness({ start }: { start: SplitType }) {
-  const [type, setType] = useState(start)
+function Harness({ start, amount: initialAmount = '84.00' }: { start: SplitMode; amount?: string }) {
+  const [type, setType] = useState<SplitMode>(start)
+  const [amount, setAmount] = useState(initialAmount)
+  const [items, setItems] = useState<Item[]>([])
+  const [seen, setSeen] = useState(initialAmount)
+  if (seen !== initialAmount) {
+    setSeen(initialAmount)
+    setAmount(initialAmount) // rerender with a new total
+  }
   const [values, setValues] = useState<Record<SplitType, Record<number, string>>>({
     equal: all('on'), exact: {}, percentage: {}, custom: all('1'),
   })
-  const result = resolveSplit(type, '84.00', IDS, values[type])
+  const itemsResult = type === 'items' ? resolveItems(amount, IDS, items) : null
+  const result = itemsResult ?? resolveSplit(type as SplitType, amount, IDS, values[type as SplitType])
   return (
     <SplitEditor
-      amount="84.00" currency="SGD" members={MEMBERS} meId={1001} type={type} values={values[type]}
-      result={result} status={splitStatus(type, '84.00', 'SGD', result)}
+      amount={amount} currency="SGD" members={MEMBERS} meId={1001} type={type} values={type === 'items' ? {} : values[type]} items={items}
+      result={result} status={itemsResult ? itemsStatus(amount, 'SGD', itemsResult) : splitStatus(type as SplitType, amount, 'SGD', result)}
       onTypeChange={setType} onValuesChange={(v) => setValues((s) => ({ ...s, [type]: v }))}
+      onItemsChange={setItems} onAmountChange={setAmount}
     />
   )
 }
@@ -87,4 +98,76 @@ test('each tab keeps its own inputs', async () => {
   await user.click(screen.getByRole('radio', { name: 'Percent' }))
   await user.click(screen.getByRole('radio', { name: 'Exact' }))
   expect(screen.getByLabelText('Amount for You')).toHaveValue('30')
+})
+
+test('exact: spread the leftover as tax & service, then a new total shows the gap again (spec §4)', async () => {
+  const user = userEvent.setup()
+  const { rerender } = render(<Harness start="exact" amount="105.51" />)
+  await user.type(screen.getByLabelText('Amount for You'), '50')
+  await user.type(screen.getByLabelText('Amount for Mei Ling'), '38')
+  expect(screen.getByText('+19.9% · matches 10% service + 9% GST')).toBeInTheDocument()
+  await user.click(screen.getByLabelText('Amount for Kai'))
+  expect(screen.getByRole('button', { name: 'Put the rest on Kai' })).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Spread S$17.51 as tax & service' }))
+  expect(screen.getByLabelText('Amount for You')).toHaveValue('59.95')
+  expect(screen.getByLabelText('Amount for Mei Ling')).toHaveValue('45.56')
+  expect(screen.getByLabelText('Amount for Kai')).toHaveValue('')
+  expect(status()).toHaveTextContent('2 people · S$105.51 covered')
+  expect(screen.queryByRole('button', { name: /Spread/ })).not.toBeInTheDocument()
+  rerender(<Harness start="exact" amount="120.00" />)
+  expect(status()).toHaveTextContent('S$105.51 of S$120.00 assignedS$14.49 left')
+})
+
+test('exact: over the total offers a discount spread', async () => {
+  const user = userEvent.setup()
+  render(<Harness start="exact" amount="90.00" />)
+  await user.type(screen.getByLabelText('Amount for You'), '60')
+  await user.type(screen.getByLabelText('Amount for Mei Ling'), '40')
+  expect(screen.getByText('−10.0% · Discount')).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Spread S$10.00 discount' }))
+  expect(screen.getByLabelText('Amount for You')).toHaveValue('54.00')
+  expect(screen.getByLabelText('Amount for Mei Ling')).toHaveValue('36.00')
+})
+
+test('items: tag, see the spread, and survive a trip to Exact (spec §5)', async () => {
+  const user = userEvent.setup()
+  render(<Harness start="items" amount="" />)
+  expect(status()).toHaveTextContent('Add the first item')
+  const add = async (name: string, price: string, who: string[]) => {
+    await user.click(screen.getByRole('button', { name: '+ Add item' }))
+    const n = screen.getAllByLabelText(/^Name of item/).length
+    await user.type(screen.getByLabelText(`Name of item ${n}`), name)
+    await user.type(screen.getByLabelText(`Price of ${name}`), price)
+    const group = screen.getByRole('group', { name: `Who had ${name}` })
+    for (const w of who) await user.click(within(group).getByRole('button', { name: w }))
+  }
+  await add('Chilli crab', '68', ['All'])
+  await add('Fried rice', '18', [])
+  expect(status()).toHaveTextContent('Tag someone on Fried rice')
+  expect(screen.queryByText(/Big gap|Tax, service &/)).not.toBeInTheDocument() // no gap until the bill is complete
+  expect(screen.getByRole('button', { name: 'Use S$86.00 as total' })).toBeInTheDocument() // untagged item still counted
+  await user.click(within(screen.getByRole('group', { name: 'Who had Fried rice' })).getByRole('button', { name: 'You' }))
+  expect(status()).toHaveTextContent('Enter the bill total')
+  await user.click(screen.getByRole('button', { name: 'Use S$103.11 (+10% svc +9% GST)' }))
+  expect(status()).toHaveTextContent('4 people · S$103.11 covered')
+  expect(screen.getByText('+19.9%')).toBeInTheDocument()
+  expect(screen.getByText('matches 10% service + 9% GST')).toBeInTheDocument()
+  expect(screen.getByText('You S$41.97 · Mei Ling S$20.38 · Jun Wei S$20.38 · Kai S$20.38')).toBeInTheDocument()
+
+  await user.click(screen.getByRole('radio', { name: 'Exact' }))
+  expect(screen.getByLabelText('Amount for You')).toHaveValue('')
+  await user.click(screen.getByRole('radio', { name: 'Items' }))
+  expect(screen.getByLabelText('Price of Fried rice')).toHaveValue('18')
+  await user.click(screen.getByRole('button', { name: 'Remove Fried rice' }))
+  expect(screen.queryByLabelText('Price of Fried rice')).not.toBeInTheDocument()
+})
+
+test('items: a big gap warns', async () => {
+  const user = userEvent.setup()
+  render(<Harness start="items" amount="158.45" />)
+  await user.click(screen.getByRole('button', { name: '+ Add item' }))
+  await user.type(screen.getByLabelText('Price of Item 1'), '112')
+  await user.click(screen.getByRole('button', { name: 'All' }))
+  expect(screen.getByText('+41.5%')).toBeInTheDocument()
+  expect(screen.getByText('Big gap — missed an item?')).toBeInTheDocument()
 })
