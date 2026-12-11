@@ -90,7 +90,7 @@ export function splitPhrase(f: ExpenseFormValues, split: SplitResult): string {
 
 export function saveErrorCopy(err: unknown): string {
   if (err instanceof ApiError) {
-    if (err.code === 'unauthorized') return 'Your session expired. Close and reopen the app.'
+    if (err.code === 'session_expired') return 'Your session expired. Close and reopen the app.'
     if (err.code === 'conflict' && /archived/i.test(err.message)) return err.message
     if (err.code === 'conflict') return 'Someone has already settled part of this, so it can’t be edited any more.'
     if (err.code === 'rate_unavailable') return err.message

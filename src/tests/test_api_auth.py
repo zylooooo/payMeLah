@@ -2,8 +2,9 @@ import time
 
 import pytest
 
-from api.auth import InitDataError, validate_init_data
-from tests.api_helpers import USER, sign_init_data
+from api.auth import InitDataError, InitDataExpiredError, validate_init_data
+from config import BOT_API_TOKEN, INIT_DATA_MAX_AGE
+from tests.api_helpers import USER, api_client, sign_init_data
 
 TOKEN = "123456:test-token"
 DAY = 86400
@@ -29,15 +30,50 @@ def test_tampered_field_rejected():
 
 def test_expired_auth_date_rejected():
     raw = sign_init_data(USER, TOKEN, auth_date=int(time.time()) - DAY - 1)
-    with pytest.raises(InitDataError):
+    with pytest.raises(InitDataExpiredError):
         validate_init_data(raw, TOKEN, DAY)
 
 
-def test_future_auth_date_rejected():
+def test_future_auth_date_rejected_but_not_as_expired():
     now = 2_000_000_000
     raw = sign_init_data(USER, TOKEN, auth_date=now + 3600)
-    with pytest.raises(InitDataError):
+    with pytest.raises(InitDataError) as e:
         validate_init_data(raw, TOKEN, DAY, now=now)
+    assert not isinstance(e.value, InitDataExpiredError)
+
+
+def test_old_but_forged_init_data_is_not_reported_as_expired():
+    raw = sign_init_data(USER, "999:other", auth_date=int(time.time()) - DAY - 1)
+    with pytest.raises(InitDataError) as e:
+        validate_init_data(raw, TOKEN, DAY)
+    assert not isinstance(e.value, InitDataExpiredError)
+
+
+async def _code(raw: str | None) -> tuple[int, str]:
+    headers = {} if raw is None else {"Authorization": f"tma {raw}"}
+    async with api_client(user=None) as c:
+        r = await c.get("/api/me", headers=headers)
+    return r.status_code, r.json()["error"]["code"]
+
+
+async def test_api_old_signed_init_data_is_session_expired():
+    old = sign_init_data(USER, BOT_API_TOKEN, auth_date=int(time.time()) - INIT_DATA_MAX_AGE - 5)
+    assert await _code(old) == (401, "session_expired")
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        sign_init_data(
+            USER, "999:other", auth_date=int(time.time()) - INIT_DATA_MAX_AGE - 5
+        ),  # forged + old
+        sign_init_data(USER, BOT_API_TOKEN, auth_date=int(time.time()) + 3600),  # future-dated
+        "garbage",
+        None,  # no header
+    ],
+)
+async def test_api_every_other_failure_stays_unauthorized(raw):
+    assert await _code(raw) == (401, "unauthorized")
 
 
 def test_max_age_boundary_accepted():

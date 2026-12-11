@@ -187,5 +187,20 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page.getByRole('heading', { name: 'Alamak, something broke' })).toBeVisible()
       await expect(page.getByTestId('main-button')).toHaveText('Try again')
     })
+
+    test('401 session_expired shows the calm Session expired screen with Close', async ({ page }) => {
+      await openApp(page, { path: '/groups/12', theme, api: api({ 'GET /api/groups/12': apiError(401, 'session_expired') }) })
+      await expect(page.getByRole('heading', { name: 'Session expired' })).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'Alamak, something broke' })).toHaveCount(0)
+      await page.getByTestId('main-button').click()
+      await expect(page.locator('html')).toHaveAttribute('data-closed', 'true')
+    })
+
+    test('any other 401 is generic, not session-expired, and offers no retry', async ({ page }) => {
+      await openApp(page, { path: '/groups/12', theme, api: api({ 'GET /api/groups/12': apiError(401, 'unauthorized') }) })
+      await expect(page.getByRole('heading', { name: 'Alamak, something broke' })).toBeVisible()
+      await expect(page.getByText(/expired/i)).toHaveCount(0)
+      await expect(page.getByTestId('main-button')).toHaveCount(0)
+    })
   })
 }

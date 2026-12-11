@@ -1,22 +1,36 @@
-import { ApiError } from '../lib/api'
-import { useMainButton } from '../lib/telegram'
+import { ApiError, isSessionExpired } from '../lib/api'
+import { closeApp, useMainButton } from '../lib/telegram'
 import { stamp } from '../lib/time'
 import { StateView } from './StateView'
 
 export function QueryErrorView({ error, onRetry, subject }: { error: unknown; onRetry: () => void; subject: string }) {
-  // 401 = stale initData; Telegram only re-signs it on relaunch, so retrying can't help.
-  const expired = error instanceof ApiError && error.status === 401
-  useMainButton(expired ? null : { text: 'Try again', onClick: onRetry })
+  // Telegram only re-signs initData on relaunch, so retrying an expired session can't help.
+  const expired = isSessionExpired(error)
+  // Any 401 re-sends the same rejected initData, so Try again can never succeed.
+  const unauthorized = error instanceof ApiError && error.status === 401
+  useMainButton(
+    expired
+      ? { text: 'Close PayMeLah', onClick: closeApp }
+      : unauthorized
+        ? null
+        : { text: 'Try again', onClick: onRetry },
+  )
+  if (expired) {
+    return (
+      <StateView
+        image="see_no_evil_monkey"
+        title="Session expired"
+        body="PayMeLah was left open too long. Close it and open it again from the chat to carry on."
+        footnote="Still stuck? /balances in the chat works too."
+      />
+    )
+  }
   const code = error instanceof ApiError ? `Error ${error.status}` : 'No connection'
   return (
     <StateView
       image="see_no_evil_monkey"
       title="Alamak, something broke"
-      body={
-        expired
-          ? 'Your session expired. Close PayMeLah and open it again from the chat.'
-          : `We couldn't load ${subject} just now. Check your connection and try again.`
-      }
+      body={`We couldn't load ${subject} just now. Check your connection and try again.`}
       footnote={
         <>
           Still stuck? /balances in the chat works too.

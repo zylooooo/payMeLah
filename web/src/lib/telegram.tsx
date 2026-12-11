@@ -399,6 +399,12 @@ export function openLink(url: string): void {
   else sdkOpenLink(url)
 }
 
+/** Closes the Mini App. Mock env: marks the root for Playwright instead. */
+export function closeApp(): void {
+  if (isMockEnv()) document.documentElement.dataset.closed = 'true'
+  else if (miniApp.close.isAvailable()) miniApp.close()
+}
+
 /** While `enabled` (a dirty form), Telegram asks before closing the Mini App. Mounted in initTelegram. */
 export function useClosingConfirmation(enabled: boolean): void {
   useEffect(() => {

@@ -16,6 +16,10 @@ export class ApiError extends Error {
   }
 }
 
+/** Only a correctly signed but old initData; every other 401 is a generic "open from Telegram". */
+export const isSessionExpired = (e: unknown): boolean =>
+  e instanceof ApiError && e.status === 401 && e.code === 'session_expired'
+
 const auth: Middleware = {
   onRequest({ request }) {
     const raw = getRawInitData()
