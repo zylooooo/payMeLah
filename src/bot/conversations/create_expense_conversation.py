@@ -25,11 +25,19 @@ from utils import (
     validate_expense_description,
     validate_percentage_split,
 )
+from utils.validators import expression_echo
 
 from .expense_conversation_helpers import (
     ParticipantValueCollector,
+    add_svc_gst_row,
+    exact_mismatch_keyboard,
+    exact_mismatch_text,
     handle_participant_value,
     prompt_participant_value,
+    spread_values,
+    svc_gst_fill,
+    take_echo,
+    with_comma_choice,
 )
 from .expense_conversation_helpers import (
     cleanup_conversation as _shared_cleanup_conversation,
@@ -66,6 +74,8 @@ _CLEANUP_KEYS = [
     "exact_amounts_pending",
     "percentages_pending",
     "custom_shares_pending",
+    "calc_echo",
+    "svc_gst_prev",
 ]
 
 
@@ -303,31 +313,46 @@ async def handle_amount(update: Update, context: ContextTypes.DEFAULT_TYPE) -> i
     if update.callback_query:
         query = update.callback_query
         await query.answer()
-        action, _ = ExpenseKeyboard.extract_callback_info(query.data)
+        action, data = ExpenseKeyboard.extract_callback_info(query.data)
 
         if action == ExpenseKeyboard.ACTION_CANCEL:
             return await cancel_expense(update, context)
         if action == ExpenseKeyboard.ACTION_BACK:
             return await _prompt_currency(update, context)
+        if action == ExpenseKeyboard.ACTION_COMMA and data:
+            return await _take_amount(update, context, data)
 
         # Fallback
         return CreateExpenseStates.AMOUNT
 
-    # Handle user input
-    is_valid, error_msg, amount = validate_expense_amount(update.message.text)
+    return await _take_amount(update, context, update.message.text)
+
+
+async def _take_amount(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str) -> int:
+    """Validate a typed (or comma-button) amount and move on to the description."""
+    is_valid, error_msg, amount = validate_expense_amount(text)
 
     if not is_valid:
         await _send_validation_error(
             update,
             context,
             error_msg,
-            ExpenseKeyboard.get_field_navigation_keyboard(
-                "amount", show_back=True, back_with_field=True
+            with_comma_choice(
+                ExpenseKeyboard.get_field_navigation_keyboard(
+                    "amount", show_back=True, back_with_field=True
+                ),
+                text,
+                error_msg,
             ),
         )
         return CreateExpenseStates.AMOUNT
 
-    context.user_data["expense_data"]["amount"] = amount
+    data = context.user_data["expense_data"]
+    data["amount"] = amount
+    context.user_data.pop("svc_gst_prev", None)
+    echo = expression_echo(text, amount, data.get("currency", "SGD"))
+    if echo:
+        context.user_data["calc_echo"] = echo
     return await _prompt_description(update, context)
 
 
@@ -336,13 +361,27 @@ async def handle_amount(update: Update, context: ContextTypes.DEFAULT_TYPE) -> i
 # ===================================================================================
 async def _prompt_description(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     """Prompt the user for expense description"""
+    data = context.user_data["expense_data"]
+    currency = data.get("currency", "SGD")
+    prev = context.user_data.get("svc_gst_prev")
+    filled_note = (
+        f"Amount: {currency} {data.get('amount')} ({currency} {prev} + 10% svc + 9% GST)\n\n"
+        if prev is not None
+        else ""
+    )
     message = (
+        f"{take_echo(context, 'calc_echo')}{filled_note}"
         "<b>Enter Description</b> (Optional)\n\n"
         "What is this expense for?\n"
         "<i>Example: Dinner with friends (I don't have any friends 😭)</i>"
     )
-    keyboard = ExpenseKeyboard.get_field_navigation_keyboard(
-        "description", show_skip=True, show_back=True, back_with_field=True
+    keyboard = add_svc_gst_row(
+        ExpenseKeyboard.get_field_navigation_keyboard(
+            "description", show_skip=True, show_back=True, back_with_field=True
+        ),
+        currency,
+        data.get("amount"),
+        prev,
     )
     await _send_or_edit_message(update, context, message, keyboard)
     return CreateExpenseStates.DESCRIPTION
@@ -362,6 +401,8 @@ async def handle_description(update: Update, context: ContextTypes.DEFAULT_TYPE)
         if action == ExpenseKeyboard.ACTION_SKIP:
             context.user_data["expense_data"]["description"] = None
             return await _prompt_category(update, context)
+        if action in (ExpenseKeyboard.ACTION_SVC_GST, ExpenseKeyboard.ACTION_SVC_GST_UNDO):
+            return await _toggle_svc_gst(update, context, undo=action != ExpenseKeyboard.ACTION_SVC_GST)
 
         return CreateExpenseStates.DESCRIPTION
 
@@ -373,14 +414,36 @@ async def handle_description(update: Update, context: ContextTypes.DEFAULT_TYPE)
             update,
             context,
             error_msg,
-            ExpenseKeyboard.get_field_navigation_keyboard(
-                "description", show_skip=True, show_back=True, back_with_field=True
+            add_svc_gst_row(
+                ExpenseKeyboard.get_field_navigation_keyboard(
+                    "description", show_skip=True, show_back=True, back_with_field=True
+                ),
+                context.user_data["expense_data"].get("currency", "SGD"),
+                context.user_data["expense_data"].get("amount"),
+                context.user_data.get("svc_gst_prev"),
             ),
         )
         return CreateExpenseStates.DESCRIPTION
 
     context.user_data["expense_data"]["description"] = update.message.text.strip()
     return await _prompt_category(update, context)
+
+
+async def _toggle_svc_gst(update: Update, context: ContextTypes.DEFAULT_TYPE, undo: bool) -> int:
+    """Apply or undo the +10% svc +9% GST fill. A stale/duplicate tap changes nothing."""
+    data = context.user_data.get("expense_data") or {}
+    prev = context.user_data.get("svc_gst_prev")
+    if undo:
+        if prev is None:
+            return CreateExpenseStates.DESCRIPTION
+        data["amount"] = context.user_data.pop("svc_gst_prev")
+    else:
+        filled = svc_gst_fill(data.get("currency"), data.get("amount"))
+        if prev is not None or filled is None:
+            return CreateExpenseStates.DESCRIPTION
+        context.user_data["svc_gst_prev"] = data["amount"]
+        data["amount"] = filled
+    return await _prompt_description(update, context)
 
 
 # ===================================================================================
@@ -535,7 +598,9 @@ async def handle_participant_selection(update: Update, context: ContextTypes.DEF
 async def _prompt_split_type(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     """Prompt user to select split type."""
     message = "<b>How to Split?</b>\n\nChoose how to split this expense:"
-    keyboard = ExpenseKeyboard.get_split_type_keyboard()
+    keyboard = ExpenseKeyboard.get_split_type_keyboard(
+        group_id=context.user_data["expense_data"].get("group_id")
+    )
     await _send_or_edit_message(update, context, message, keyboard)
     return CreateExpenseStates.SELECT_SPLIT_TYPE
 
@@ -580,8 +645,14 @@ def _exact_amounts_participant_ids(context: ContextTypes.DEFAULT_TYPE) -> list:
 
 
 def _exact_amounts_validate(context, text, already_allocated):
-    total_amount = context.user_data["expense_data"].get("amount", Decimal("0"))
-    return validate_exact_split_amount(text, total_amount, already_allocated)
+    data = context.user_data["expense_data"]
+    total_amount = data.get("amount", Decimal("0"))
+    result = validate_exact_split_amount(text, total_amount, already_allocated)
+    if result[0]:
+        echo = expression_echo(text, result[2], data.get("currency", "SGD"))
+        if echo:
+            context.user_data["calc_echo"] = echo
+    return result
 
 
 def _exact_amounts_build_prompt(context, current_name, current_index, total_count, pending):
@@ -590,7 +661,7 @@ def _exact_amounts_build_prompt(context, current_name, current_index, total_coun
     entered_so_far = sum(pending["amounts"].values())
     remaining = amount - entered_so_far
     return (
-        f"<b>Enter Exact Amounts</b>\n\n"
+        f"{take_echo(context, 'calc_echo')}<b>Enter Exact Amounts</b>\n\n"
         f"Total: {currency} {amount}\n"
         f"Remaining: {currency} {remaining}\n\n"
         f"<b>Enter amount for {current_name}:</b>\n"
@@ -616,18 +687,27 @@ def _exact_amounts_check_completion(context, values_list):
     amount = context.user_data["expense_data"].get("amount", Decimal("0"))
     currency = context.user_data["expense_data"].get("currency", "SGD")
     if abs(total_entered - amount) > Decimal("0.01"):
-        return (
-            f"<b>Amounts don't match!</b>\n\n"
-            f"Total expense: {currency} {amount}\n"
-            f"Sum of amounts entered: {currency} {total_entered}\n\n"
-            "Please re-enter the amounts."
-        )
+        context.user_data.pop("calc_echo", None)
+        return exact_mismatch_text(total_entered, amount, currency)
     return None
 
 
+def _exact_amounts_mismatch_keyboard(context, values_list):
+    data = context.user_data["expense_data"]
+    return exact_mismatch_keyboard(sum(values_list), data["amount"], data.get("currency", "SGD"))
+
+
 async def _exact_amounts_on_complete(update, context, values_list):
+    context.user_data.pop("calc_echo", None)
     context.user_data["expense_data"]["split_data"] = {"amounts": values_list}
     return await _show_summary(update, context)
+
+
+async def _exact_amounts_on_spread(update, context, values_list):
+    spread = spread_values(values_list, context.user_data["expense_data"]["amount"])
+    if spread is None:
+        return CreateExpenseStates.ENTER_EXACT_AMOUNTS
+    return await _exact_amounts_on_complete(update, context, spread)
 
 
 _EXACT_AMOUNTS_CONFIG = ParticipantValueCollector(
@@ -648,6 +728,8 @@ _EXACT_AMOUNTS_CONFIG = ParticipantValueCollector(
     on_complete=_exact_amounts_on_complete,
     on_back_to_start=lambda update, context: _prompt_split_type(update, context),
     cancel_fn=lambda update, context: cancel_expense(update, context),
+    build_mismatch_keyboard=_exact_amounts_mismatch_keyboard,
+    on_spread=_exact_amounts_on_spread,
 )
 
 

@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from services.bill_calculator import (
+    comma_choice,
     evaluate,
     gap_hint,
     is_expression,
@@ -56,6 +57,16 @@ def test_scale_to_total(case):
 def test_scale_to_total_none_cases():
     assert scale_to_total([Decimal("0"), Decimal("0")], Decimal("5")) is None
     assert scale_to_total([Decimal("1")], Decimal("-1")) is None
+
+
+@pytest.mark.parametrize("case", CASES["comma"], ids=lambda c: c["in"])
+def test_comma_choice(case):
+    r = comma_choice(case["in"])
+    assert (r and [str(x) for x in r]) == case["out"]
+
+
+def test_comma_choice_strips_currency_prefix():
+    assert comma_choice("S$ 12,5") == (Decimal("12.50"), Decimal("125.00"))
 
 
 @pytest.mark.parametrize("case", CASES["svc_gst"])

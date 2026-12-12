@@ -31,11 +31,19 @@ from utils import (
     validate_expense_description,
     validate_percentage_split,
 )
+from utils.validators import expression_echo
 
 from .expense_conversation_helpers import (
     ParticipantValueCollector,
+    add_svc_gst_row,
+    exact_mismatch_keyboard,
+    exact_mismatch_text,
     handle_participant_value,
     prompt_participant_value,
+    spread_values,
+    svc_gst_fill,
+    take_echo,
+    with_comma_choice,
 )
 from .expense_conversation_helpers import (
     cleanup_conversation as _shared_cleanup_conversation,
@@ -96,6 +104,8 @@ _CLEANUP_KEYS = [
     "edit_custom_shares_pending",
     "edit_conversation_active",
     "edit_last_message_id",
+    "edit_calc_echo",
+    "edit_svc_gst_prev",
 ]
 
 
@@ -229,7 +239,7 @@ async def _show_edit_menu(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
 
     # Format the current state message
     message = (
-        "<b>Edit Expense</b>\n\n"
+        f"{take_echo(context, 'edit_calc_echo')}<b>Edit Expense</b>\n\n"
         f"<b>Current:</b> {description}\n"
         f"<b>Amount:</b> {currency} {amount}"
         f"{category_display}\n\n"
@@ -281,6 +291,10 @@ async def _show_edit_menu(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         message += "\n\n<b>Pending changes:</b>\n" + "\n".join(change_lines)
 
     keyboard = ExpenseKeyboard.get_edit_menu_keyboard(has_changes=_has_changes(context))
+    if "amount" in changes:
+        keyboard = add_svc_gst_row(
+            keyboard, currency, amount, context.user_data.get("edit_svc_gst_prev")
+        )
     await _send_or_edit_message(update, context, message, keyboard)
     return EditExpenseStates.SELECT_FIELD
 
@@ -297,6 +311,9 @@ async def handle_edit_menu(update: Update, context: ContextTypes.DEFAULT_TYPE) -
 
     if action == ExpenseKeyboard.ACTION_SAVE:
         return await _show_edit_summary(update, context)
+
+    if action in (ExpenseKeyboard.ACTION_SVC_GST, ExpenseKeyboard.ACTION_SVC_GST_UNDO):
+        return await _toggle_svc_gst(update, context, undo=action != ExpenseKeyboard.ACTION_SVC_GST)
 
     if action == ExpenseKeyboard.ACTION_EDIT_FIELD:
         if data == ExpenseKeyboard.FIELD_DESCRIPTION:
@@ -317,6 +334,41 @@ async def handle_edit_menu(update: Update, context: ContextTypes.DEFAULT_TYPE) -
             return await _prompt_edit_category(update, context)
 
     return EditExpenseStates.SELECT_FIELD
+
+
+async def _toggle_svc_gst(update: Update, context: ContextTypes.DEFAULT_TYPE, undo: bool) -> int:
+    """Apply or undo the +10% svc +9% GST fill on an edited amount. Stale taps change nothing."""
+    changes = context.user_data.get("edit_changes")
+    if changes is None or "amount" not in changes:
+        return EditExpenseStates.SELECT_FIELD
+    prev = context.user_data.get("edit_svc_gst_prev")
+    if undo:
+        if prev is None:
+            return EditExpenseStates.SELECT_FIELD
+        changes["amount"] = context.user_data.pop("edit_svc_gst_prev")
+        original = context.user_data.get("edit_original_data", {}).get("amount")
+        if original is not None and Decimal(str(original)) == changes["amount"]:
+            changes.pop("amount")
+    else:
+        filled = svc_gst_fill(_get_effective_value(context, "currency"), changes["amount"])
+        if prev is not None or filled is None:
+            return EditExpenseStates.SELECT_FIELD
+        context.user_data["edit_svc_gst_prev"] = changes["amount"]
+        changes["amount"] = filled
+    return await _after_amount_change(update, context)
+
+
+async def _after_amount_change(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    """Exact splits must be re-entered against the new total; everything else is fine as is."""
+    split_type = _get_effective_value(context, "split_type")
+    if isinstance(split_type, str):
+        split_type = ExpenseSplitType(split_type)
+
+    if split_type == ExpenseSplitType.EXACT:
+        context.user_data["edit_exact_amounts_pending"] = {"amounts": {}, "current_index": 0}
+        return await _prompt_exact_amounts(update, context)
+
+    return await _show_edit_menu(update, context)
 
 
 # ===================================================================================
@@ -397,41 +449,44 @@ async def handle_edit_amount(update: Update, context: ContextTypes.DEFAULT_TYPE)
     if update.callback_query:
         query = update.callback_query
         await query.answer()
-        action, _ = ExpenseKeyboard.extract_callback_info(query.data)
+        action, data = ExpenseKeyboard.extract_callback_info(query.data)
 
         if action == ExpenseKeyboard.ACTION_CANCEL:
             return await cancel_edit(update, context)
         if action == ExpenseKeyboard.ACTION_BACK_TO_EDIT:
             return await _show_edit_menu(update, context)
+        if action == ExpenseKeyboard.ACTION_COMMA and data:
+            return await _take_amount(update, context, data)
 
         return EditExpenseStates.EDIT_AMOUNT
 
-    # Handle text input
-    is_valid, error_msg, amount = validate_expense_amount(update.message.text)
+    return await _take_amount(update, context, update.message.text)
+
+
+async def _take_amount(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str) -> int:
+    """Validate a typed (or comma-button) amount and store it as a pending change."""
+    is_valid, error_msg, amount = validate_expense_amount(text)
     if not is_valid:
         await _send_validation_error(
             update,
             context,
             error_msg,
-            ExpenseKeyboard.get_field_navigation_keyboard(
-                ExpenseKeyboard.FIELD_AMOUNT, back_action=ExpenseKeyboard.ACTION_BACK_TO_EDIT
+            with_comma_choice(
+                ExpenseKeyboard.get_field_navigation_keyboard(
+                    ExpenseKeyboard.FIELD_AMOUNT, back_action=ExpenseKeyboard.ACTION_BACK_TO_EDIT
+                ),
+                text,
+                error_msg,
             ),
         )
         return EditExpenseStates.EDIT_AMOUNT
 
     context.user_data["edit_changes"]["amount"] = amount
-
-    # Check if we need to re-enter split data for EXACT split type
-    split_type = _get_effective_value(context, "split_type")
-    if isinstance(split_type, str):
-        split_type = ExpenseSplitType(split_type)
-
-    if split_type == ExpenseSplitType.EXACT:
-        # Need to re-enter exact amounts since total changed
-        context.user_data["edit_exact_amounts_pending"] = {"amounts": {}, "current_index": 0}
-        return await _prompt_exact_amounts(update, context)
-
-    return await _show_edit_menu(update, context)
+    context.user_data.pop("edit_svc_gst_prev", None)
+    echo = expression_echo(text, amount, _get_effective_value(context, "currency"))
+    if echo:
+        context.user_data["edit_calc_echo"] = echo
+    return await _after_amount_change(update, context)
 
 
 # ===================================================================================
@@ -775,7 +830,12 @@ def _exact_amounts_participant_ids(context: ContextTypes.DEFAULT_TYPE) -> list:
 
 def _exact_amounts_validate(context, text, already_allocated):
     total_amount = Decimal(str(_get_effective_value(context, "amount")))
-    return validate_exact_split_amount(text, total_amount, already_allocated)
+    result = validate_exact_split_amount(text, total_amount, already_allocated)
+    if result[0]:
+        echo = expression_echo(text, result[2], _get_effective_value(context, "currency"))
+        if echo:
+            context.user_data["edit_calc_echo"] = echo
+    return result
 
 
 def _exact_amounts_build_prompt(context, current_name, current_index, total_count, pending):
@@ -784,7 +844,7 @@ def _exact_amounts_build_prompt(context, current_name, current_index, total_coun
     entered_so_far = sum(pending["amounts"].values())
     remaining = Decimal(str(amount)) - entered_so_far
     return (
-        f"<b>Enter Exact Amounts</b>\n\n"
+        f"{take_echo(context, 'edit_calc_echo')}<b>Enter Exact Amounts</b>\n\n"
         f"Total: {currency} {amount}\n"
         f"Remaining: {currency} {remaining}\n\n"
         f"<b>Enter amount for {current_name}:</b>\n"
@@ -810,18 +870,27 @@ def _exact_amounts_check_completion(context, values_list):
     amount = _get_effective_value(context, "amount")
     currency = _get_effective_value(context, "currency")
     if abs(total_entered - Decimal(str(amount))) > Decimal("0.01"):
-        return (
-            f"<b>Amounts don't match!</b>\n\n"
-            f"Total expense: {currency} {amount}\n"
-            f"Sum of amounts entered: {currency} {total_entered}\n\n"
-            "Please re-enter the amounts."
-        )
+        context.user_data.pop("edit_calc_echo", None)
+        return exact_mismatch_text(total_entered, Decimal(str(amount)), currency)
     return None
 
 
+def _exact_amounts_mismatch_keyboard(context, values_list):
+    amount = Decimal(str(_get_effective_value(context, "amount")))
+    return exact_mismatch_keyboard(sum(values_list), amount, _get_effective_value(context, "currency"))
+
+
 async def _exact_amounts_on_complete(update, context, values_list):
+    context.user_data.pop("edit_calc_echo", None)
     context.user_data["edit_changes"]["split_data"] = {"amounts": values_list}
     return await _show_edit_menu(update, context)
+
+
+async def _exact_amounts_on_spread(update, context, values_list):
+    spread = spread_values(values_list, _get_effective_value(context, "amount"))
+    if spread is None:
+        return EditExpenseStates.ENTER_EXACT_AMOUNTS
+    return await _exact_amounts_on_complete(update, context, spread)
 
 
 _EXACT_AMOUNTS_CONFIG = ParticipantValueCollector(
@@ -842,6 +911,8 @@ _EXACT_AMOUNTS_CONFIG = ParticipantValueCollector(
     on_complete=_exact_amounts_on_complete,
     on_back_to_start=lambda update, context: _show_edit_menu(update, context),
     cancel_fn=lambda update, context: cancel_edit(update, context),
+    build_mismatch_keyboard=_exact_amounts_mismatch_keyboard,
+    on_spread=_exact_amounts_on_spread,
 )
 
 

@@ -1,6 +1,6 @@
 import logging
 
-from telegram.ext import Application, CommandHandler, ContextTypes
+from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes
 
 from bot.conversations import (
     create_edit_expense_conversation_handler,
@@ -50,6 +50,13 @@ def build_application(use_webhook: bool) -> Application:
 
     app.add_handler(create_group_callback_handler())
     app.add_handler(create_expense_view_callback_handler())
+    # Calculator buttons tapped after their conversation ended: stop the spinner, change nothing.
+    app.add_handler(
+        CallbackQueryHandler(
+            lambda update, _context: update.callback_query.answer(),
+            pattern="^expense_(svcgst|svcgst_undo|spread|reenter|comma(:.*)?)$",
+        )
+    )
     app.add_handler(create_balance_callback_handler())
     # Mini App chat picker result (requestChat); no other handler matches service messages.
     app.add_handler(create_chat_shared_handler())

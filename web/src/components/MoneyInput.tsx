@@ -1,5 +1,5 @@
 import { useId, useState, type CSSProperties } from 'react'
-import { evaluate, isExpression } from '../lib/billMath'
+import { commaChoice, evaluate, isExpression, THOUSANDS } from '../lib/billMath'
 import { formatMoney, fromCents } from '../lib/money'
 import { sanitizeMoney } from '../screens/expense/splitMath'
 
@@ -29,14 +29,27 @@ export function MoneyInput({ value, currency, onChange, className, style, placeh
     setRaw(value) // parent changed it from outside
   }
 
-  const cents = isExpression(raw) ? evaluate(raw) : null
+  // "12,5": decimal comma or a slipped thousands comma? Ask instead of guessing (the bot asks too).
+  const choice = commaChoice(raw)
+  const cents = !choice && isExpression(raw) ? evaluate(raw) : null
   const commit = () => {
     if (cents !== null) setRaw(fromCents(cents))
   }
 
+  const pick = (c: number) => {
+    const money = fromCents(c)
+    setRaw(money)
+    setSynced(money)
+    onChange(money)
+  }
+
   const change = (text: string) => {
     let money: string
-    if (isExpression(text)) {
+    const plain = text.trim().replace(/^S?\$\s*/, '')
+    if (commaChoice(text) || (!isExpression(text) && plain.includes(',') && !THOUSANDS.test(plain))) {
+      setRaw(text) // asked about, or a comma the bot would reject too ("12,", "1,234,5"): not an amount yet
+      money = ''
+    } else if (isExpression(text)) {
       setRaw(text)
       const c = evaluate(text)
       money = c === null ? '' : fromCents(c)
@@ -52,7 +65,7 @@ export function MoneyInput({ value, currency, onChange, className, style, placeh
     <>
       <input
         aria-label={rest['aria-label']}
-        aria-describedby={cents !== null ? previewId : undefined}
+        aria-describedby={cents !== null || choice ? previewId : undefined}
         aria-invalid={invalid || undefined}
         inputMode="decimal"
         autoComplete="off"
@@ -69,6 +82,25 @@ export function MoneyInput({ value, currency, onChange, className, style, placeh
       {/* always mounted so aria-live announces; empty = zero height (and absolutely placed by the big-amount caller) */}
       <span id={previewId} aria-live="polite" className={`${previewClassName} text-footnote text-subtitle tabular-nums`}>
         {cents !== null && `= ${formatMoney(fromCents(cents), currency)}`}
+        {choice && (
+          <span className="inline-flex items-center gap-1">
+            Did you mean
+            {choice.map((c, i) => (
+              <span key={c} className="inline-flex items-center gap-1">
+                {i > 0 && 'or'}
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => pick(c)}
+                  className="min-h-6 rounded-md bg-sunken px-2 font-semibold text-brand-text"
+                >
+                  {formatMoney(fromCents(c), currency)}
+                </button>
+              </span>
+            ))}
+            <span className="-ml-1">?</span>
+          </span>
+        )}
       </span>
     </>
   )

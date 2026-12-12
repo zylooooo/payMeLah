@@ -17,6 +17,8 @@ from telegram.ext import ContextTypes
 
 from bot.keyboards import ExpenseKeyboard
 from bot.utils import get_display_name
+from services.bill_calculator import comma_choice, gap_hint, scale_to_total, with_svc_gst
+from utils.validators import COMMA_QUESTION, MAX_EXPENSE_AMOUNT
 
 logger = logging.getLogger(__name__)
 
@@ -128,6 +130,76 @@ class ParticipantValueCollector:
     on_complete: Callable[[Update, ContextTypes.DEFAULT_TYPE, list], Any]
     on_back_to_start: Callable[[Update, ContextTypes.DEFAULT_TYPE], Any]
     cancel_fn: Callable[[Update, ContextTypes.DEFAULT_TYPE], Any]
+    # Exact only: on a mismatch keep the rows and offer Spread / Re-enter instead of wiping.
+    build_mismatch_keyboard: Optional[Callable[[ContextTypes.DEFAULT_TYPE, list], Any]] = None
+    on_spread: Optional[Callable[[Update, ContextTypes.DEFAULT_TYPE, list], Any]] = None
+
+
+def with_comma_choice(keyboard, text: str, error_msg: Optional[str]) -> Any:
+    """On the 'Did you mean 12.50 or 125.00?' error, add one button per reading."""
+    choice = comma_choice(text) if error_msg and error_msg.startswith(COMMA_QUESTION) else None
+    return ExpenseKeyboard.with_comma_row(keyboard, (str(choice[0]), str(choice[1]))) if choice else keyboard
+
+
+def take_echo(context: ContextTypes.DEFAULT_TYPE, key: str) -> str:
+    """Pop the last calculator echo ('12+3 = SGD 15.00') as an italic first line, or ''."""
+    echo = context.user_data.pop(key, None)
+    return f"<i>{echo}</i>\n\n" if echo else ""
+
+
+def svc_gst_fill(currency: str, amount: Optional[Decimal]) -> Optional[Decimal]:
+    """The +10% svc +9% GST amount, or None when not offered (non-SGD, missing, over the limit)."""
+    if currency != "SGD" or amount is None:
+        return None
+    filled = with_svc_gst(Decimal(str(amount)))
+    return filled if filled <= MAX_EXPENSE_AMOUNT else None
+
+
+def add_svc_gst_row(keyboard, currency: str, amount, prev) -> Any:
+    """Top row: '+10% svc +9% GST → SGD x', or 'Undo (SGD prev)' once applied."""
+    if prev is not None:
+        return ExpenseKeyboard.with_svc_gst_row(keyboard, f"Undo (SGD {prev})", undo=True)
+    filled = svc_gst_fill(currency, amount)
+    if filled is None:
+        return keyboard
+    return ExpenseKeyboard.with_svc_gst_row(keyboard, f"+10% svc +9% GST → SGD {filled}")
+
+
+def exact_mismatch_text(total_entered: Decimal, amount: Decimal, currency: str) -> str:
+    hint = gap_hint(total_entered, amount, currency)
+    side = "left" if hint.gap >= 0 else "over"
+    label = f" · {hint.label}" if hint.label else ""
+    warn = "\nBig gap — missed an item?" if hint.warn else ""
+    return (
+        "<b>Amounts don't match</b>\n\n"
+        f"Amounts add up to {currency} {total_entered} of {currency} {amount}.\n"
+        f"{currency} {abs(hint.gap)} {side} ({hint.pct:+}%{label}){warn}"
+    )
+
+
+def exact_mismatch_keyboard(total_entered: Decimal, amount: Decimal, currency: str) -> Any:
+    gap = amount - total_entered
+    if total_entered <= 0:
+        return ExpenseKeyboard.get_spread_keyboard(None)
+    if gap > 0:
+        return ExpenseKeyboard.get_spread_keyboard(f"Spread {currency} {gap} as tax & service")
+    return ExpenseKeyboard.get_spread_keyboard(f"Spread {currency} {-gap} discount")
+
+
+def spread_values(values_list: list, amount: Decimal) -> Optional[list]:
+    return scale_to_total(values_list, Decimal(str(amount)))
+
+
+def _complete_values(context: ContextTypes.DEFAULT_TYPE, cfg: "ParticipantValueCollector"):
+    """Every row entered (the mismatch screen is showing), else None — e.g. a stale button."""
+    pending = context.user_data.get(cfg.pending_key)
+    if not pending:
+        return None
+    ids = cfg.get_participant_ids(context)
+    values = pending.get(cfg.values_key, {})
+    if not ids or pending.get("current_index", 0) < len(ids) or any(p not in values for p in ids):
+        return None
+    return [values[p] for p in ids]
 
 
 async def prompt_participant_value(
@@ -145,6 +217,10 @@ async def prompt_participant_value(
     if current_index >= len(participant_ids):
         values_list = [pending[cfg.values_key][pid] for pid in participant_ids]
         mismatch_msg = cfg.check_completion(context, values_list)
+        if mismatch_msg and cfg.build_mismatch_keyboard:
+            keyboard = cfg.build_mismatch_keyboard(context, values_list)
+            await send_or_edit_message(update, context, mismatch_msg, cfg.message_key, keyboard)
+            return cfg.collecting_state
         if mismatch_msg:
             await send_or_edit_message(
                 update, context, mismatch_msg, cfg.message_key, cfg.build_keyboard()
@@ -172,10 +248,22 @@ async def handle_participant_value(
     if update.callback_query:
         query = update.callback_query
         await query.answer()
-        action, _ = ExpenseKeyboard.extract_callback_info(query.data)
+        action, data = ExpenseKeyboard.extract_callback_info(query.data)
 
         if action == ExpenseKeyboard.ACTION_CANCEL:
             return await cfg.cancel_fn(update, context)
+        if action == ExpenseKeyboard.ACTION_COMMA and data and cfg.build_mismatch_keyboard:
+            return await _take_participant_value(update, context, cfg, data)
+        if action == ExpenseKeyboard.ACTION_SPREAD and cfg.on_spread:
+            values_list = _complete_values(context, cfg)
+            if values_list is None:
+                return cfg.collecting_state
+            return await cfg.on_spread(update, context, values_list)
+        if action == ExpenseKeyboard.ACTION_REENTER and cfg.build_mismatch_keyboard:
+            if _complete_values(context, cfg) is None:
+                return cfg.collecting_state
+            context.user_data[cfg.pending_key] = {cfg.values_key: {}, "current_index": 0}
+            return await prompt_participant_value(update, context, cfg)
         if action == cfg.back_action:
             pending = context.user_data.get(cfg.pending_key, {})
             current_index = pending.get("current_index", 0)
@@ -192,17 +280,26 @@ async def handle_participant_value(
 
         return cfg.collecting_state
 
+    return await _take_participant_value(update, context, cfg, update.message.text)
+
+
+async def _take_participant_value(
+    update: Update, context: ContextTypes.DEFAULT_TYPE, cfg: ParticipantValueCollector, text: str
+) -> int:
+    """Validate typed (or comma-button) input and store it for the current participant."""
     pending = context.user_data.get(cfg.pending_key, {})
     current_index = pending.get("current_index", 0)
+    if current_index >= len(cfg.get_participant_ids(context)):
+        # Every row is in and the mismatch screen is up: show it again.
+        return await prompt_participant_value(update, context, cfg)
     already_allocated = sum(pending.get(cfg.values_key, {}).values())
 
-    is_valid, error_msg, value = cfg.validate(context, update.message.text, already_allocated)
+    is_valid, error_msg, value = cfg.validate(context, text, already_allocated)
 
     if not is_valid:
         enhanced_error = cfg.build_error_text(context, error_msg, pending)
-        await send_validation_error(
-            update, context, enhanced_error, cfg.message_key, cfg.build_keyboard()
-        )
+        keyboard = with_comma_choice(cfg.build_keyboard(), text, error_msg)
+        await send_validation_error(update, context, enhanced_error, cfg.message_key, keyboard)
         return cfg.collecting_state
 
     participant_ids = cfg.get_participant_ids(context)

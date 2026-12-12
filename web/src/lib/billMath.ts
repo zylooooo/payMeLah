@@ -8,6 +8,9 @@ import { halfUp } from '../screens/expense/splitMath'
 const MAX_LEN = 100
 const MAX_CENTS = 100_000_000 // amountIsValid's ceiling: 1,000,000.00
 
+/** "1,234" / "1,234.50": commas as thousands groups only. */
+export const THOUSANDS = /^\d{1,3}(,\d{3})+(\.\d*)?$/
+
 type Q = { n: bigint; d: bigint } // d > 0, reduced
 
 const gcd = (a: bigint, b: bigint): bigint => {
@@ -25,10 +28,10 @@ const sub = (a: Q, b: Q) => q(a.n * b.d - b.n * a.d, a.d * b.d)
 const mul = (a: Q, b: Q) => q(a.n * b.n, a.d * b.d)
 const hundredth = (a: Q) => q(a.n, a.d * 100n)
 
-/** Comma rule of sanitizeMoney, per literal: "1,234" thousands, "12,5" decimal, "1,234.5" thousands. */
+/** Commas, same rule as the bot: "1,234(.5)" thousands, "12,5" decimal comma, any other comma invalid. */
 function literal(raw: string): Q | null {
-  const dropCommas = raw.includes('.') || /^\d{1,3}(,\d{3})+$/.test(raw)
-  const s = dropCommas ? raw.replace(/,/g, '') : raw.replace(',', '.')
+  if (raw.includes(',') && !THOUSANDS.test(raw) && !/^\d+,\d{1,2}$/.test(raw)) return null
+  const s = THOUSANDS.test(raw) ? raw.replace(/,/g, '') : raw.replace(',', '.')
   const m = /^(\d*)(?:\.(\d*))?$/.exec(s)
   if (!m || (!m[1] && !m[2])) return null
   const frac = m[2] ?? ''
@@ -61,7 +64,7 @@ function tokenize(s: string): Tok[] | null {
 /** Cents, or null if incomplete/invalid/negative/over the limit. */
 export function evaluate(expr: string): number | null {
   if (expr.length > MAX_LEN) return null
-  const toks = tokenize(expr)
+  const toks = tokenize(expr.replace(/^\s*S?\$/, '')) // "S$12+3", like the bot
   if (!toks?.length) return null
   let p = 0
   const isOp = (v: string, at = p) => toks[at]?.t === 'op' && toks[at].v === v
@@ -133,6 +136,24 @@ export function evaluate(expr: string): number | null {
   } catch {
     return null
   }
+}
+
+/**
+ * A number with a comma and 1–2 digits after it ("12,5", "12,50") could be a decimal comma or a
+ * mistyped thousands comma. Returns [decimal reading, comma-dropped reading] in cents so the
+ * caller can ask "Did you mean 12.50 or 125.00?"; null when there is nothing to ask.
+ */
+export function commaChoice(text: string): [number, number] | null {
+  let found = false
+  const rewrite = (decimal: boolean) =>
+    text.replace(/[\d.,]+/g, (run) => {
+      if (!/^\d+,\d{1,2}$/.test(run)) return run
+      found = true
+      return run.replace(',', decimal ? '.' : '')
+    })
+  const a = evaluate(rewrite(true))
+  const b = evaluate(rewrite(false))
+  return found && a !== null && b !== null && a !== b ? [a, b] : null
 }
 
 /** Text with an operator in it; plain numbers keep today's path. */

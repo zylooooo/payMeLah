@@ -1,6 +1,6 @@
 import cases from '../screens/expense/calcCases.json'
 import { toCents } from '../screens/expense/splitMath'
-import { evaluate, gapHint, isExpression, scaleToTotal, withSvcGst } from './billMath'
+import { commaChoice, evaluate, gapHint, isExpression, scaleToTotal, withSvcGst } from './billMath'
 import { fromCents } from './money'
 
 const c = (s: string) => toCents(s)!
@@ -15,6 +15,10 @@ describe('parity with the Python twin (calcCases.json, also run by pytest)', () 
     expect(scaleToTotal(bases.map(c), c(total))?.map(fromCents)).toEqual(out)
   })
 
+  test.each(cases.comma)('commaChoice($in) = $out', ({ in: text, out }) => {
+    const r = commaChoice(text)
+    expect(r && r.map(fromCents)).toEqual(out)
+  })
   test.each(cases.svc_gst)('withSvcGst($in) = $out', ({ in: base, out }) => {
     expect(fromCents(withSvcGst(c(base)))).toBe(out)
   })

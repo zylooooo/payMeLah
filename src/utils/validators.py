@@ -1,8 +1,12 @@
+import html
 import logging
+import re
 from decimal import Decimal, InvalidOperation
 from typing import Optional, Tuple
 
 import pycountry
+
+from services.bill_calculator import comma_choice, evaluate, is_expression
 
 logger = logging.getLogger(__name__)
 
@@ -10,8 +14,8 @@ logger = logging.getLogger(__name__)
 MAX_NAME_LENGTH = 64
 MAX_GROUP_NAME_LENGTH = 255
 CURRENCY_CODE_LENGTH = 3
-MAX_EXPENSE_AMOUNT = Decimal('99999999.99')
-MIN_EXPENSE_AMOUNT = Decimal('0.01')
+MAX_EXPENSE_AMOUNT = Decimal("99999999.99")
+MIN_EXPENSE_AMOUNT = Decimal("0.01")
 MAX_DESCRIPTION_LENGTH = 500
 
 
@@ -47,24 +51,42 @@ def validate_currency_code(currency_code: str) -> Tuple[bool, Optional[str]]:
         Tuple of (is_valid, error_message)
     """
     if not currency_code or not currency_code.strip():
-        return False, "Currency code cannot be empty. Please enter a valid currency code or use 'Skip'."
+        return (
+            False,
+            "Currency code cannot be empty. Please enter a valid currency code or use 'Skip'.",
+        )
 
     currency_code = currency_code.strip().upper()
 
     if len(currency_code) != CURRENCY_CODE_LENGTH:
-        return False, f"Currency code must be {CURRENCY_CODE_LENGTH} characters long. Please enter a valid currency code eg. (SGD, MYR, USD) etc."
+        return (
+            False,
+            f"Currency code must be {CURRENCY_CODE_LENGTH} characters long. Please enter a valid currency code eg. (SGD, MYR, USD) etc.",
+        )
 
     try:
         currency = pycountry.currencies.get(alpha_3=currency_code)
         if currency is None:
-            return False, f"{currency_code} is not a valid currency code. Please enter a valid currency code eg. (SGD, MYR, USD) etc."
+            return (
+                False,
+                f"{currency_code} is not a valid currency code. Please enter a valid currency code eg. (SGD, MYR, USD) etc.",
+            )
         return True, None
     except (AttributeError, KeyError) as e:
         logger.warning(f"Error validating currency code {currency_code}: {e}")
-        return False, f"{currency_code} is not a valid currency code. Please enter a valid currency code eg. (SGD, MYR, USD) etc."
+        return (
+            False,
+            f"{currency_code} is not a valid currency code. Please enter a valid currency code eg. (SGD, MYR, USD) etc.",
+        )
     except Exception as e:
-        logger.error(f"An unexpected error occurred while validating currency code {currency_code}: {e}", exc_info=True)
-        return False, f"An unexpected error occurred while validating currency code {currency_code}. Please try again."
+        logger.error(
+            f"An unexpected error occurred while validating currency code {currency_code}: {e}",
+            exc_info=True,
+        )
+        return (
+            False,
+            f"An unexpected error occurred while validating currency code {currency_code}. Please try again.",
+        )
 
 
 def validate_group_name(name: str) -> Tuple[bool, Optional[str]]:
@@ -78,14 +100,49 @@ def validate_group_name(name: str) -> Tuple[bool, Optional[str]]:
         Tuple of (is_valid, error_message)
     """
     if not name or not name.strip():
-        return False, "Group name cannot be empty. Please enter a valid group name between 1 and 255 characters."
+        return (
+            False,
+            "Group name cannot be empty. Please enter a valid group name between 1 and 255 characters.",
+        )
 
     name = name.strip()
 
     if len(name) > MAX_GROUP_NAME_LENGTH:
-        return False, f"Group name must be between 1 and {MAX_GROUP_NAME_LENGTH} characters. Please enter a valid group name."
+        return (
+            False,
+            f"Group name must be between 1 and {MAX_GROUP_NAME_LENGTH} characters. Please enter a valid group name.",
+        )
 
     return True, None
+
+
+_THOUSANDS = re.compile(r"\s*[0-9]{1,3}(,[0-9]{3})+(\.[0-9]+)?")
+CALC_ERROR = "Couldn't work that out — try e.g. 45.8+12"
+COMMA_QUESTION = "Did you mean"  # prefix of the ambiguous-comma question; handlers add the buttons
+
+
+def _plain_amount(amount_str: str) -> Optional[Decimal]:
+    """Plain number ('$1,234.50'); None when it isn't one. Commas only as thousands groups, the
+    Mini App's rule; '12,5' is asked about (comma_choice) before this runs."""
+    s = amount_str.strip().removeprefix("S$").replace("$", "").strip()
+    if "," in s:
+        if not _THOUSANDS.fullmatch(s):
+            return None
+        s = s.replace(",", "")
+    try:
+        amount = Decimal(s)
+    except InvalidOperation:
+        return None
+    return amount if amount.is_finite() else None
+
+
+def expression_echo(text: str, amount: Decimal, currency: str) -> Optional[str]:
+    """'88.5×1.199 = SGD 106.11' (HTML-escaped) for a calculator entry; None for plain numbers."""
+    if not is_expression(text):
+        return None
+    shown = html.escape(text.strip().replace("*", "×").replace("/", "÷"))
+    return f"{shown} = {currency} {amount}"
+
 
 def validate_expense_amount(amount_str: str) -> Tuple[bool, Optional[str], Optional[Decimal]]:
     """
@@ -100,11 +157,20 @@ def validate_expense_amount(amount_str: str) -> Tuple[bool, Optional[str], Optio
     if not amount_str or not amount_str.strip():
         return False, "Amount cannot be empty.", None
 
-    # Remove currency symbols and whitespace
-    cleaned = amount_str.strip().replace('$', '').replace(',', '')
+    choice = comma_choice(amount_str)
+    if choice:
+        return False, f"{COMMA_QUESTION} {choice[0]} or {choice[1]}?", None
+
+    amount = _plain_amount(amount_str)
+    if amount is None:
+        amount = evaluate(amount_str)
+        if amount is None:
+            if is_expression(amount_str):
+                return False, CALC_ERROR, None
+            return False, "Invalid amount. Please enter a valid number (e.g., 25.50)", None
 
     try:
-        amount = Decimal(cleaned).quantize(Decimal('0.01'))
+        amount = amount.quantize(Decimal("0.01"))
 
         if amount < MIN_EXPENSE_AMOUNT:
             return False, f"Amount cannot be less than {MIN_EXPENSE_AMOUNT}", None
@@ -115,10 +181,9 @@ def validate_expense_amount(amount_str: str) -> Tuple[bool, Optional[str], Optio
     except InvalidOperation:
         return False, "Invalid amount. Please enter a valid number (e.g., 25.50)", None
 
+
 def validate_exact_split_amount(
-    amount_str: str,
-    total_amount: Decimal,
-    already_allocated: Decimal = Decimal('0')
+    amount_str: str, total_amount: Decimal, already_allocated: Decimal = Decimal("0")
 ) -> Tuple[bool, Optional[str], Optional[Decimal]]:
     """
     Validate an individual exact split amount against the total expense amount.
@@ -148,6 +213,7 @@ def validate_exact_split_amount(
 
     return True, None, validated_amount
 
+
 def validate_expense_description(description: str) -> Tuple[bool, Optional[str]]:
     """
     Validate expense description input by the user.
@@ -167,9 +233,9 @@ def validate_expense_description(description: str) -> Tuple[bool, Optional[str]]
 
     return True, None
 
+
 def validate_percentage_split(
-    percentage_str: str,
-    already_allocated: Decimal = Decimal('0')
+    percentage_str: str, already_allocated: Decimal = Decimal("0")
 ) -> Tuple[bool, Optional[str], Optional[Decimal]]:
     """
     Validate a percentage input for percentage-based splits.
@@ -185,19 +251,19 @@ def validate_percentage_split(
         return False, "Percentage cannot be empty.", None
 
     # Remove % symbol if present
-    cleaned = percentage_str.strip().replace('%', '').strip()
+    cleaned = percentage_str.strip().replace("%", "").strip()
 
     try:
-        percentage = Decimal(cleaned).quantize(Decimal('0.01'))
+        percentage = Decimal(cleaned).quantize(Decimal("0.01"))
 
-        if percentage <= Decimal('0'):
+        if percentage <= Decimal("0"):
             return False, "Percentage must be greater than 0.", None
 
-        if percentage > Decimal('100'):
+        if percentage > Decimal("100"):
             return False, "Percentage cannot exceed 100%.", None
 
         # Check if this would exceed 100% total
-        remaining = Decimal('100') - already_allocated
+        remaining = Decimal("100") - already_allocated
         if percentage > remaining:
             return False, f"Percentage cannot exceed remaining {remaining}%.", None
 
@@ -206,9 +272,7 @@ def validate_percentage_split(
         return False, "Invalid percentage. Please enter a valid number (e.g., 25 or 33.33).", None
 
 
-def validate_custom_share(
-    share_str: str
-) -> Tuple[bool, Optional[str], Optional[int]]:
+def validate_custom_share(share_str: str) -> Tuple[bool, Optional[str], Optional[int]]:
     """
     Validate a custom share ratio input.
 

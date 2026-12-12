@@ -30,6 +30,17 @@ for (const theme of ['light', 'dark'] as const) {
       // sheet stays open so the auto axe fixture checks the keypad itself
     })
 
+    test('ambiguous comma asks which amount was meant', async ({ page }) => {
+      await openApp(page, { path: PATH, theme, api: addExpenseApi() })
+      await page.getByLabel('Amount').fill('12,5')
+      await expect(page.getByText(/Did you mean/)).toBeVisible()
+      await expect(page.getByRole('button', { name: 'S$12.50' })).toBeVisible()
+      await page.getByRole('button', { name: 'S$125.00' }).click()
+      await expect(page.getByLabel('Amount')).toHaveValue('125.00')
+      await page.getByLabel('Amount').fill('12,5')
+      // left open so the auto axe fixture checks the question in this theme
+    })
+
     test('svc + GST fill and undo; absent in other currencies', async ({ page }) => {
       await openApp(page, { path: PATH, theme, api: addExpenseApi() })
       await page.getByLabel('Amount').fill('88')

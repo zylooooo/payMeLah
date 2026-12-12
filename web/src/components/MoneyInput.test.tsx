@@ -19,6 +19,44 @@ function setup(initial = '') {
 }
 
 describe('MoneyInput', () => {
+  it('asks about an ambiguous comma instead of guessing', () => {
+    const { onChange, input } = setup()
+    fireEvent.change(input, { target: { value: '12,' } })
+    expect(input).toHaveValue('12,')
+    fireEvent.change(input, { target: { value: '12,5' } })
+    expect(onChange).toHaveBeenLastCalledWith('')
+    expect(screen.getByText(/Did you mean/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'S$125.00' }))
+    expect(onChange).toHaveBeenLastCalledWith('125.00')
+    expect(input).toHaveValue('125.00')
+    expect(screen.queryByText(/Did you mean/)).toBeNull()
+  })
+
+  it('treats other commas as not an amount yet, like the bot', () => {
+    const { onChange, input } = setup()
+    for (const t of ['12,', '1,234,5', '1,2345']) {
+      fireEvent.change(input, { target: { value: t } })
+      expect(onChange).toHaveBeenLastCalledWith('')
+      expect(input).toHaveValue(t)
+    }
+  })
+
+  it('takes the decimal reading too', () => {
+    const { onChange, input } = setup()
+    fireEvent.change(input, { target: { value: '12,5+3' } })
+    fireEvent.click(screen.getByRole('button', { name: 'S$15.50' }))
+    expect(onChange).toHaveBeenLastCalledWith('15.50')
+  })
+
+  it('reads thousands commas without asking and tidies on blur', () => {
+    const { onChange, input } = setup()
+    fireEvent.change(input, { target: { value: '1,234' } })
+    expect(onChange).toHaveBeenLastCalledWith('1234')
+    expect(screen.queryByText(/Did you mean/)).toBeNull()
+    fireEvent.blur(input)
+    expect(input).toHaveValue('1234')
+  })
+
   it('evaluates a typed sum, previews it and tidies on blur', () => {
     const { onChange, input } = setup()
     fireEvent.change(input, { target: { value: '12+3' } })

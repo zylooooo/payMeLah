@@ -2,6 +2,7 @@ from typing import List, Optional, Tuple
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
+from config import BOT_NAME, MINIAPP_SHORT_NAME
 from models import CATEGORY_DISPLAY, ExpenseCategory, ExpenseSplitType
 
 
@@ -30,6 +31,11 @@ class ExpenseKeyboard:
     ACTION_PREV = "prev"
     ACTION_SKIP = "skip"
     ACTION_VIEW_DETAILS = "view"
+    ACTION_SVC_GST = "svcgst"
+    ACTION_SVC_GST_UNDO = "svcgst_undo"
+    ACTION_SPREAD = "spread"
+    ACTION_REENTER = "reenter"
+    ACTION_COMMA = "comma"
 
     # Edit field identifiers
     FIELD_DESCRIPTION = "description"
@@ -182,7 +188,11 @@ class ExpenseKeyboard:
 
     @classmethod
     def get_split_type_keyboard(
-        cls, *, current_split_type: Optional[str] = None, back_action: Optional[str] = None
+        cls,
+        *,
+        current_split_type: Optional[str] = None,
+        back_action: Optional[str] = None,
+        group_id: Optional[int] = None,
     ) -> InlineKeyboardMarkup:
         """Keyboard for selecting split type."""
         if back_action is None:
@@ -225,6 +235,11 @@ class ExpenseKeyboard:
                     ),
                 )
             ],
+            *(
+                [[InlineKeyboardButton("🧾 Itemise in app", url=f"https://t.me/{BOT_NAME}/{MINIAPP_SHORT_NAME}?startapp=n{group_id}")]]
+                if group_id is not None
+                else []
+            ),
             [
                 InlineKeyboardButton(
                     "<< Back", callback_data=cls._build_callback_data(back_action)
@@ -663,6 +678,54 @@ class ExpenseKeyboard:
                 ],
             ]
         )
+
+    @classmethod
+    def with_svc_gst_row(
+        cls, keyboard: InlineKeyboardMarkup, label: str, *, undo: bool = False
+    ) -> InlineKeyboardMarkup:
+        """Prepend the service + GST fill (or its Undo) row to a keyboard."""
+        action = cls.ACTION_SVC_GST_UNDO if undo else cls.ACTION_SVC_GST
+        row = [InlineKeyboardButton(label, callback_data=cls._build_callback_data(action))]
+        return InlineKeyboardMarkup([row, *keyboard.inline_keyboard])
+
+    @classmethod
+    def with_comma_row(
+        cls, keyboard: InlineKeyboardMarkup, choices: Tuple[str, str]
+    ) -> InlineKeyboardMarkup:
+        """Prepend the two readings of an ambiguous comma ('12.50' | '125.00') as buttons."""
+        row = [
+            InlineKeyboardButton(c, callback_data=cls._build_callback_data(cls.ACTION_COMMA, c))
+            for c in choices
+        ]
+        return InlineKeyboardMarkup([row, *keyboard.inline_keyboard])
+
+    @classmethod
+    def get_spread_keyboard(cls, spread_label: Optional[str]) -> InlineKeyboardMarkup:
+        """Exact-amounts mismatch: Spread (when possible), Re-enter amounts, Cancel."""
+        rows = []
+        if spread_label:
+            rows.append(
+                [
+                    InlineKeyboardButton(
+                        spread_label, callback_data=cls._build_callback_data(cls.ACTION_SPREAD)
+                    )
+                ]
+            )
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    "Re-enter amounts", callback_data=cls._build_callback_data(cls.ACTION_REENTER)
+                )
+            ]
+        )
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    "X Cancel", callback_data=cls._build_callback_data(cls.ACTION_CANCEL)
+                )
+            ]
+        )
+        return InlineKeyboardMarkup(rows)
 
     @classmethod
     def _build_callback_data(cls, action: str, data: Optional[str] = None) -> str:

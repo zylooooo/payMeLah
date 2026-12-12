@@ -11,7 +11,8 @@ from fractions import Fraction
 MAX_LEN = 100
 MAX_CENTS = 100_000_000  # 1,000,000.00
 
-_THOUSANDS = re.compile(r"[0-9]{1,3}(,[0-9]{3})+")
+_THOUSANDS = re.compile(r"[0-9]{1,3}(,[0-9]{3})+(\.[0-9]*)?")
+_DECIMAL_COMMA = re.compile(r"[0-9]+,[0-9]{1,2}")
 _NUMBER = re.compile(r"([0-9]*)(?:\.([0-9]*))?")
 _RUN = re.compile(r"[0-9.,]+")
 _OPS = {"+": "+", "-": "-", "*": "*", "/": "/", "%": "%", "(": "(", ")": ")"}
@@ -37,11 +38,15 @@ def _half_up(n: int, d: int) -> int:
 
 
 def _literal(raw: str) -> Fraction:
-    """Comma rule of sanitizeMoney, per literal: '1,234' thousands, '12,5' decimal."""
-    if "." in raw or _THOUSANDS.fullmatch(raw):
+    """Commas, same rule as the Mini App: '1,234(.5)' thousands, '12,5' decimal, other commas bad."""
+    if _THOUSANDS.fullmatch(raw):
         s = raw.replace(",", "")
-    else:
+    elif "," not in raw:
+        s = raw
+    elif _DECIMAL_COMMA.fullmatch(raw):
         s = raw.replace(",", ".", 1)
+    else:
+        raise _Bad
     m = _NUMBER.fullmatch(s)
     if not m or not (m[1] or m[2]):
         raise _Bad
@@ -156,6 +161,29 @@ class _Parser:
                 rhs = acc * rhs / 100
             acc = acc + rhs if plus else acc - rhs
         return acc
+
+
+_AMBIGUOUS = re.compile(r"[0-9]+,[0-9]{1,2}")
+
+
+def comma_choice(text: str) -> tuple[Decimal, Decimal] | None:
+    """'12,5' -> (12.50, 125.00): decimal comma vs mistyped thousands comma, for a "Did you mean"
+    question. None when no number has a comma with 1-2 digits after it, or only one reading works.
+    """
+    found = False
+
+    def rewrite(decimal: bool) -> str:
+        def sub(m: re.Match) -> str:
+            nonlocal found
+            if not _AMBIGUOUS.fullmatch(m[0]):
+                return m[0]
+            found = True
+            return m[0].replace(",", "." if decimal else "", 1)
+
+        return _RUN.sub(sub, text)
+
+    a, b = evaluate(rewrite(True)), evaluate(rewrite(False))
+    return (a, b) if found and a is not None and b is not None and a != b else None
 
 
 def is_expression(s: str) -> bool:
