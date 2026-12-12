@@ -1,6 +1,6 @@
 import { ApiError, type Schemas } from '../../lib/api'
 import type { Category } from '../../lib/categories'
-import { formatMoney, fromCents } from '../../lib/money'
+import { formatMoney, fromCents, unitCents } from '../../lib/money'
 import type { Item } from './itemsMath'
 import { recoverShares, toCents, type SplitResult, type SplitType } from './splitMath'
 
@@ -33,9 +33,9 @@ export const SPLIT_WORD: Record<SplitMode, string> = {
 /** Today in the user's timezone as YYYY-MM-DD (en-CA formats dates that way). */
 export const localToday = (): string => new Date().toLocaleDateString('en-CA')
 
-export function amountIsValid(amount: string): boolean {
+export function amountIsValid(amount: string, currency = ''): boolean {
   const c = toCents(amount)
-  return c !== null && c > 0 && c <= 100_000_000
+  return c !== null && c > 0 && c <= 100_000_000 && c % unitCents(currency) === 0
 }
 
 export function newExpenseForm(memberIds: number[], payerId: number, currency: string, today = localToday()): ExpenseFormValues {
@@ -64,7 +64,7 @@ export function formFromExpense(e: Detail, memberIds: number[]): ExpenseFormValu
   }
   if (e.split_type === 'percentage') form.values.percentage = by((p) => p.percentage ?? '0')
   if (e.split_type === 'custom') {
-    const ratios = recoverShares(e.amount, mine.map((p) => p.share))
+    const ratios = recoverShares(e.amount, mine.map((p) => p.share), unitCents(e.currency))
     if (ratios) form.values.custom = Object.fromEntries(mine.map((p, i) => [p.user.id, String(ratios[i])]))
     else form.splitType = 'exact' // ratios aren't stored; Exact keeps every cent as it was
   }
@@ -91,7 +91,7 @@ export function splitPhrase(f: ExpenseFormValues, split: SplitResult): string {
   const ways = `Split ${n} ${n === 1 ? 'way' : 'ways'}`
   if (f.splitType === 'exact') return `${ways} · exact amounts`
   if (f.splitType !== 'equal') return `${ways} · ${SPLIT_WORD[f.splitType]}`
-  if (!amountIsValid(f.amount)) return ways
+  if (!amountIsValid(f.amount, f.currency)) return ways
   return `${ways} ≈ ${formatMoney(fromCents(Math.min(...split.shares.values())), f.currency)} each`
 }
 

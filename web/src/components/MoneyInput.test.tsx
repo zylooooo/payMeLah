@@ -3,13 +3,13 @@ import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { MoneyInput } from './MoneyInput'
 
-function setup(initial = '') {
+function setup(initial = '', currency = 'SGD') {
   const onChange = vi.fn()
   function Host({ v }: { v: string }) {
     const [value, setValue] = useState(v)
     return (
       <>
-        <MoneyInput aria-label="Amount" value={value} currency="SGD" onChange={(m) => { onChange(m); setValue(m) }} />
+        <MoneyInput aria-label="Amount" value={value} currency={currency} onChange={(m) => { onChange(m); setValue(m) }} />
         <button onClick={() => setValue('')}>reset</button>
       </>
     )
@@ -19,6 +19,25 @@ function setup(initial = '') {
 }
 
 describe('MoneyInput', () => {
+  it('yen with sen: holds it back and offers the whole amounts either side', () => {
+    const { onChange, input } = setup('', 'JPY')
+    fireEvent.change(input, { target: { value: '333.4' } })
+    expect(onChange).toHaveBeenLastCalledWith('')
+    fireEvent.blur(input)
+    expect(screen.getByText(/No decimals in JPY/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '¥334' }))
+    expect(onChange).toHaveBeenLastCalledWith('334.00')
+    fireEvent.change(input, { target: { value: '1000/3' } })
+    expect(onChange).toHaveBeenLastCalledWith('')
+    fireEvent.change(input, { target: { value: '1200' } })
+    expect(onChange).toHaveBeenLastCalledWith('1200')
+    fireEvent.change(input, { target: { value: '12,5' } })
+    fireEvent.blur(input)
+    expect(screen.queryByRole('button', { name: '¥13' })).toBeNull() // 12.50 isn't a yen amount
+    fireEvent.click(screen.getByRole('button', { name: '¥125' }))
+    expect(onChange).toHaveBeenLastCalledWith('125.00')
+  })
+
   it('asks about an ambiguous comma instead of guessing', () => {
     const { onChange, input } = setup()
     fireEvent.change(input, { target: { value: '12,' } })

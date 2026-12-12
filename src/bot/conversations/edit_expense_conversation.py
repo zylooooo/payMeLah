@@ -21,8 +21,11 @@ from shared import (
     ExchangeRateUnavailableException,
     ExpenseNotEditableException,
     ExpenseNotFoundException,
+    ExpenseValidationException,
+    InvalidSplitException,
     UnauthorizedActionException,
 )
+from shared.currency_units import sub_unit_error
 from utils import (
     validate_currency_code,
     validate_custom_share,
@@ -467,6 +470,8 @@ async def handle_edit_amount(update: Update, context: ContextTypes.DEFAULT_TYPE)
 async def _take_amount(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str) -> int:
     """Validate a typed (or comma-button) amount and store it as a pending change."""
     is_valid, error_msg, amount = validate_expense_amount(text)
+    if is_valid and (err := sub_unit_error(amount, _get_effective_value(context, "currency"))):
+        is_valid, error_msg = False, err
     if not is_valid:
         await _send_validation_error(
             update,
@@ -832,6 +837,8 @@ def _exact_amounts_participant_ids(context: ContextTypes.DEFAULT_TYPE) -> list:
 def _exact_amounts_validate(context, text, already_allocated):
     total_amount = Decimal(str(_get_effective_value(context, "amount")))
     result = validate_exact_split_amount(text, total_amount, already_allocated)
+    if result[0] and (err := sub_unit_error(result[2], _get_effective_value(context, "currency"))):
+        return False, err, None
     if result[0]:
         echo = expression_echo(text, result[2], _get_effective_value(context, "currency"))
         if echo:
@@ -889,7 +896,9 @@ async def _exact_amounts_on_complete(update, context, values_list):
 
 
 async def _exact_amounts_on_spread(update, context, values_list):
-    spread = spread_values(values_list, _get_effective_value(context, "amount"))
+    spread = spread_values(
+        values_list, _get_effective_value(context, "amount"), _get_effective_value(context, "currency")
+    )
     if spread is None:
         return EditExpenseStates.ENTER_EXACT_AMOUNTS
     return await _exact_amounts_on_complete(update, context, spread)
@@ -1174,17 +1183,17 @@ async def _show_edit_summary(update: Update, context: ContextTypes.DEFAULT_TYPE)
     try:
         if split_type == ExpenseSplitType.EQUAL:
             shares = SplitCalculator.calculate_equal_split(
-                Decimal(str(amount)), len(participant_ids)
+                Decimal(str(amount)), len(participant_ids), currency
             )
         elif split_type == ExpenseSplitType.EXACT and split_data:
             shares = split_data.get("amounts", [])
         elif split_type == ExpenseSplitType.PERCENTAGE and split_data:
             shares = SplitCalculator.calculate_percentage_split(
-                Decimal(str(amount)), split_data.get("percentages", [])
+                Decimal(str(amount)), split_data.get("percentages", []), currency
             )
         elif split_type == ExpenseSplitType.CUSTOM and split_data:
             shares = SplitCalculator.calculate_custom_split(
-                Decimal(str(amount)), split_data.get("shares", [])
+                Decimal(str(amount)), split_data.get("shares", []), currency
             )
         else:
             # Use existing shares from original if no changes
@@ -1282,8 +1291,13 @@ async def _save_expense(update: Update, context: ContextTypes.DEFAULT_TYPE) -> i
         await query.edit_message_text("Expense not found. It may have been deleted.")
     except UnauthorizedActionException as e:
         await query.edit_message_text(str(e))
-    except (ExpenseNotEditableException, ExchangeRateUnavailableException) as e:
-        await query.edit_message_text(str(e))
+    except (
+        ExpenseNotEditableException,
+        ExchangeRateUnavailableException,
+        ExpenseValidationException,
+        InvalidSplitException,
+    ) as e:
+        await query.edit_message_text(h(str(e)))
     except Exception as e:
         logger.error(f"Error saving expense changes: {e}", exc_info=True)
         await query.edit_message_text(ERROR_MSG)

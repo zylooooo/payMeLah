@@ -4,7 +4,7 @@ import { Avatar } from '../../components/Avatar'
 import { Card } from '../../components/Card'
 import { MoneyInput } from '../../components/MoneyInput'
 import type { Schemas } from '../../lib/api'
-import { currencySymbol, formatMoney, fromCents } from '../../lib/money'
+import { currencySymbol, formatMoney, fromCents, unitCents } from '../../lib/money'
 import type { SplitMode } from './expenseFormState'
 import { ItemsEditor } from './ItemsEditor'
 import type { Item, ItemsResult } from './itemsMath'
@@ -77,7 +77,7 @@ export function SplitEditor({ amount, currency, members, meId, type, values, res
     </button>
   )
   const spreadBtn = canSpread && (
-    <button key="spread" type="button" aria-describedby={noteId} className={taxLike ? PILL : LINK} onClick={() => onValuesChange(spreadExact(amount, ids, values))}>
+    <button key="spread" type="button" aria-describedby={noteId} className={taxLike ? PILL : LINK} onClick={() => onValuesChange(spreadExact(amount, ids, values, unitCents(currency)))}>
       Spread {money(Math.abs(gap))} {gap > 0 ? 'as tax & service' : 'discount'}
     </button>
   )

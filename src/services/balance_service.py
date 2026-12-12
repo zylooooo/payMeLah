@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from models import Expense, ExpenseParticipant, Payment
 from shared import GroupNotFoundException, UnauthorizedActionException
+from shared.currency_units import money_unit
 
 from .group_service import GroupService
 
@@ -77,7 +78,7 @@ class BalanceService:
         )
         tolerance = Decimal(str(group.get("settle_tolerance", GroupService.BASE_SETTLE_TOLERANCE)))
         net_debts = BalanceService._combine_debts_and_payments(
-            expense_debts, payment_credits, tolerance
+            expense_debts, payment_credits, tolerance, money_unit(group_currency)
         )
         conversion_warnings = expense_warnings + payment_warnings
 
@@ -408,12 +409,16 @@ class BalanceService:
         debts: Dict[Tuple[int, int], Decimal],
         payments: Dict[Tuple[int, int], Decimal],
         tolerance: Decimal = Decimal("0.005"),
+        unit: Decimal = Decimal("0.01"),
     ) -> Dict[Tuple[int, int], Decimal]:
         """
         Combine expense debts and payment credits into net pairwise debts.
         Also consolidates bidirectional debts (A owes B and B owes A → one net debt).
         A pair whose net is within `tolerance` (the group's settle_tolerance) is settled.
+        Debts are in whole `unit`s of the group currency (cents, or whole yen): within half a unit
+        also counts as settled, so paying the amount shown always clears it, never flips it.
         """
+        tolerance = max(tolerance, unit / 2)
         net: Dict[Tuple[int, int], Decimal] = defaultdict(Decimal)
         for key, amount in debts.items():
             net[key] += amount
@@ -428,7 +433,7 @@ class BalanceService:
                 continue
             reverse = net.get((to_user, from_user), Decimal("0"))
             raw = amount - reverse
-            net_amount = Decimal("0") if abs(raw) <= tolerance else raw.quantize(Decimal("0.01"))
+            net_amount = Decimal("0") if abs(raw) <= tolerance else raw.quantize(unit)
             if net_amount > 0:
                 consolidated[(from_user, to_user)] = net_amount
             elif net_amount < 0:

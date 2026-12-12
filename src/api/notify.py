@@ -8,6 +8,7 @@ from telegram import Bot, InlineKeyboardButton, InlineKeyboardMarkup
 from bot.utils import get_display_name, h
 from config import BOT_NAME, MINIAPP_SHORT_NAME
 from services import SplitCalculator
+from shared.currency_units import money_unit
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +43,7 @@ async def notify_group(
 
 def money_text(amount: Decimal, currency: str) -> str:
     # ponytail: ISO code, not a symbol ("SGD 32.40"), matching the bot's text views; add symbols if users ask
-    return f"{currency} {amount:,.2f}"
+    return f"{currency} {amount:,.0f}" if money_unit(currency) == 1 else f"{currency} {amount:,.2f}"
 
 
 def group_buttons(group: dict) -> list[tuple[str, str]]:
@@ -95,7 +96,7 @@ def expense_saved_message(
         f"{money_text(amount, currency)} · {how}",
     ]
     if split_type == "equal" and n > 1:
-        shares = SplitCalculator.calculate_equal_split(amount, n)
+        shares = SplitCalculator.calculate_equal_split(amount, n, currency)
         if len(set(shares)) == 1:  # skip "each" when remainder cents make shares differ
             payer = h(names.get(expense["payer_id"], "someone"))
             lines.append(f"Each owes {payer} {money_text(shares[0], currency)}")

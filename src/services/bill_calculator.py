@@ -199,14 +199,21 @@ def is_expression(s: str) -> bool:
     return bool(_EXPR_CHARS.search(s))
 
 
-def scale_to_total(bases: list[Decimal], total: Decimal) -> list[Decimal] | None:
+def scale_to_total(bases: list[Decimal], total: Decimal, unit: Decimal = Decimal("0.01")) -> list[Decimal] | None:
     """Largest-remainder allocation: sum(result) == total. None when sum(bases) <= 0.
 
     Ties go to the earlier index. Negative bases/total -> None, so floor `//` can never differ
-    from the JS BigInt truncation.
+    from the JS BigInt truncation. unit=1 (yen, won…) hands out whole units; a total with a
+    fraction of the unit can't be split that way -> None.
     """
+    step = _cents(unit)
     cents = [_cents(b) for b in bases]
     t = _cents(total)
+    if t % step:
+        return None
+    if step > 1:
+        out = scale_to_total(bases, _money(t // step))
+        return None if out is None else [_money(_cents(c) * step) for c in out]
     s = sum(cents)
     if s <= 0 or t < 0 or min(cents) < 0:
         return None

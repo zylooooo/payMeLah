@@ -18,6 +18,7 @@ from infrastructure import get_db
 from services.balance_service import BalanceService
 from services.payment_service import PaymentService
 from shared import ExchangeRateUnavailableException
+from shared.currency_units import sub_unit_error
 
 from .states import SettleStates
 
@@ -323,6 +324,10 @@ async def handle_amount_text(update: Update, context: ContextTypes.DEFAULT_TYPE)
         await update.message.reply_text(
             f"Invalid amount. Please enter a positive number (e.g. {full_amount:,.2f}):"
         )
+        return SettleStates.ENTER_AMOUNT
+
+    if err := sub_unit_error(amount, currency):
+        await update.message.reply_text(f"{err} Please enter the amount again:")
         return SettleStates.ENTER_AMOUNT
 
     if amount > full_amount:

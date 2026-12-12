@@ -75,8 +75,9 @@ test('splitPhrase (the line under the amount, Figma 03)', () => {
 })
 
 test('amountIsValid', () => {
-  expect(['0.01', '84', '1000000'].map(amountIsValid)).toEqual([true, true, true])
-  expect(['', '0', '1000000.01', '1.234'].map(amountIsValid)).toEqual([false, false, false, false])
+  expect(['0.01', '84', '1000000'].map((a) => amountIsValid(a))).toEqual([true, true, true])
+  expect(['', '0', '1000000.01', '1.234'].map((a) => amountIsValid(a))).toEqual([false, false, false, false])
+  expect([amountIsValid('1000', 'JPY'), amountIsValid('333.33', 'JPY'), amountIsValid('333.33', 'SGD')]).toEqual([true, false, true])
 })
 
 test('saveErrorCopy', () => {

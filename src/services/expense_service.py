@@ -26,7 +26,9 @@ from shared import (
     UnauthorizedActionException,
     UserNotFoundException,
 )
+from shared.currency_units import money_unit, sub_unit_error
 
+from .bill_calculator import scale_to_total
 from .currency_service import CurrencyService
 from .group_service import GroupService
 from .split_calculator import SplitCalculator
@@ -96,6 +98,7 @@ class ExpenseService:
             split_type=expense_data["split_type"],
             participant_ids=expense_data["participant_ids"],
             split_data=expense_data.get("split_data", None),
+            currency=expense_data["currency"],
         )
 
         # FOR SHARE: a concurrent group currency change waits until this row is committed
@@ -166,6 +169,7 @@ class ExpenseService:
         split_type: ExpenseSplitType,
         participant_ids: List[int],
         split_data: Optional[Dict] = None,
+        currency: Optional[str] = None,  # None = cents; every write path passes the expense's
     ) -> List[Decimal]:
         """
         Calculate share amounts based on split type.
@@ -186,7 +190,7 @@ class ExpenseService:
         count = len(participant_ids)
 
         if split_type == ExpenseSplitType.EQUAL:
-            return SplitCalculator.calculate_equal_split(amount, count)
+            return SplitCalculator.calculate_equal_split(amount, count, currency)
 
         split_type_config = {
             ExpenseSplitType.EXACT: (
@@ -235,7 +239,7 @@ class ExpenseService:
                 f"Number of {count_label} ({len(values)}) must match number of participants ({count})"
             )
 
-        return calculate_fn(amount, values)
+        return calculate_fn(amount, values, currency)
 
     @staticmethod
     async def get_expense_by_id(db: AsyncSession, expense_id: int) -> Optional[dict]:
@@ -872,6 +876,13 @@ class ExpenseService:
 
         # Determine the values to use for recalculation
         new_amount = update_data.get("amount", expense.amount)
+        new_currency = update_data.get("currency", expense.currency)
+        # S$12.50 → JPY: the stored shares have cents yen can't hold, so they're worked out again
+        unit_grew = money_unit(new_currency) > money_unit(expense.currency)
+        # only what's being changed: an old ¥1000.50 row can still get a new description
+        if new_amount != expense.amount or new_currency != expense.currency:
+            if err := sub_unit_error(new_amount, new_currency):
+                raise ExpenseValidationException(err)
         new_split_type = update_data.get("split_type", expense.split_type)
         new_payer_id = update_data.get("payer_id", expense.payer_id)
         old_payer_id = expense.payer_id
@@ -905,6 +916,7 @@ class ExpenseService:
                 split_type=new_split_type,
                 participant_ids=new_participant_ids,
                 split_data=split_data,
+                currency=new_currency,
             )
 
             # Get split percentages if applicable
@@ -926,17 +938,28 @@ class ExpenseService:
                 )
                 db.add(participant)
 
-        elif amount_changed or split_type_changed:
+        elif amount_changed or split_type_changed or unit_grew:
             # Recalculate shares for existing participants
             current_participant_ids = [p.user_id for p in expense.participants]
             split_data = update_data.get("split_data")
 
-            shares = ExpenseService._calculate_shares(
-                amount=new_amount,
-                split_type=new_split_type,
-                participant_ids=current_participant_ids,
-                split_data=split_data,
-            )
+            if (
+                unit_grew
+                and not (amount_changed or split_type_changed or split_data)
+                and new_split_type != ExpenseSplitType.EQUAL
+            ):
+                # currency-only edit (bot): keep everyone's proportion, in whole units
+                shares = scale_to_total(
+                    [Decimal(p.share_amount) for p in expense.participants], new_amount, money_unit(new_currency)
+                )
+            else:
+                shares = ExpenseService._calculate_shares(
+                    amount=new_amount,
+                    split_type=new_split_type,
+                    participant_ids=current_participant_ids,
+                    split_data=split_data,
+                    currency=new_currency,
+                )
 
             # Get split percentages if applicable
             split_percentages = None

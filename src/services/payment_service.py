@@ -15,6 +15,7 @@ from shared import (
     PaymentValidationException,
     UnauthorizedActionException,
 )
+from shared.currency_units import sub_unit_error
 
 from .currency_service import CurrencyService
 
@@ -73,6 +74,8 @@ class PaymentService:
 
         if amount <= 0:
             raise PaymentValidationException("Payment amount must be greater than zero.")
+        if err := sub_unit_error(amount, currency):
+            raise PaymentValidationException(err)
 
         # Deduplication: reject identical payment within the last 30 seconds
         dedup_cutoff = datetime.now(timezone.utc) - timedelta(seconds=30)

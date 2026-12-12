@@ -43,3 +43,9 @@ test('a free (0.00) item on the receipt is fine and needs no tags; an all-free b
   expect(Object.fromEntries(r.shares)).toEqual({ 1: 4480, 2: 6886, 3: 4479 }) // same as without it
   expect(resolveItems('10', [1], [item('Water', '0', [1])]).itemIssue).toEqual({ kind: 'noPrice', itemName: 'Water' })
 })
+
+test('JPY items: the bill is shared out in whole yen (no ¥0.34 leftovers)', () => {
+  const r = resolveItems('5800', [1, 2, 3], [item('Ramen', '1980', [1]), item('Gyoza', '600', [1, 2, 3]), item('Beer', '1200', [2, 3])], 100)
+  expect([...r.shares.values()].every((c) => c % 100 === 0)).toBe(true)
+  expect([...r.shares.values()].reduce((a, b) => a + b, 0)).toBe(580000)
+})

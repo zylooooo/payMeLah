@@ -2,15 +2,25 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { CalculatorSheet } from './CalculatorSheet'
 
-const NAMES: Record<string, string> = { '.': 'point', '+': 'plus' }
-function setup(initial = '') {
+const NAMES: Record<string, string> = { '.': 'point', '+': 'plus', '÷': 'divide', '×': 'times' }
+function setup(initial = '', currency = 'SGD') {
   const onUse = vi.fn()
-  render(<CalculatorSheet open onOpenChange={() => {}} currency="SGD" initial={initial} onUse={onUse} />)
+  render(<CalculatorSheet open onOpenChange={() => {}} currency={currency} initial={initial} onUse={onUse} />)
   const tap = (keys: string) => [...keys].forEach((k) => fireEvent.click(screen.getByRole('button', { name: NAMES[k] ?? k })))
   return { onUse, tap }
 }
 
 describe('CalculatorSheet', () => {
+  it('yen: Use hands over the nearest whole yen, = keeps the exact sum going', () => {
+    const { onUse, tap } = setup('', 'JPY')
+    tap('1000÷3')
+    expect(screen.getByRole('button', { name: 'Use ¥333' })).toBeEnabled()
+    fireEvent.click(screen.getByRole('button', { name: 'equals' }))
+    tap('×3')
+    fireEvent.click(screen.getByRole('button', { name: 'Use ¥1,000' }))
+    expect(onUse).toHaveBeenCalledWith('1000.00')
+  })
+
   it('builds an expression, shows the live result and uses it', () => {
     const { onUse, tap } = setup()
     tap('45.8+12')

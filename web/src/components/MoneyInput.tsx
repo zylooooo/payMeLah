@@ -1,7 +1,7 @@
 import { useEffect, useId, useState, type CSSProperties } from 'react'
 import { commaChoice, evaluate, isExpression, THOUSANDS } from '../lib/billMath'
-import { formatMoney, fromCents } from '../lib/money'
-import { sanitizeMoney } from '../screens/expense/splitMath'
+import { formatMoney, fromCents, unitCents } from '../lib/money'
+import { sanitizeMoney, toCents } from '../screens/expense/splitMath'
 
 type Props = {
   value: string
@@ -46,9 +46,15 @@ export function MoneyInput({ value, currency, onChange, className, style, placeh
     const t = setTimeout(() => setPaused(true), 800)
     return () => clearTimeout(t)
   }, [raw])
-  const ambiguous = commaChoice(raw)
-  const choice = paused ? ambiguous : null
+  // yen: only readings that are whole amounts ("12,5" → ¥125, not ¥12.50)
+  const readings = commaChoice(raw)?.filter((c) => c % unitCents(currency) === 0)
+  const ambiguous = readings?.length ? readings : null
   const cents = !ambiguous && isExpression(raw) ? evaluate(raw) : null
+  // ¥333.33 can't be paid: offer the whole amounts either side instead of rounding behind their back
+  const unit = unitCents(currency)
+  const typed = ambiguous ? null : (cents ?? toCents(raw))
+  const wholeChoice = unit > 1 && typed !== null && typed % unit ? [Math.floor(typed / unit) * unit, Math.ceil(typed / unit) * unit].filter((c) => c > 0) : null
+  const choice = paused ? (ambiguous ?? wholeChoice) : null
   const commit = () => {
     setPaused(true)
     if (cents !== null) setRaw(fromCents(cents))
@@ -77,6 +83,7 @@ export function MoneyInput({ value, currency, onChange, className, style, placeh
       money = sanitizeMoney(text)
       setRaw(money)
     }
+    if (money && (toCents(money) ?? 0) % unit) money = '' // a ¥ amount with sen: not an amount until they pick
     setSynced(money)
     onChange(money)
   }
@@ -101,10 +108,10 @@ export function MoneyInput({ value, currency, onChange, className, style, placeh
       />
       {/* always mounted so aria-live announces; empty = zero height (and absolutely placed by the big-amount caller) */}
       <span id={previewId} aria-live="polite" className={`${previewClassName} text-footnote text-subtitle tabular-nums`}>
-        {cents !== null && `= ${formatMoney(fromCents(cents), currency)}`}
+        {cents !== null && !wholeChoice && `= ${formatMoney(fromCents(cents), currency)}`}
         {choice && (
           <span className="inline-flex items-center gap-1">
-            Did you mean
+            {wholeChoice && !ambiguous ? `No decimals in ${currency}:` : 'Did you mean'}
             {choice.map((c, i) => (
               <span key={c} className="inline-flex items-center gap-1">
                 {i > 0 && 'or'}

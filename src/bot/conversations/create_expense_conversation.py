@@ -17,6 +17,7 @@ from infrastructure import get_db
 from models import CATEGORY_DISPLAY, ExpenseCategory, ExpenseSplitType
 from services import ExpenseService, GroupService, SplitCalculator
 from shared import ExchangeRateUnavailableException, ExpenseNotEditableException
+from shared.currency_units import sub_unit_error
 from utils import (
     validate_currency_code,
     validate_custom_share,
@@ -332,6 +333,8 @@ async def handle_amount(update: Update, context: ContextTypes.DEFAULT_TYPE) -> i
 async def _take_amount(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str) -> int:
     """Validate a typed (or comma-button) amount and move on to the description."""
     is_valid, error_msg, amount = validate_expense_amount(text)
+    if is_valid and (err := sub_unit_error(amount, context.user_data["expense_data"].get("currency"))):
+        is_valid, error_msg = False, err
 
     if not is_valid:
         await _send_validation_error(
@@ -649,6 +652,8 @@ def _exact_amounts_validate(context, text, already_allocated):
     data = context.user_data["expense_data"]
     total_amount = data.get("amount", Decimal("0"))
     result = validate_exact_split_amount(text, total_amount, already_allocated)
+    if result[0] and (err := sub_unit_error(result[2], data.get("currency"))):
+        return False, err, None
     if result[0]:
         echo = expression_echo(text, result[2], data.get("currency", "SGD"))
         if echo:
@@ -706,7 +711,8 @@ async def _exact_amounts_on_complete(update, context, values_list):
 
 
 async def _exact_amounts_on_spread(update, context, values_list):
-    spread = spread_values(values_list, context.user_data["expense_data"]["amount"])
+    data = context.user_data["expense_data"]
+    spread = spread_values(values_list, data["amount"], data.get("currency"))
     if spread is None:
         return CreateExpenseStates.ENTER_EXACT_AMOUNTS
     return await _exact_amounts_on_complete(update, context, spread)
@@ -934,15 +940,15 @@ async def _show_summary(update: Update, context: ContextTypes.DEFAULT_TYPE) -> i
     # Calculate the split amounts based on split type
     try:
         if split_type == ExpenseSplitType.EQUAL:
-            share_amounts = SplitCalculator.calculate_equal_split(amount, len(participants))
+            share_amounts = SplitCalculator.calculate_equal_split(amount, len(participants), currency)
         elif split_type == ExpenseSplitType.EXACT:
             share_amounts = split_data.get("amounts", [])
         elif split_type == ExpenseSplitType.PERCENTAGE:
             percentages = split_data.get("percentages", [])
-            share_amounts = SplitCalculator.calculate_percentage_split(amount, percentages)
+            share_amounts = SplitCalculator.calculate_percentage_split(amount, percentages, currency)
         elif split_type == ExpenseSplitType.CUSTOM:
             shares = split_data.get("shares", [])
-            share_amounts = SplitCalculator.calculate_custom_split(amount, shares)
+            share_amounts = SplitCalculator.calculate_custom_split(amount, shares, currency)
         else:
             share_amounts = [amount / len(participants)] * len(participants)
     except Exception as e:

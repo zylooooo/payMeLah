@@ -10,6 +10,7 @@ from pydantic import ValidationError
 
 from api.schemas.expenses import ExpenseIn, _utc_today
 from services.expense_service import ExpenseService
+from shared import ExpenseValidationException, InvalidSplitException
 
 CASES = json.loads(
     (
@@ -39,14 +40,25 @@ def _body(split_type="equal", amount="30.00", values=(None, None, None), **over)
     return {**body, **over}
 
 
+def _service_shares(case):
+    body = ExpenseIn.model_validate(
+        _body(case["split_type"], case["amount"], case["values"], currency=case.get("currency", "SGD"))
+    )
+    data = body.to_service()
+    return ExpenseService._calculate_shares(
+        body.amount, body.split_type, data["participant_ids"], data["split_data"], body.currency
+    )
+
+
 @pytest.mark.parametrize("case", [c for c in CASES if "shares" in c], ids=lambda c: c["name"])
 def test_service_shares_match_shared_table(case):
-    body = ExpenseIn.model_validate(_body(case["split_type"], case["amount"], case["values"]))
-    data = body.to_service()
-    shares = ExpenseService._calculate_shares(
-        body.amount, body.split_type, data["participant_ids"], data["split_data"]
-    )
-    assert [f"{s:.2f}" for s in shares] == case["shares"]
+    assert [f"{s:.2f}" for s in _service_shares(case)] == case["shares"]
+
+
+@pytest.mark.parametrize("case", [c for c in CASES if c.get("service_invalid")], ids=lambda c: c["name"])
+def test_service_refuses_sub_unit_amounts_from_shared_table(case):
+    with pytest.raises((InvalidSplitException, ExpenseValidationException)):
+        _service_shares(case)
 
 
 @pytest.mark.parametrize("case", [c for c in CASES if c.get("invalid")], ids=lambda c: c["name"])

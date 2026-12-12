@@ -52,3 +52,12 @@ describe('amount input', () => {
     expect(fromCents(centsOf('0.1') + centsOf('0.2'))).toBe('0.30')
   })
 })
+
+test('whole-unit currencies: no decimals shown, and a payment with sen is not an amount', () => {
+  expect(formatMoney('333.00', 'JPY')).toBe('¥333')
+  expect(formatMoney('16667.00', 'IDR')).toBe('Rp16,667')
+  expect(formatMoney('12.50', 'SGD')).toBe('S$12.50')
+  expect(parseAmountInput('333', 'JPY')).toBe('333.00')
+  expect(parseAmountInput('333.34', 'JPY')).toBeNull()
+  expect(parseAmountInput('333.34', 'SGD')).toBe('333.34')
+})

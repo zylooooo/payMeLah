@@ -18,6 +18,7 @@ from telegram.ext import ContextTypes
 from bot.keyboards import ExpenseKeyboard
 from bot.utils import get_display_name
 from services.bill_calculator import comma_choice, gap_hint, scale_to_total, with_svc_gst
+from shared.currency_units import money_unit
 from utils.validators import COMMA_QUESTION, MAX_EXPENSE_AMOUNT
 
 logger = logging.getLogger(__name__)
@@ -189,8 +190,8 @@ def exact_mismatch_keyboard(total_entered: Decimal, amount: Decimal, currency: s
     return ExpenseKeyboard.get_spread_keyboard(f"Spread {currency} {-gap} discount")
 
 
-def spread_values(values_list: list, amount: Decimal) -> Optional[list]:
-    return scale_to_total(values_list, Decimal(str(amount)))
+def spread_values(values_list: list, amount: Decimal, currency: str | None = None) -> Optional[list]:
+    return scale_to_total(values_list, Decimal(str(amount)), money_unit(currency))
 
 
 def _complete_values(context: ContextTypes.DEFAULT_TYPE, cfg: "ParticipantValueCollector"):

@@ -13,7 +13,7 @@ import { Sheet } from '../../components/Sheet'
 import type { Schemas } from '../../lib/api'
 import { CATEGORY_LABELS, CATEGORY_ORDER } from '../../lib/categories'
 import { withSvcGst } from '../../lib/billMath'
-import { formatMoney, fromCents } from '../../lib/money'
+import { formatMoney, fromCents, unitCents } from '../../lib/money'
 import { shortDate } from '../../lib/time'
 import { useBackButton, useClosingConfirmation, useMainButton } from '../../lib/telegram'
 import { resolveItems } from './itemsMath'
@@ -78,6 +78,7 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
     setForm((f) => ({ ...f, ...patch }))
   }
   const baseCents = form.currency === 'SGD' && amountIsValid(form.amount) ? toCents(form.amount) : null
+  const unit = unitCents(form.currency)
   const filledCents = baseCents === null ? null : withSvcGst(baseCents)
   const fill = () => {
     if (filledCents === null || filledCents > 100_000_000) return
@@ -92,11 +93,11 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
   const mode = form.splitType
   let split: SplitResult, status: SplitStatus
   if (mode === 'items') {
-    const r = resolveItems(form.amount, ids, form.items)
+    const r = resolveItems(form.amount, ids, form.items, unit)
     split = r
     status = itemsStatus(form.amount, form.currency, r)
   } else {
-    split = resolveSplit(mode, form.amount, ids, form.values[mode])
+    split = resolveSplit(mode, form.amount, ids, form.values[mode], unit)
     status = splitStatus(mode, form.amount, form.currency, split)
   }
   const nameOf = (id: number) => (id === meId ? 'you' : (members.find((m) => m.id === id)?.display_name ?? 'someone'))
@@ -117,7 +118,7 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
         : { text: status.cta, enabled: split.issue === null, onClick: () => navigate(basePath, { replace: true }) }
       : {
           text: saveLabel,
-          enabled: amountIsValid(form.amount) && split.issue === null,
+          enabled: amountIsValid(form.amount, form.currency) && split.issue === null,
           loading: saving,
           onClick: () => onSave(toExpenseIn(form, split)),
         },
@@ -289,7 +290,7 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
           />
         </div>
       </Card>
-      {nudgeItems && form.splitType === 'equal' && amountIsValid(form.amount) && (
+      {nudgeItems && form.splitType === 'equal' && amountIsValid(form.amount, form.currency) && (
         <p className="mt-2 px-4 text-footnote text-subtitle">
           Ordered different things?{' '}
           <button

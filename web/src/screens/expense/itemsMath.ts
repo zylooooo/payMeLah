@@ -13,7 +13,7 @@ export type ItemsResult = SplitResult & { bases: Map<number, number>; baseSum: n
 
 export const itemLabel = (item: Item, index: number) => item.name.trim() || `Item ${index + 1}`
 
-export function resolveItems(amount: string, memberIds: number[], items: Item[]): ItemsResult {
+export function resolveItems(amount: string, memberIds: number[], items: Item[], unit = 1): ItemsResult {
   const bases = new Map<number, number>()
   let itemIssue: ItemIssue | null = items.length ? null : { kind: 'noItems' }
   items.forEach((item, i) => {
@@ -32,7 +32,8 @@ export function resolveItems(amount: string, memberIds: number[], items: Item[])
   if (itemIssue) {
     return { participants: [], shares: new Map(), assigned: 0, target: total, issue: 'invalid', bases, baseSum, itemIssue }
   }
-  const cents = scaleToTotal(ids.map((id) => bases.get(id)!), total)!
+  // the bill is shared out in whole units (unit 100 = whole yen); item prices only set the proportions
+  const cents = scaleToTotal(ids.map((id) => bases.get(id)!), total, total % unit ? 1 : unit)!
   return {
     // a 0-cent share can't be stored: left out of the request, still shown as 0.00 (spec call 8)
     participants: ids.flatMap((user_id, i) => (cents[i] > 0 ? [{ user_id, value: fromCents(cents[i]) }] : [])),

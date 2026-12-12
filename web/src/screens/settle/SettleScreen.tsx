@@ -50,8 +50,8 @@ export function SettleScreen() {
     candidates.find((c) => relevantDebt(c, direction) !== null) ??
     null
   const raw = amountText ?? (person ? (relevantDebt(person, direction) ?? '') : '')
-  const amount = parseAmountInput(raw)
   const currency = q.data?.currency ?? 'SGD'
+  const amount = parseAmountInput(raw, currency)
 
   const submit = () => {
     if (!person || !amount || !meId) return
@@ -101,7 +101,7 @@ export function SettleScreen() {
   if (!q.data || !me.data) return <LoadingView />
   if (recorded) return <PaymentRecorded payment={recorded} after={q.data} meId={me.data.id} error={undo.error?.message} />
 
-  const hint = amountHint(person, direction, raw)
+  const hint = amountHint(person, direction, raw, currency)
   const pick = (c: Candidate) => {
     haptic.selection()
     setPicked(c.user.id)

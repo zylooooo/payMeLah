@@ -28,11 +28,12 @@ export function toCents(s: string): number | null {
 /** Python Decimal ROUND_HALF_UP of num/den (num ≥ 0, den > 0), exact on integers. */
 export const halfUp = (num: number, den: number): number => Math.floor((2 * num + den) / (2 * den))
 
-/** SplitCalculator.calculate_equal_split */
-export function equalShares(totalCents: number, n: number): number[] {
-  const base = halfUp(totalCents, n)
-  const rem = totalCents - base * n
-  return Array.from({ length: n }, (_, i) => base + (i < Math.abs(rem) ? Math.sign(rem) : 0))
+/** SplitCalculator.calculate_equal_split, in steps of `unit` cents (100 = whole yen). */
+export function equalShares(totalCents: number, n: number, unit = 1): number[] {
+  if (totalCents % unit) unit = 1 // a ¥ amount with sen can't be saved anyway; preview in cents
+  const base = halfUp(totalCents, n * unit) * unit
+  const rem = (totalCents - base * n) / unit
+  return Array.from({ length: n }, (_, i) => base + (i < Math.abs(rem) ? Math.sign(rem) * unit : 0))
 }
 
 /**
@@ -41,10 +42,12 @@ export function equalShares(totalCents: number, n: number): number[] {
  * participant; we do that only once the weights are complete, since an incomplete split can't be
  * saved and its per-row preview shouldn't swing.
  */
-export function weightedShares(totalCents: number, weights: number[], denom: number): number[] {
-  const shares = weights.map((w) => halfUp(totalCents * w, denom))
+export function weightedShares(totalCents: number, weights: number[], denom: number, unit = 1): number[] {
+  if (totalCents % unit) unit = 1
+  const shares = weights.map((w) => halfUp(totalCents * w, denom * unit) * unit)
   if (shares.length && weights.reduce((a, b) => a + b, 0) === denom) {
-    shares[0] += totalCents - shares.reduce((a, b) => a + b, 0)
+    const d = totalCents - shares.reduce((a, b) => a + b, 0)
+    shares[Math.max(0, shares.findIndex((s) => s + d >= 0))] += d // never a negative share (0% first row)
   }
   return shares
 }
@@ -60,10 +63,10 @@ export function sanitizeMoney(raw: string): string {
   return frac.length ? `${int.slice(0, 7)}.${frac.join('').slice(0, 2)}` : int.slice(0, 7)
 }
 
-function parseValue(type: SplitType, raw: string): number | null {
+function parseValue(type: SplitType, raw: string, unit: number): number | null {
   if (type === 'custom') return /^\d{1,3}$/.test(raw) && Number(raw) <= 100 ? Number(raw) : null
   const c = toCents(raw)
-  return c === null || (type === 'percentage' && c > 10000) ? null : c
+  return c === null || (type === 'percentage' && c > 10000) || (type === 'exact' && c % unit) ? null : c
 }
 
 export function resolveSplit(
@@ -71,11 +74,12 @@ export function resolveSplit(
   amount: string,
   memberIds: number[],
   values: Record<number, string>,
+  unit = 1, // unitCents(currency): 100 = shares in whole yen, like the backend
 ): SplitResult {
   const total = toCents(amount) ?? 0
   if (type === 'equal') {
     const ids = memberIds.filter((id) => values[id] === 'on')
-    const cents = ids.length ? equalShares(total, ids.length) : []
+    const cents = ids.length ? equalShares(total, ids.length, unit) : []
     return {
       participants: ids.map((user_id) => ({ user_id })),
       shares: new Map(ids.map((id, i) => [id, cents[i]])),
@@ -84,14 +88,14 @@ export function resolveSplit(
       issue: ids.length ? null : 'nobody',
     }
   }
-  const parsed = memberIds.map((id) => ({ id, units: parseValue(type, (values[id] ?? '').trim() || '0') }))
+  const parsed = memberIds.map((id) => ({ id, units: parseValue(type, (values[id] ?? '').trim() || '0', unit) }))
   const bad = parsed.find((p) => p.units === null)
   if (bad) return { participants: [], shares: new Map(), assigned: 0, target: 0, issue: 'invalid', invalidId: bad.id }
   const inn = parsed.filter((p): p is { id: number; units: number } => (p.units ?? 0) > 0)
   const units = inn.map((p) => p.units)
   const assigned = units.reduce((a, b) => a + b, 0)
   const target = type === 'exact' ? total : type === 'percentage' ? 10000 : assigned
-  const cents = type === 'exact' ? units : weightedShares(total, units, type === 'percentage' ? 10000 : assigned)
+  const cents = type === 'exact' ? units : weightedShares(total, units, type === 'percentage' ? 10000 : assigned, unit)
   return {
     participants: inn.map((p) => ({ user_id: p.id, value: type === 'custom' ? String(p.units) : fromCents(p.units) })),
     shares: new Map(inn.map((p, i) => [p.id, cents[i]])),
@@ -119,11 +123,11 @@ export function putRestOn(
  * Spec §4 "Spread as tax & service" / "Spread … discount": scale every non-zero row in proportion
  * so the rows add up to the total. Zero / empty rows stay out. Unreadable rows → unchanged.
  */
-export function spreadExact(amount: string, memberIds: number[], values: Record<number, string>): Record<number, string> {
+export function spreadExact(amount: string, memberIds: number[], values: Record<number, string>, unit = 1): Record<number, string> {
   const rows = memberIds.map((id) => ({ id, cents: toCents((values[id] ?? '').trim() || '0') }))
   if (rows.some((r) => r.cents === null)) return values
   const inn = rows.filter((r) => (r.cents ?? 0) > 0)
-  const scaled = scaleToTotal(inn.map((r) => r.cents ?? 0), toCents(amount) ?? 0)
+  const scaled = scaleToTotal(inn.map((r) => r.cents ?? 0), toCents(amount) ?? 0, unit)
   if (!scaled) return values
   return { ...values, ...Object.fromEntries(inn.map((r, i) => [r.id, fromCents(scaled[i])])) }
 }
@@ -133,13 +137,13 @@ export function spreadExact(amount: string, memberIds: number[], values: Record<
  * ratios that reproduce them exactly (in member order); null → the form falls back to Exact.
  * ponytail: only finds ratios that are multiples of the smallest share (2:1:1 yes, 2:3 no).
  */
-export function recoverShares(amount: string, amounts: string[]): number[] | null {
+export function recoverShares(amount: string, amounts: string[], unit = 1): number[] | null {
   const total = toCents(amount)
   const cents = amounts.map(toCents)
   if (total === null || !cents.length || cents.some((c) => c === null || c <= 0)) return null
   const min = Math.min(...(cents as number[]))
   const ratios = (cents as number[]).map((c) => Math.round(c / min))
   if (ratios.some((r) => r > 100)) return null
-  const back = weightedShares(total, ratios, ratios.reduce((a, b) => a + b, 0))
+  const back = weightedShares(total, ratios, ratios.reduce((a, b) => a + b, 0), unit)
   return back.every((c, i) => c === cents[i]) ? ratios : null
 }

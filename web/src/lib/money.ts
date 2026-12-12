@@ -1,8 +1,16 @@
 const SYMBOL_OVERRIDES: Record<string, string> = { SGD: 'S$' } // en-SG renders SGD as a bare "$"
-// ICU builds disagree on IDR's decimals (Chromium and Node 24: 0, Node 25 / ICU 77: 2), so the same
-// amount rendered differently per phone. Pin it to how rupiah is written in practice.
-// ponytail: only IDR is pinned; add a currency here if another one shows the same drift.
-const FRACTION_DIGITS: Record<string, number> = { IDR: 0 }
+/**
+ * Currencies written and paid in whole units: CLDR's 0-digit ones (what Intl shows) plus IDR, which
+ * ICU builds disagree on (Chromium and Node 24: 0, Node 25 / ICU 77: 2) and is written without
+ * decimals in practice. Shares, payments and debts in these move in whole units (no "¥0" leftovers).
+ * Mirrored in src/shared/currency_units.py; pytest checks the two lists match.
+ */
+export const WHOLE_UNIT = new Set([
+  'AFN', 'ALL', 'BIF', 'CLP', 'DJF', 'GNF', 'IDR', 'IQD', 'IRR', 'ISK', 'JPY', 'KMF', 'KPW', 'KRW', 'LAK', 'LBP',
+  'MGA', 'MMK', 'PYG', 'RSD', 'RWF', 'SLL', 'SOS', 'SYP', 'UGX', 'UYI', 'VND', 'VUV', 'XAF', 'XOF', 'XPF', 'YER',
+])
+/** Cents in the currency's smallest amount: 100 for ¥ (whole yen), 1 for S$. */
+export const unitCents = (currency: string): number => (WHOLE_UNIT.has(currency) ? 100 : 1)
 
 /** Absolute amount with currency symbol, e.g. "S$126.40". Sign is conveyed by moneyTone. */
 export function formatMoney(amount: string, currency: string): string {
@@ -10,8 +18,8 @@ export function formatMoney(amount: string, currency: string): string {
     style: 'currency',
     currency,
     currencyDisplay: 'narrowSymbol',
-    minimumFractionDigits: FRACTION_DIGITS[currency],
-    maximumFractionDigits: FRACTION_DIGITS[currency],
+    minimumFractionDigits: WHOLE_UNIT.has(currency) ? 0 : undefined,
+    maximumFractionDigits: WHOLE_UNIT.has(currency) ? 0 : undefined,
   }).formatToParts(Math.abs(Number(amount)))
   return parts
     .map((p) => (p.type === 'currency' ? (SYMBOL_OVERRIDES[currency] ?? p.value) : p.value))
@@ -48,13 +56,13 @@ export function fromCents(c: number): string {
 export const centsOf = (amount: string): number => Math.round(Number(amount) * 100)
 export const sumMoney = (amounts: string[]): string => fromCents(amounts.reduce((t, a) => t + centsOf(a), 0))
 
-/** "1,234.5" → "1234.50". null unless 0 < value ≤ 1,000,000 with ≤ 2 decimals (the API's AmountIn). */
-export function parseAmountInput(raw: string): string | null {
+/** "1,234.5" → "1234.50". null unless 0 < value ≤ 1,000,000 with ≤ 2 decimals (the API's AmountIn), whole for ¥. */
+export function parseAmountInput(raw: string, currency = ''): string | null {
   const t = raw.trim()
   if (!/^(\d{1,7}|\d{1,3}(,\d{3})+)(\.\d{1,2})?$/.test(t)) return null
   const s = t.replaceAll(',', '')
   const cents = centsOf(s)
-  return cents > 0 && cents <= 100_000_000 ? fromCents(cents) : null
+  return cents > 0 && cents <= 100_000_000 && cents % unitCents(currency) === 0 ? fromCents(cents) : null
 }
 
 export type MoneyTone = 'owed' | 'owe' | 'settled'

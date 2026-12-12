@@ -1,9 +1,10 @@
 import { BackspaceIcon } from '@solar-icons/react/linear'
 import { useEffect, useState } from 'react'
 import { evaluate } from '../lib/billMath'
-import { formatMoney, fromCents } from '../lib/money'
+import { formatMoney, fromCents, unitCents } from '../lib/money'
 import { haptic } from '../lib/telegram'
 import { amountIsValid } from '../screens/expense/expenseFormState'
+import { halfUp } from '../screens/expense/splitMath'
 import { Sheet } from './Sheet'
 
 type Props = {
@@ -55,8 +56,11 @@ function Keypad({ currency, initial, onUse }: Omit<Props, 'open' | 'onOpenChange
   const [pops, setPops] = useState(0) // re-keys the result so its settle animation replays
   const [shakes, setShakes] = useState(0)
   const [bad, setBad] = useState(false) // "=" on a sum that can't be worked out
-  const cents = expr ? evaluate(expr) : null
-  const ok = cents !== null && amountIsValid(fromCents(cents))
+  const sum = expr ? evaluate(expr) : null
+  // ¥ has no sen: like a till, Use hands over the sum to the nearest yen (the button shows which)
+  const unit = unitCents(currency)
+  const cents = sum === null ? null : halfUp(sum, unit) * unit
+  const ok = cents !== null && amountIsValid(fromCents(cents), currency)
   const append = (add: string) => {
     haptic.impact('light')
     setExpr((e) => (fresh && /[\d.(]/.test(add) ? add : e.length < 100 ? e + add : e))
@@ -84,7 +88,7 @@ function Keypad({ currency, initial, onUse }: Omit<Props, 'open' | 'onOpenChange
     }
     haptic.impact('medium')
     setDone(expr)
-    setExpr(fromCents(cents))
+    setExpr(fromCents(sum!)) // keep the sen: "1000/3 =" then "×3" is ¥1000, not ¥999
     setFresh(true)
     setPops((n) => n + 1)
   }

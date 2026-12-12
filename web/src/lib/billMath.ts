@@ -163,7 +163,9 @@ export const isExpression = (s: string): boolean => /[-+*/×÷xX%()]/.test(s)
  * Largest-remainder proportional allocation: Σ result === totalCents. null when Σbases ≤ 0.
  * Ties go to the earlier index. Works for totals below Σbases (discounts).
  */
-export function scaleToTotal(bases: number[], totalCents: number): number[] | null {
+export function scaleToTotal(bases: number[], totalCents: number, unit = 1): number[] | null {
+  // unit 100 (yen, won…): hand out whole units; a total with a fraction of the unit can't be
+  if (unit > 1) return totalCents % unit ? null : (scaleToTotal(bases, totalCents / unit)?.map((u) => u * unit) ?? null)
   const sum = bases.reduce((a, b) => a + BigInt(b), 0n)
   if (sum <= 0n || totalCents < 0) return null
   const total = BigInt(totalCents)

@@ -1,19 +1,22 @@
-import { fromCents } from '../../lib/money'
+import { fromCents, unitCents } from '../../lib/money'
 import cases from './splitCases.json'
 import {
   equalShares, putRestOn, spreadExact, recoverShares, resolveSplit, sanitizeMoney, toCents, weightedShares,
   type SplitType,
 } from './splitMath'
 
-type Case = { name: string; split_type: SplitType; amount: string; values: (string | null)[]; shares?: string[]; invalid?: boolean }
+type Case = {
+  name: string; currency?: string; split_type: SplitType; amount: string; values: (string | null)[]
+  shares?: string[]; invalid?: boolean; service_invalid?: boolean
+}
 
 describe('parity with src/services/split_calculator.py (splitCases.json, also run by pytest)', () => {
   for (const c of cases as Case[]) {
     test(c.name, () => {
       const ids = c.values.map((_, i) => i + 1)
       const values = Object.fromEntries(ids.map((id, i) => [id, c.values[i] ?? 'on']))
-      const r = resolveSplit(c.split_type, c.amount, ids, values)
-      if (c.invalid) {
+      const r = resolveSplit(c.split_type, c.amount, ids, values, unitCents(c.currency ?? 'SGD'))
+      if (c.invalid || c.service_invalid) {
         expect(r.issue).not.toBeNull()
       } else {
         expect(r.issue).toBeNull()
@@ -120,4 +123,19 @@ test('spreadExact scales non-zero rows to the total (spec §4)', () => {
   expect(spreadExact('100', [1, 2], bad)).toBe(bad)
   const none = { 1: '', 2: '0' }
   expect(spreadExact('100', [1, 2], none)).toBe(none)
+})
+
+describe('whole-unit currencies (¥, ₩, Rp): shares the backend stores and people can actually pay', () => {
+  const ids = [1, 2, 3]
+  test('Spread hands out whole yen and still adds up', () => {
+    const v = spreadExact('5800', ids, { 1: '2000', 2: '1500', 3: '1500' }, 100)
+    expect(v).toEqual({ 1: '2320.00', 2: '1740.00', 3: '1740.00' })
+  })
+  test('Spread of an awkward ¥ total: whole yen, sum exact', () => {
+    const v = spreadExact('1001', ids, { 1: '1', 2: '1', 3: '1' }, 100)
+    expect(Object.values(v).map(toCents)).toEqual([33400, 33400, 33300])
+  })
+  test('recoverShares on whole-yen 1:1:1 shares', () => {
+    expect(recoverShares('1000', ['334.00', '333.00', '333.00'], 100)).toEqual([1, 1, 1])
+  })
 })

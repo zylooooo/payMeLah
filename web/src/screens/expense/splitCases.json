@@ -18,5 +18,11 @@
   {"name": "invalid: percentages under 100", "split_type": "percentage", "amount": "10.00", "values": ["50", "49.99"], "invalid": true},
   {"name": "invalid: percentages over 100", "split_type": "percentage", "amount": "10.00", "values": ["60", "50"], "invalid": true},
   {"name": "invalid: fractional shares", "split_type": "custom", "amount": "10.00", "values": ["1.5", "1"], "invalid": true},
-  {"name": "invalid: more than 100 shares", "split_type": "custom", "amount": "10.00", "values": ["101", "1"], "invalid": true}
+  {"name": "invalid: more than 100 shares", "split_type": "custom", "amount": "10.00", "values": ["101", "1"], "invalid": true},
+  {"name": "JPY equal 1000 / 3: whole yen, spare yen to the first", "currency": "JPY", "split_type": "equal", "amount": "1000", "values": [null, null, null], "shares": ["334.00", "333.00", "333.00"]},
+  {"name": "IDR equal 100000 / 6", "currency": "IDR", "split_type": "equal", "amount": "100000", "values": [null, null, null, null, null, null], "shares": ["16666.00", "16666.00", "16667.00", "16667.00", "16667.00", "16667.00"]},
+  {"name": "KRW percentage 33.33/33.33/33.34 of 10000", "currency": "KRW", "split_type": "percentage", "amount": "10000", "values": ["33.33", "33.33", "33.34"], "shares": ["3333.00", "3333.00", "3334.00"]},
+  {"name": "JPY shares 1:1:1 of 1000", "currency": "JPY", "split_type": "custom", "amount": "1000", "values": ["1", "1", "1"], "shares": ["334.00", "333.00", "333.00"]},
+  {"name": "JPY exact whole amounts", "currency": "JPY", "split_type": "exact", "amount": "1000", "values": ["500", "300", "200"], "shares": ["500.00", "300.00", "200.00"]},
+  {"name": "JPY exact with sen is refused", "currency": "JPY", "split_type": "exact", "amount": "1000", "values": ["500.50", "499.50"], "service_invalid": true}
 ]
