@@ -1,4 +1,4 @@
-import { useId, useState, type CSSProperties } from 'react'
+import { useEffect, useId, useState, type CSSProperties } from 'react'
 import { commaChoice, evaluate, isExpression, THOUSANDS } from '../lib/billMath'
 import { formatMoney, fromCents } from '../lib/money'
 import { sanitizeMoney } from '../screens/expense/splitMath'
@@ -30,9 +30,17 @@ export function MoneyInput({ value, currency, onChange, className, style, placeh
   }
 
   // "12,5": decimal comma or a slipped thousands comma? Ask instead of guessing (the bot asks too).
-  const choice = commaChoice(raw)
-  const cents = !choice && isExpression(raw) ? evaluate(raw) : null
+  // Only once typing pauses or the field is left: "1,2" is on the way to "1,234.50".
+  const [paused, setPaused] = useState(true)
+  useEffect(() => {
+    const t = setTimeout(() => setPaused(true), 800)
+    return () => clearTimeout(t)
+  }, [raw])
+  const ambiguous = commaChoice(raw)
+  const choice = paused ? ambiguous : null
+  const cents = !ambiguous && isExpression(raw) ? evaluate(raw) : null
   const commit = () => {
+    setPaused(true)
     if (cents !== null) setRaw(fromCents(cents))
   }
 
@@ -44,6 +52,7 @@ export function MoneyInput({ value, currency, onChange, className, style, placeh
   }
 
   const change = (text: string) => {
+    setPaused(false)
     let money: string
     const plain = text.trim().replace(/^S?\$\s*/, '')
     if (commaChoice(text) || (!isExpression(text) && plain.includes(',') && !THOUSANDS.test(plain))) {

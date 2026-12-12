@@ -60,7 +60,7 @@ export const KAI = userRef(1004, 'Kai')
 
 /** Computed `color` values of the owed/owe tokens (brief: #16875A/#62D6A2, #C8385A/#FF8BA0). */
 export const TONE_RGB = {
-  owed: { light: 'rgb(22, 135, 90)', dark: 'rgb(98, 214, 162)' },
+  owed: { light: 'rgb(18, 119, 79)', dark: 'rgb(98, 214, 162)' },
   owe: { light: 'rgb(200, 56, 90)', dark: 'rgb(255, 139, 160)' },
 } as const
 

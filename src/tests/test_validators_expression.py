@@ -62,3 +62,22 @@ def test_thousands_commas_still_plain():
 def test_no_echo_for_plain_or_prefixed_numbers():
     assert expression_echo("S$45", Decimal("45.00"), "SGD") is None
     assert expression_echo("1,234", Decimal("1234.00"), "SGD") is None
+
+
+def test_sums_share_the_plain_cap_and_messages():
+    assert validate_expense_amount("2000000+1") == (True, None, Decimal("2000001.00"))
+    assert validate_expense_amount("99999999.99+1")[1] == "Amount cannot be greater than 99999999.99"
+    assert validate_expense_amount("10-20")[1] == "Amount cannot be less than 0.01"
+    assert validate_expense_amount("-5")[1] == "Amount cannot be less than 0.01"
+
+
+def test_plain_numbers_are_digits_only():
+    assert validate_expense_amount("1e3")[0] is False
+    assert validate_expense_amount("NaN")[0] is False
+    assert validate_expense_amount("12.999")[1] == "Amounts can have at most 2 decimal places (e.g., 12.99)"
+    assert validate_expense_amount("12.990") == (True, None, Decimal("12.99"))
+
+
+def test_leading_plus_and_huge_sums():
+    assert validate_expense_amount("+5") == (True, None, Decimal("5.00"))
+    assert validate_expense_amount("9" * 20 + "*" + "9" * 20)[1] == "Amount cannot be greater than 99999999.99"

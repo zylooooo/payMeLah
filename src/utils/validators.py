@@ -118,6 +118,8 @@ def validate_group_name(name: str) -> Tuple[bool, Optional[str]]:
 
 _THOUSANDS = re.compile(r"\s*[0-9]{1,3}(,[0-9]{3})+(\.[0-9]+)?")
 CALC_ERROR = "Couldn't work that out — try e.g. 45.8+12"
+_PLAIN = re.compile(r"[0-9]+(\.[0-9]*)?|\.[0-9]+")
+TOO_MANY_DECIMALS = "Amounts can have at most 2 decimal places (e.g., 12.99)"
 COMMA_QUESTION = "Did you mean"  # prefix of the ambiguous-comma question; handlers add the buttons
 
 
@@ -129,11 +131,9 @@ def _plain_amount(amount_str: str) -> Optional[Decimal]:
         if not _THOUSANDS.fullmatch(s):
             return None
         s = s.replace(",", "")
-    try:
-        amount = Decimal(s)
-    except InvalidOperation:
-        return None
-    return amount if amount.is_finite() else None
+    # digits only: Decimal() would also take "1e3", "NaN" and "-5"; "-5" keeps its own message below
+    s = s.removeprefix("+")  # "+5" was always accepted
+    return Decimal(s) if _PLAIN.fullmatch(s.removeprefix("-")) else None
 
 
 def expression_echo(text: str, amount: Decimal, currency: str) -> Optional[str]:
@@ -163,14 +163,20 @@ def validate_expense_amount(amount_str: str) -> Tuple[bool, Optional[str], Optio
 
     amount = _plain_amount(amount_str)
     if amount is None:
-        amount = evaluate(amount_str)
+        amount = evaluate(amount_str, bounded=False)  # MIN/MAX below give the bot's own messages and cap
         if amount is None:
             if is_expression(amount_str):
                 return False, CALC_ERROR, None
             return False, "Invalid amount. Please enter a valid number (e.g., 25.50)", None
 
+    if amount > MAX_EXPENSE_AMOUNT:  # before quantize: a 30-digit sum would raise there
+        return False, f"Amount cannot be greater than {MAX_EXPENSE_AMOUNT}", None
+
     try:
-        amount = amount.quantize(Decimal("0.01"))
+        rounded = amount.quantize(Decimal("0.01"))
+        if rounded != amount:  # plain "12.999"; the Mini App won't take a 3rd decimal either
+            return False, TOO_MANY_DECIMALS, None
+        amount = rounded
 
         if amount < MIN_EXPENSE_AMOUNT:
             return False, f"Amount cannot be less than {MIN_EXPENSE_AMOUNT}", None

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { MoneyInput } from './MoneyInput'
@@ -25,11 +25,32 @@ describe('MoneyInput', () => {
     expect(input).toHaveValue('12,')
     fireEvent.change(input, { target: { value: '12,5' } })
     expect(onChange).toHaveBeenLastCalledWith('')
+    expect(screen.queryByText(/Did you mean/)).toBeNull() // not while typing
+    fireEvent.blur(input)
     expect(screen.getByText(/Did you mean/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'S$125.00' }))
     expect(onChange).toHaveBeenLastCalledWith('125.00')
     expect(input).toHaveValue('125.00')
     expect(screen.queryByText(/Did you mean/)).toBeNull()
+  })
+
+  it('waits for a typing pause before asking, so "1,2" on the way to "1,234" stays quiet', () => {
+    vi.useFakeTimers()
+    try {
+      const { input } = setup()
+      fireEvent.change(input, { target: { value: '1,2' } })
+      act(() => vi.advanceTimersByTime(500))
+      fireEvent.change(input, { target: { value: '1,23' } })
+      act(() => vi.advanceTimersByTime(500))
+      fireEvent.change(input, { target: { value: '1,234' } })
+      act(() => vi.advanceTimersByTime(1000))
+      expect(screen.queryByText(/Did you mean/)).toBeNull()
+      fireEvent.change(input, { target: { value: '12,5' } })
+      act(() => vi.advanceTimersByTime(1000))
+      expect(screen.getByText(/Did you mean/)).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('treats other commas as not an amount yet, like the bot', () => {
@@ -44,6 +65,7 @@ describe('MoneyInput', () => {
   it('takes the decimal reading too', () => {
     const { onChange, input } = setup()
     fireEvent.change(input, { target: { value: '12,5+3' } })
+    fireEvent.blur(input)
     fireEvent.click(screen.getByRole('button', { name: 'S$15.50' }))
     expect(onChange).toHaveBeenLastCalledWith('15.50')
   })

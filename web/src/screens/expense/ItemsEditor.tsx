@@ -1,5 +1,5 @@
 import { DangerTriangleIcon, TrashBinMinimalisticIcon } from '@solar-icons/react/linear'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Avatar } from '../../components/Avatar'
 import { Card } from '../../components/Card'
 import { MoneyInput } from '../../components/MoneyInput'
@@ -31,6 +31,14 @@ const newItem = (): Item => ({ id: Math.random().toString(36).slice(2), name: ''
 /** Spec §5: items, who had each, then tax/service/discount spread in proportion. */
 export function ItemsEditor({ currency, members, meId, items, result, onItemsChange, onAmountChange }: Props) {
   const [added, setAdded] = useState<string | null>(null)
+  const nameRefs = useRef(new Map<string, HTMLInputElement>())
+  const addRef = useRef<HTMLButtonElement>(null)
+  // Removing an item would drop focus to <body>; land on the next item's name, else the one before, else "+ Add item".
+  const remove = (i: number) => {
+    const next = items[i + 1] ?? items[i - 1]
+    onItemsChange(items.filter((_, j) => j !== i))
+    ;(next ? nameRefs.current.get(next.id) : addRef.current)?.focus()
+  }
   const money = (cents: number) => formatMoney(fromCents(cents), currency)
   const nameOf = (m: Member) => (m.id === meId ? 'You' : m.display_name)
   const update = (id: string, patch: Partial<Item>) => onItemsChange(items.map((it) => (it.id === id ? { ...it, ...patch } : it)))
@@ -48,12 +56,18 @@ export function ItemsEditor({ currency, members, meId, items, result, onItemsCha
     <>
       <Card className="divide-y divide-separator">
         {items.map((it, i) => {
-          const label = itemLabel(it, i)
+          // two "Coke"s would give screen readers two identical "Remove Coke" buttons
+          const named = itemLabel(it, i)
+          const label = items.some((x, j) => j !== i && itemLabel(x, j) === named) ? `${named} (item ${i + 1})` : named
           return (
             <div key={it.id} className="flex flex-col gap-2 px-4 py-3">
               <div className="flex items-start gap-2">
                 <input
                   autoFocus={it.id === added}
+                  ref={(el) => {
+                    if (el) nameRefs.current.set(it.id, el)
+                    else nameRefs.current.delete(it.id)
+                  }}
                   aria-label={`Name of item ${i + 1}`}
                   placeholder={`Item ${i + 1}`}
                   maxLength={100}
@@ -72,7 +86,7 @@ export function ItemsEditor({ currency, members, meId, items, result, onItemsCha
                 </label>
                 <button
                   type="button" aria-label={`Remove ${label}`}
-                  onClick={() => onItemsChange(items.filter((x) => x.id !== it.id))}
+                  onClick={() => remove(i)}
                   className="hover-fill grid size-10 shrink-0 place-items-center rounded-full text-hint"
                 >
                   <TrashBinMinimalisticIcon size={20} aria-hidden />
@@ -95,7 +109,7 @@ export function ItemsEditor({ currency, members, meId, items, result, onItemsCha
             </div>
           )
         })}
-        <button type="button" onClick={() => { const it = newItem(); setAdded(it.id); onItemsChange([...items, it]) }} className={`${LINK} hover-row w-full rounded-none text-left`}>
+        <button ref={addRef} type="button" onClick={() => { const it = newItem(); setAdded(it.id); onItemsChange([...items, it]) }} className={`${LINK} hover-row w-full rounded-none text-left`}>
           + Add item
         </button>
       </Card>

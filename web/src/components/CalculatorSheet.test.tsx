@@ -104,4 +104,54 @@ describe('CalculatorSheet', () => {
     tap('1')
     expect(screen.queryByText(/Finish the sum first/)).toBeNull()
   })
+  it('backspace after = brings the sum back instead of editing the result', () => {
+    const { tap } = setup()
+    tap('12+3')
+    fireEvent.click(screen.getByRole('button', { name: 'equals' }))
+    fireEvent.click(screen.getByRole('button', { name: 'backspace' }))
+    expect(screen.getByTestId('calc-expression')).toHaveTextContent('12+3')
+    fireEvent.click(screen.getByRole('button', { name: 'backspace' }))
+    expect(screen.getByTestId('calc-expression')).toHaveTextContent('12+')
+  })
+
+  it('takes a hardware keyboard: digits, operators, Enter, Backspace, Delete', () => {
+    const { onUse } = setup()
+    for (const key of ['4', '5', 'x', '2', '-', '1', '0']) fireEvent.keyDown(window, { key })
+    expect(screen.getByTestId('calc-expression')).toHaveTextContent('45×2−10')
+    fireEvent.keyDown(window, { key: 'Backspace' })
+    fireEvent.keyDown(window, { key: 'Enter' })
+    expect(screen.getByTestId('calc-expression')).toHaveTextContent('45×2−1 =')
+    fireEvent.keyDown(window, { key: 'Shift' }) // ignored
+    fireEvent.keyDown(window, { key: 'c', ctrlKey: true }) // ignored
+    fireEvent.click(screen.getByRole('button', { name: 'Use S$89.00' }))
+    expect(onUse).toHaveBeenCalledWith('89.00')
+    fireEvent.keyDown(window, { key: 'Delete' })
+    expect(screen.getByTestId('calc-expression')).toBeEmptyDOMElement()
+  })
+
+  it('Enter after clicking a key works out the sum instead of pressing that key again', () => {
+    const { tap } = setup()
+    tap('5+3')
+    const three = screen.getByRole('button', { name: '3' })
+    three.focus() // a mouse click focuses the key, but not :focus-visible
+    vi.spyOn(three, 'matches').mockReturnValue(false)
+    fireEvent.keyDown(three, { key: 'Enter' })
+    expect(screen.getByTestId('calc-expression')).toHaveTextContent('5+3 =')
+  })
+
+  it('Enter on a Tab-focused button is left to that button', () => {
+    const { tap } = setup()
+    tap('7+')
+    const use = screen.getByRole('button', { name: 'Use' })
+    vi.spyOn(use, 'matches').mockReturnValue(true) // jsdom has no :focus-visible
+    fireEvent.keyDown(use, { key: 'Enter' })
+    expect(screen.getByTestId('calc-expression')).toHaveTextContent('7+')
+  })
+
+  it('a typed ( after a number multiplies, like the bracket key', () => {
+    setup()
+    for (const key of ['5', '(', '2', ')']) fireEvent.keyDown(window, { key })
+    expect(screen.getByTestId('calc-expression')).toHaveTextContent('5×(2)')
+    expect(screen.getByRole('button', { name: 'Use S$10.00' })).toBeEnabled()
+  })
 })

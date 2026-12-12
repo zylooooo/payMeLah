@@ -1,4 +1,4 @@
-import { addExpenseApi } from '../support/fixtures'
+import { addExpenseApi, homeApi } from '../support/fixtures'
 import { expect, openApp, test } from '../support/test'
 
 const PATH = '/groups/12/expenses/new'
@@ -7,6 +7,31 @@ const isPost = (r: { method(): string; url(): string }) => r.method() === 'POST'
 
 for (const theme of ['light', 'dark'] as const) {
   test.describe(`Itemised split (${theme})`, () => {
+    test('deep link n12 (bot "Itemise in app") opens Add expense in that group', async ({ page }) => {
+      await openApp(page, { startParam: 'n12', theme, api: { ...homeApi(), ...addExpenseApi() } })
+      await expect(page).toHaveURL(/\/groups\/12\/expenses\/new$/)
+      await expect(page.getByLabel('Amount')).toBeVisible()
+    })
+
+    test('same-named items get distinct labels; Remove moves focus to the next item', async ({ page }) => {
+      await openApp(page, { path: PATH, theme, api: addExpenseApi() })
+      await page.getByRole('button', { name: 'Split equally, change' }).click()
+      await page.getByRole('radio', { name: 'Items' }).check({ force: true })
+      for (const n of [1, 2, 3]) {
+        await page.getByRole('button', { name: '+ Add item' }).click()
+        await page.getByLabel(`Name of item ${n}`).fill(n === 3 ? 'Fries' : 'Coke')
+      }
+      await expect(page.getByRole('button', { name: 'Remove Coke (item 1)' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Remove Fries' })).toBeVisible()
+      await page.getByRole('button', { name: 'Remove Coke (item 1)' }).click()
+      await expect(page.getByLabel('Name of item 1')).toBeFocused() // the other Coke, now first
+      await expect(page.getByRole('button', { name: 'Remove Coke' })).toBeVisible() // unique again
+      await page.getByRole('button', { name: 'Remove Fries' }).click()
+      await expect(page.getByLabel('Name of item 1')).toBeFocused() // last item gone → the one before
+      await page.getByRole('button', { name: 'Remove Coke' }).click()
+      await expect(page.getByRole('button', { name: '+ Add item' })).toBeFocused()
+    })
+
     test('items → total from the fill → saves as an exact split', async ({ page }) => {
       await openApp(page, { path: PATH, theme, api: addExpenseApi(CREATED) })
       await page.getByRole('button', { name: 'Split equally, change' }).click()

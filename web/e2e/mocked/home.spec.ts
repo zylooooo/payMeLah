@@ -82,6 +82,13 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(rice).toContainText('S$63.00')
     })
 
+    test('a hovered row keeps owed/owe amounts readable', async ({ page }) => {
+      await openApp(page, { theme, api: homeApi() })
+      // the axe fixture checks contrast on the hover wash; #16875a owed green fell to 4.14:1 here
+      await page.getByTestId('activity-row').filter({ hasText: 'Chicken rice & kopi' }).hover()
+      await page.waitForTimeout(400) // let the wash transition finish
+    })
+
     test('the headline sums nets per currency and never converts', async ({ page }) => {
       await openApp(page, {
         theme,

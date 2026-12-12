@@ -38,6 +38,7 @@ for (const theme of ['light', 'dark'] as const) {
       await page.getByRole('button', { name: 'S$125.00' }).click()
       await expect(page.getByLabel('Amount')).toHaveValue('125.00')
       await page.getByLabel('Amount').fill('12,5')
+      await expect(page.getByText(/Did you mean/)).toBeVisible() // shows after the typing pause
       // left open so the auto axe fixture checks the question in this theme
     })
 

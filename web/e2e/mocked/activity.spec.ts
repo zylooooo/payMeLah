@@ -14,7 +14,8 @@ for (const theme of ['light', 'dark'] as const) {
         path: '/activity',
         api: {
           ...homeApi(),
-          'GET /api/activity': [activityItem(), payment({ created_at: hoursAgo(3) })],
+          // hoursAgo(0): any earlier and between 00:00 and 03:00 the rows fall on yesterday, with no "Today" heading
+          'GET /api/activity': [activityItem({ created_at: hoursAgo(0) }), payment({ created_at: hoursAgo(0) })],
           'GET /api/expenses/1': expenseDetail({ id: 1 }),
         },
       })

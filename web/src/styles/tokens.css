@@ -24,14 +24,14 @@
   --pml-on-brand: #4a2600;
   --pml-brand-text: #a85a00;
   --pml-brand-tint: #fff4e6;
-  --pml-owed: #16875a;
+  --pml-owed: #12774f; /* 4.66:1 even on the 8% press wash; #16875a fell to 4.14 on hover */
   --pml-owe: #c8385a;
   --pml-bg-sunken: #e7e7ec;
   --pml-doodle: #ff9a2e;
   --pml-danger-tint: #fdecec;
   --pml-scrim: #00000066;
   --pml-shimmer: #ffffffa6;
-  /* Row wash: 4% keeps owe red and brand-text (~5:1 on white) above 4.5:1 while hovered. */
+  /* Row wash: 4% keeps owed green, owe red and brand-text above 4.5:1 while hovered. */
   --pml-wash-hover: 4%;
   --pml-wash-press: 8%;
 }

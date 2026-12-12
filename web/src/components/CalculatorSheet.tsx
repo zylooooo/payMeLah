@@ -1,5 +1,5 @@
 import { BackspaceIcon } from '@solar-icons/react/linear'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { evaluate } from '../lib/billMath'
 import { formatMoney, fromCents } from '../lib/money'
 import { haptic } from '../lib/telegram'
@@ -67,6 +67,8 @@ function Keypad({ currency, initial, onUse }: Omit<Props, 'open' | 'onOpenChange
     setPops(0)
     setBad(false)
   }
+  // After "=", backspace brings the sum back to fix a typo instead of chipping at the result.
+  const back = () => (done !== null ? edit(() => done) : edit((e) => e.slice(0, -1)))
   const equals = () => {
     if (cents === null) {
       haptic.notify('error')
@@ -80,6 +82,26 @@ function Keypad({ currency, initial, onUse }: Omit<Props, 'open' | 'onOpenChange
     setFresh(true)
     setPops((n) => n + 1)
   }
+  // Desktop Telegram: a real keyboard drives the same keys. Re-subscribed each render so it sees fresh state.
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      const k = e.key
+      if (e.ctrlKey || e.metaKey || e.altKey || k.length > 1 && !['Enter', 'Backspace', 'Delete'].includes(k)) return
+      // Enter on a button reached by Tab presses that button; a mouse-clicked key keeps focus too, so Enter there means "="
+      if (k === 'Enter' && e.target instanceof Element && e.target.matches('button:focus-visible')) return
+      if (k === '(') append(!fresh && /[\d.)%]$/.test(expr) ? '*(' : '(') // no implied multiply, like the bracket key
+      else if (/^[\d.+\-*/%)]$/.test(k)) append(k)
+      else if (k === 'x' || k === 'X') append('*')
+      else if (k === '=' || k === 'Enter') equals()
+      else if (k === 'Backspace') back()
+      else if (k === 'Delete') edit(() => '')
+      else return
+      e.preventDefault()
+    }
+    window.addEventListener('keydown', on)
+    return () => window.removeEventListener('keydown', on)
+  })
+
   return (
     <div className="pb-1">
       {/* Stable live region; only the inner wrapper remounts to replay the shake. */}
@@ -108,7 +130,7 @@ function Keypad({ currency, initial, onUse }: Omit<Props, 'open' | 'onOpenChange
               ( )
             </button>
           ) : k === 'back' ? (
-            <button key="back" type="button" aria-label="backspace" onClick={() => edit((e) => e.slice(0, -1))} className={`${KEY} bg-section`}>
+            <button key="back" type="button" aria-label="backspace" onClick={back} className={`${KEY} bg-section`}>
               <BackspaceIcon size={26} aria-hidden />
             </button>
           ) : k === 'equals' ? (

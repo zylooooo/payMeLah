@@ -73,8 +73,12 @@ def _tokenize(s: str) -> list:
     return out
 
 
-def evaluate(expr: str) -> Decimal | None:
-    """Money as Decimal(0.01), or None if incomplete/invalid/negative/over the limit."""
+def evaluate(expr: str, bounded: bool = True) -> Decimal | None:
+    """Money as Decimal(0.01), or None if incomplete/invalid/negative/over the limit.
+
+    bounded=False skips the sign and size checks, so the bot can give its usual
+    "less than 0.01" / "greater than" messages and its own (higher) cap.
+    """
     if len(expr) > MAX_LEN:
         return None
     s = expr.strip()
@@ -89,10 +93,12 @@ def evaluate(expr: str) -> Decimal | None:
         r = _Parser(toks).run()
     except (_Bad, RecursionError):
         return None
-    if r < 0:
+    if r < 0 and bounded:
         return None
-    cents = _half_up(r.numerator * 100, r.denominator)
-    return None if cents > MAX_CENTS else _money(cents)
+    cents = _half_up(abs(r.numerator) * 100, r.denominator)
+    if r < 0:
+        return -_money(cents)
+    return _money(cents) if not bounded or cents <= MAX_CENTS else None
 
 
 class _Parser:
