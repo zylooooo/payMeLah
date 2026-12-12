@@ -17,7 +17,7 @@ const MEMBERS: Schemas['MemberOut'][] = [
 const IDS = MEMBERS.map((m) => m.id)
 const all = (v: string) => Object.fromEntries(IDS.map((id) => [id, v]))
 
-function Harness({ start, amount: initialAmount = '84.00' }: { start: SplitMode; amount?: string }) {
+function Harness({ start, amount: initialAmount = '84.00', onPending }: { start: SplitMode; amount?: string; onPending?: (n: string | null) => void }) {
   const [type, setType] = useState<SplitMode>(start)
   const [amount, setAmount] = useState(initialAmount)
   const [items, setItems] = useState<Item[]>([])
@@ -36,7 +36,7 @@ function Harness({ start, amount: initialAmount = '84.00' }: { start: SplitMode;
       amount={amount} currency="SGD" members={MEMBERS} meId={1001} type={type} values={type === 'items' ? {} : values[type]} items={items}
       result={result} status={itemsResult ? itemsStatus(amount, 'SGD', itemsResult) : splitStatus(type as SplitType, amount, 'SGD', result)}
       onTypeChange={setType} onValuesChange={(v) => setValues((s) => ({ ...s, [type]: v }))}
-      onItemsChange={setItems} onAmountChange={setAmount}
+      onItemsChange={setItems} onAmountChange={setAmount} onPendingChange={onPending}
     />
   )
 }
@@ -116,6 +116,34 @@ test('exact: spread the leftover as tax & service, then a new total shows the ga
   expect(screen.queryByRole('button', { name: /Spread/ })).not.toBeInTheDocument()
   rerender(<Harness start="exact" amount="120.00" />)
   expect(status()).toHaveTextContent('S$105.51 of S$120.00 assignedS$14.49 left')
+})
+
+test('exact: a tax-sized gap leads with Spread; a big gap leads with Put the rest on', async () => {
+  const user = userEvent.setup()
+  render(<Harness start="exact" amount="105.51" />)
+  expect(screen.getByText(/before tax is fine/)).toBeInTheDocument()
+  await user.type(screen.getByLabelText('Amount for You'), '50')
+  await user.click(screen.getByLabelText('Amount for Kai'))
+  const names = () => screen.getAllByRole('button', { name: /^(Spread|Put the rest)/ }).map((b) => b.textContent)
+  expect(names()[0]).toMatch(/^Put the rest on Kai/) // S$55.51 short of S$50: not tax
+  await user.type(screen.getByLabelText('Amount for Mei Ling'), '38')
+  await user.click(screen.getByLabelText('Amount for Kai'))
+  expect(names()[0]).toBe('Spread S$17.51 as tax & service') // +19.9%: reads as a receipt
+  expect(screen.getByRole('button', { name: 'Spread S$17.51 as tax & service' })).toHaveClass('bg-brand-tint')
+})
+
+test('exact: a row still asking "12,5?" blocks Spread and Put the rest on, and is named to the parent', async () => {
+  const user = userEvent.setup()
+  const onPending = vi.fn()
+  render(<Harness start="exact" amount="52.50" onPending={onPending} />)
+  await user.type(screen.getByLabelText('Amount for You'), '40')
+  await user.type(screen.getByLabelText('Amount for Mei Ling'), '12,5')
+  await user.click(screen.getByLabelText('Amount for Kai'))
+  expect(screen.queryByRole('button', { name: /^(Spread|Put the rest)/ })).toBeNull() // would drop Mei Ling
+  expect(onPending).toHaveBeenLastCalledWith('Mei Ling')
+  await user.click(screen.getByRole('button', { name: 'S$12.50' }))
+  expect(onPending).toHaveBeenLastCalledWith(null)
+  expect(status()).toHaveTextContent('S$52.50 covered')
 })
 
 test('exact: over the total offers a discount spread', async () => {

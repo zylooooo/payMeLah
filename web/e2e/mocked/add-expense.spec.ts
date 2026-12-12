@@ -8,6 +8,24 @@ const isPost = (r: { method(): string; url(): string }) => r.method() === 'POST'
 
 for (const theme of ['light', 'dark'] as const) {
   test.describe(`Add expense (${theme})`, () => {
+    test('"Split by items" nudge opens Items once, then stays gone on this device', async ({ page }) => {
+      await openApp(page, { path: PATH, theme, api: addExpenseApi() })
+      const nudge = page.getByRole('button', { name: 'Split by items' })
+      await expect(nudge).toHaveCount(0) // no amount yet
+      await page.getByLabel('Amount').fill('84')
+      await expect(page.getByText('Ordered different things?')).toBeVisible()
+      await nudge.click()
+      await expect(page.getByRole('radio', { name: 'Items' })).toBeChecked()
+      await expect(page.getByText(/Tax, service and discounts are spread for you/)).toBeVisible()
+      await page.getByRole('radio', { name: 'Equal' }).check({ force: true })
+      await page.getByTestId('main-button').click() // Done: back on the form, same visit
+      await expect(page.getByText('Ordered different things?')).toHaveCount(0)
+      await page.reload()
+      await page.goto(page.url().replace(/\?step=split$/, ''))
+      await page.getByLabel('Amount').fill('84')
+      await expect(page.getByText('Ordered different things?')).toHaveCount(0)
+    })
+
     test('fresh form: everyone in, me paying, Save disabled until an amount (03)', async ({ page }) => {
       await openApp(page, { path: PATH, theme, api: addExpenseApi() })
       const main = page.getByTestId('main-button')

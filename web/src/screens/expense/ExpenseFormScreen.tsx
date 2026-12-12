@@ -71,6 +71,7 @@ export function AddExpenseScreen() {
       meId={me.data.id}
       initial={newExpenseForm(members.data.members.map((m) => m.id), me.data.id, group.data.currency)}
       saveLabel="Save expense"
+      nudgeItems
       saving={saving}
       error={error}
       onSave={save}

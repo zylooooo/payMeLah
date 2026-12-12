@@ -53,9 +53,9 @@ describe('MoneyInput', () => {
     }
   })
 
-  it('treats other commas as not an amount yet, like the bot', () => {
+  it('treats other commas and stray letters as not an amount yet, like the bot', () => {
     const { onChange, input } = setup()
-    for (const t of ['12,', '1,234,5', '1,2345']) {
+    for (const t of ['12,', '1,234,5', '1,2345', '1e3', '12 sgd']) {
       fireEvent.change(input, { target: { value: t } })
       expect(onChange).toHaveBeenLastCalledWith('')
       expect(input).toHaveValue(t)

@@ -165,6 +165,9 @@ def add_svc_gst_row(keyboard, currency: str, amount, prev) -> Any:
     return ExpenseKeyboard.with_svc_gst_row(keyboard, f"+10% svc +9% GST → SGD {filled}")
 
 
+PRE_TAX_TIP = "\n\n<i>Before-tax amounts are fine — I'll spread the tax &amp; service at the end.</i>"
+
+
 def exact_mismatch_text(total_entered: Decimal, amount: Decimal, currency: str) -> str:
     hint = gap_hint(total_entered, amount, currency)
     side = "left" if hint.gap >= 0 else "over"

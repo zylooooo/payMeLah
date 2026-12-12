@@ -17,10 +17,12 @@ type Props = {
   previewClassName?: string
   /** size the input to its raw text (big amount field) */
   autoWidth?: boolean
+  /** true while the field shows text that isn't an amount yet ("12,5" unanswered, "5+"); false again on unmount */
+  onPendingChange?: (pending: boolean) => void
 }
 
 /** Money field that also takes typed sums ("12+3"); `value`/`onChange` are always plain money strings or ''. */
-export function MoneyInput({ value, currency, onChange, className, style, placeholder, onFocus, invalid, autoWidth, previewClassName = 'block text-center', ...rest }: Props) {
+export function MoneyInput({ value, currency, onChange, className, style, placeholder, onFocus, invalid, autoWidth, previewClassName = 'block text-center', onPendingChange, ...rest }: Props) {
   const previewId = useId()
   const [raw, setRaw] = useState(value)
   const [synced, setSynced] = useState(value) // last value we emitted / adopted
@@ -28,6 +30,14 @@ export function MoneyInput({ value, currency, onChange, className, style, placeh
     setSynced(value)
     setRaw(value) // parent changed it from outside
   }
+
+  // value is what the parent holds; text it can't see would otherwise be silently treated as empty
+  const pending = raw.trim() !== '' && value === ''
+  useEffect(() => {
+    if (!pending) return
+    onPendingChange?.(true)
+    return () => onPendingChange?.(false)
+  }, [pending]) // eslint-disable-line react-hooks/exhaustive-deps -- parents pass inline callbacks
 
   // "12,5": decimal comma or a slipped thousands comma? Ask instead of guessing (the bot asks too).
   // Only once typing pauses or the field is left: "1,2" is on the way to "1,234.50".
@@ -55,8 +65,9 @@ export function MoneyInput({ value, currency, onChange, className, style, placeh
     setPaused(false)
     let money: string
     const plain = text.trim().replace(/^S?\$\s*/, '')
-    if (commaChoice(text) || (!isExpression(text) && plain.includes(',') && !THOUSANDS.test(plain))) {
-      setRaw(text) // asked about, or a comma the bot would reject too ("12,", "1,234,5"): not an amount yet
+    const notMoney = /[^\d.,\s]/.test(plain) // "1e3", "12 sgd": letters would be dropped into a different amount
+    if (commaChoice(text) || (!isExpression(text) && (notMoney || (plain.includes(',') && !THOUSANDS.test(plain))))) {
+      setRaw(text) // asked about, a comma the bot rejects too ("12,", "1,234,5"), or letters: not an amount yet
       money = ''
     } else if (isExpression(text)) {
       setRaw(text)

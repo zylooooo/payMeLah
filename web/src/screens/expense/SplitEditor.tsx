@@ -1,5 +1,5 @@
 import { CheckCircleIcon, DangerTriangleIcon } from '@solar-icons/react/linear'
-import { useId, useState, type ReactNode } from 'react'
+import { useEffect, useId, useState, type ReactNode } from 'react'
 import { Avatar } from '../../components/Avatar'
 import { Card } from '../../components/Card'
 import { MoneyInput } from '../../components/MoneyInput'
@@ -15,7 +15,7 @@ type Member = Schemas['MemberOut']
 
 const TABS: { type: SplitMode; label: ReactNode; hint: string }[] = [
   { type: 'equal', label: 'Equal', hint: 'Everyone ticked pays the same. Untick anyone who wasn’t in on it.' },
-  { type: 'exact', label: 'Exact', hint: 'Type what each person owes. We’ll shout if it doesn’t add up.' },
+  { type: 'exact', label: 'Exact', hint: 'Type what each person had — before tax is fine, we’ll spread the tax & service.' },
   {
     type: 'percentage',
     label: (<><span aria-hidden>%</span><span className="sr-only">Percent</span></>),
@@ -28,6 +28,7 @@ const TABS: { type: SplitMode; label: ReactNode; hint: string }[] = [
 const FIELD = 'flex items-center gap-1 rounded-lg bg-sunken px-3 py-2 focus-within:ring-2 focus-within:ring-brand'
 const INPUT = 'w-full bg-transparent text-right font-display text-amount-m tabular-nums outline-none placeholder:text-hint'
 const LINK = 'min-h-11 rounded-lg px-4 underline-offset-2 hover:underline font-display text-callout text-brand-text'
+const PILL = 'hover-fill pressable min-h-11 rounded-full bg-brand-tint px-4 font-display text-callout font-semibold text-brand-text'
 
 type Props = {
   amount: string
@@ -43,20 +44,48 @@ type Props = {
   onValuesChange: (values: Record<number, string>) => void
   onItemsChange: (items: Item[]) => void
   onAmountChange: (amount: string) => void
+  /** who has an Exact field holding text that isn't an amount yet; null when none */
+  onPendingChange?: (name: string | null) => void
 }
 
 /** Figma 04–07: one row per member; unticked / 0 = not in this expense. */
-export function SplitEditor({ amount, currency, members, meId, type, values, result, status, items, onTypeChange, onValuesChange, onItemsChange, onAmountChange }: Props) {
+export function SplitEditor({ amount, currency, members, meId, type, values, result, status, items, onTypeChange, onValuesChange, onItemsChange, onAmountChange, onPendingChange }: Props) {
   const [focused, setFocused] = useState<number | null>(null)
+  // Exact rows still showing "12,5?" or "5+": their '' must not read as "not in this one" to Spread or Done.
+  const [pending, setPending] = useState<number[]>([])
+  const markPending = (id: number, on: boolean) => setPending((p) => (on ? [...p.filter((x) => x !== id), id] : p.filter((x) => x !== id)))
+  const firstPending = members.find((m) => pending.includes(m.id))
+  useEffect(() => {
+    onPendingChange?.(firstPending ? (firstPending.id === meId ? 'you' : firstPending.display_name) : null)
+    return () => onPendingChange?.(null) // leaving the split step must not leave Done stuck on "Finish …"
+  }, [firstPending?.id]) // eslint-disable-line react-hooks/exhaustive-deps -- parent passes an inline callback
   const noteId = useId()
   const ids = members.map((m) => m.id)
   const money = (cents: number) => formatMoney(fromCents(cents), currency)
   const nameOf = (m: Member) => (m.id === meId ? 'You' : m.display_name)
   const set = (id: number, v: string) => onValuesChange({ ...values, [id]: v })
   const hint = TABS.find((t) => t.type === type)!.hint
-  const restOn = type === 'exact' && result.issue === 'under' ? members.find((m) => m.id === focused) : undefined
+  const restOn = type === 'exact' && result.issue === 'under' && !firstPending ? members.find((m) => m.id === focused) : undefined
   const gap = result.target - result.assigned
-  const canSpread = type === 'exact' && (result.issue === 'under' || result.issue === 'over') && result.assigned > 0 && result.target > 0
+  const canSpread = type === 'exact' && !firstPending && (result.issue === 'under' || result.issue === 'over') && result.assigned > 0 && result.target > 0
+  // Short by up to 35% (gapHint's "big gap" line) reads as a receipt's tax & service: lead with Spread.
+  const taxLike = canSpread && gap > 0 && gap * 100 <= result.assigned * 35
+
+  const restBtn = restOn && (
+    <button key="rest" type="button" className={LINK} onClick={() => onValuesChange(putRestOn(amount, ids, values, restOn.id))}>
+      Put the rest on {restOn.id === meId ? 'you' : restOn.display_name}
+    </button>
+  )
+  const spreadBtn = canSpread && (
+    <button key="spread" type="button" aria-describedby={noteId} className={taxLike ? PILL : LINK} onClick={() => onValuesChange(spreadExact(amount, ids, values))}>
+      Spread {money(Math.abs(gap))} {gap > 0 ? 'as tax & service' : 'discount'}
+    </button>
+  )
+
+  // under the Spread button it explains (tax-like layout), else under the row of links
+  const note = canSpread && (
+    <p key="note" id={noteId} className="text-footnote text-subtitle tabular-nums">{gapNote(result.assigned, result.target, currency)}</p>
+  )
 
   const trailing = (m: Member) => {
     const share = result.shares.get(m.id)
@@ -74,7 +103,7 @@ export function SplitEditor({ amount, currency, members, meId, type, values, res
           <MoneyInput
             placeholder="0.00" aria-label={`Amount for ${nameOf(m)}`} currency={currency}
             invalid={invalid} value={values[m.id] ?? ''} onFocus={() => setFocused(m.id)}
-            onChange={(v) => set(m.id, v)} className={`${INPUT} min-w-0 flex-1`} previewClassName="flex basis-full justify-end whitespace-nowrap"
+            onChange={(v) => set(m.id, v)} onPendingChange={(on) => markPending(m.id, on)} className={`${INPUT} min-w-0 flex-1`} previewClassName="flex basis-full justify-end whitespace-nowrap"
           />
         </label>
       )
@@ -163,19 +192,10 @@ export function SplitEditor({ amount, currency, members, meId, type, values, res
       )}
       {(restOn || canSpread) && (
         <div className="flex flex-col items-center">
-          <div className="flex flex-wrap justify-center">
-            {restOn && (
-              <button type="button" className={LINK} onClick={() => onValuesChange(putRestOn(amount, ids, values, restOn.id))}>
-                Put the rest on {restOn.id === meId ? 'you' : restOn.display_name}
-              </button>
-            )}
-            {canSpread && (
-              <button type="button" aria-describedby={noteId} className={LINK} onClick={() => onValuesChange(spreadExact(amount, ids, values))}>
-                Spread {money(Math.abs(gap))} {gap > 0 ? 'as tax & service' : 'discount'}
-              </button>
-            )}
+          <div className={`flex justify-center ${taxLike ? 'flex-col items-center gap-1' : 'flex-wrap'}`}>
+            {taxLike ? [spreadBtn, note, restBtn] : [restBtn, spreadBtn]}
           </div>
-          {canSpread && <p id={noteId} className="text-footnote text-subtitle tabular-nums">{gapNote(result.assigned, result.target, currency)}</p>}
+          {canSpread && !taxLike && note}
         </div>
       )}
 

@@ -32,6 +32,12 @@ const KIND = {
   fn: 'bg-sunken font-display text-[24px] font-semibold',
 }
 const KEY = 'pressable hover-fill flex h-14 items-center justify-center rounded-2xl outline-link focus-visible:outline-2 focus-visible:outline-offset-2 motion-reduce:active:scale-100'
+// A mouse click must not leave focus on a key: Chromium then treats it as :focus-visible and Enter re-presses it
+// ("7", then "+3" typed, Enter → "7+37"). Tab still focuses keys for keyboard users.
+const keepFocus = (e: { preventDefault: () => void }) => {
+  e.preventDefault()
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur() // a key Tab left focused, too
+}
 const show = (e: string) => e.replace(/\*/g, '×').replace(/\//g, '÷').replace(/-/g, '−')
 /** ")" closes an open bracket after an operand; after an operand with none open, "×(" (no implied multiply in evaluate). */
 const bracket = (e: string) => {
@@ -87,7 +93,7 @@ function Keypad({ currency, initial, onUse }: Omit<Props, 'open' | 'onOpenChange
     const on = (e: KeyboardEvent) => {
       const k = e.key
       if (e.ctrlKey || e.metaKey || e.altKey || k.length > 1 && !['Enter', 'Backspace', 'Delete'].includes(k)) return
-      // Enter on a button reached by Tab presses that button; a mouse-clicked key keeps focus too, so Enter there means "="
+      // Enter on a button reached by Tab presses that button (mouse clicks never leave focus on a key: keepFocus)
       if (k === 'Enter' && e.target instanceof Element && e.target.matches('button:focus-visible')) return
       if (k === '(') append(!fresh && /[\d.)%]$/.test(expr) ? '*(' : '(') // no implied multiply, like the bracket key
       else if (/^[\d.+\-*/%)]$/.test(k)) append(k)
@@ -122,23 +128,23 @@ function Keypad({ currency, initial, onUse }: Omit<Props, 'open' | 'onOpenChange
       <div className="grid grid-cols-4 gap-2">
         {KEYS.map((k) =>
           k === 'clear' ? (
-            <button key="clear" type="button" aria-label="AC, clear" onClick={() => edit(() => '')} className={`${KEY} ${KIND.fn}`}>
+            <button onMouseDown={keepFocus} key="clear" type="button" aria-label="AC, clear" onClick={() => edit(() => '')} className={`${KEY} ${KIND.fn}`}>
               AC
             </button>
           ) : k === 'brackets' ? (
-            <button key="brackets" type="button" aria-label="brackets" onClick={() => append(fresh ? '(' : bracket(expr))} className={`${KEY} ${KIND.fn}`}>
+            <button onMouseDown={keepFocus} key="brackets" type="button" aria-label="brackets" onClick={() => append(fresh ? '(' : bracket(expr))} className={`${KEY} ${KIND.fn}`}>
               ( )
             </button>
           ) : k === 'back' ? (
-            <button key="back" type="button" aria-label="backspace" onClick={back} className={`${KEY} bg-section`}>
+            <button onMouseDown={keepFocus} key="back" type="button" aria-label="backspace" onClick={back} className={`${KEY} bg-section`}>
               <BackspaceIcon size={26} aria-hidden />
             </button>
           ) : k === 'equals' ? (
-            <button key="equals" type="button" aria-label="equals" onClick={equals} className={`${KEY} ${KIND.op}`}>
+            <button onMouseDown={keepFocus} key="equals" type="button" aria-label="equals" onClick={equals} className={`${KEY} ${KIND.op}`}>
               =
             </button>
           ) : (
-            <button key={k.name} type="button" aria-label={k.name} onClick={() => append(k.add)} className={`${KEY} ${KIND[k.kind]}`}>
+            <button onMouseDown={keepFocus} key={k.name} type="button" aria-label={k.name} onClick={() => append(k.add)} className={`${KEY} ${KIND[k.kind]}`}>
               {k.label}
             </button>
           ),

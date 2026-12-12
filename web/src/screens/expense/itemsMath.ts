@@ -19,7 +19,8 @@ export function resolveItems(amount: string, memberIds: number[], items: Item[])
   items.forEach((item, i) => {
     const price = toCents(item.price)
     const who = memberIds.filter((id) => item.people.includes(id)) // member order; ex-members drop out
-    if (!price) itemIssue ??= { kind: 'noPrice', itemName: itemLabel(item, i) }
+    if (price === null) itemIssue ??= { kind: 'noPrice', itemName: itemLabel(item, i) }
+    else if (price === 0) return // a free item on the receipt: costs nobody anything, needs no tags
     else if (!who.length) itemIssue ??= { kind: 'untagged', itemName: itemLabel(item, i) }
     else scaleToTotal(who.map(() => 1), price)!.forEach((c, j) => bases.set(who[j], (bases.get(who[j]) ?? 0) + c))
   })
@@ -27,6 +28,7 @@ export function resolveItems(amount: string, memberIds: number[], items: Item[])
   if (!total) itemIssue ??= { kind: 'noTotal' }
   const ids = memberIds.filter((id) => bases.has(id))
   const baseSum = ids.reduce((a, id) => a + bases.get(id)!, 0)
+  if (!baseSum && items.length) itemIssue ??= { kind: 'noPrice', itemName: itemLabel(items[0], 0) } // every item free
   if (itemIssue) {
     return { participants: [], shares: new Map(), assigned: 0, target: total, issue: 'invalid', bases, baseSum, itemIssue }
   }

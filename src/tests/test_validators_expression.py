@@ -81,3 +81,14 @@ def test_plain_numbers_are_digits_only():
 def test_leading_plus_and_huge_sums():
     assert validate_expense_amount("+5") == (True, None, Decimal("5.00"))
     assert validate_expense_amount("9" * 20 + "*" + "9" * 20)[1] == "Amount cannot be greater than 99999999.99"
+
+
+def test_dollar_only_as_a_leading_symbol():
+    assert validate_expense_amount("1$2")[0] is False
+    assert validate_expense_amount("5$0")[0] is False
+    assert validate_expense_amount("$12") == (True, None, Decimal("12.00"))
+    assert validate_expense_amount("S$ 12") == (True, None, Decimal("12.00"))
+
+
+def test_comma_question_uses_the_bot_cap():
+    assert validate_expense_amount("1234567,5")[1] == "Did you mean 1234567.50 or 12345675.00?"

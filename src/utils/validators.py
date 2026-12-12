@@ -126,7 +126,9 @@ COMMA_QUESTION = "Did you mean"  # prefix of the ambiguous-comma question; handl
 def _plain_amount(amount_str: str) -> Optional[Decimal]:
     """Plain number ('$1,234.50'); None when it isn't one. Commas only as thousands groups, the
     Mini App's rule; '12,5' is asked about (comma_choice) before this runs."""
-    s = amount_str.strip().removeprefix("S$").replace("$", "").strip()
+    s = amount_str.strip()
+    s = s.removeprefix("S$") if s.startswith("S$") else s.removeprefix("$")  # only a leading symbol: "1$2" isn't 12
+    s = s.strip()
     if "," in s:
         if not _THOUSANDS.fullmatch(s):
             return None
@@ -157,7 +159,7 @@ def validate_expense_amount(amount_str: str) -> Tuple[bool, Optional[str], Optio
     if not amount_str or not amount_str.strip():
         return False, "Amount cannot be empty.", None
 
-    choice = comma_choice(amount_str)
+    choice = comma_choice(amount_str, bounded=False)  # the bot's cap is 99,999,999.99, not the app's 1M
     if choice:
         return False, f"{COMMA_QUESTION} {choice[0]} or {choice[1]}?", None
 

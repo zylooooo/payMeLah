@@ -36,3 +36,10 @@ test('people no longer in the group drop out', () => {
   const r = resolveItems('10.00', [1], [item('Kopi', '10.00', [1, 99])])
   expect(r.participants).toEqual([{ user_id: 1, value: '10.00' }])
 })
+
+test('a free (0.00) item on the receipt is fine and needs no tags; an all-free bill is not', () => {
+  const r = resolveItems('158.45', [1, 2, 3], [...DINNER, item('Free kropok', '0.00', [])])
+  expect(r.itemIssue).toBeNull()
+  expect(Object.fromEntries(r.shares)).toEqual({ 1: 4480, 2: 6886, 3: 4479 }) // same as without it
+  expect(resolveItems('10', [1], [item('Water', '0', [1])]).itemIssue).toEqual({ kind: 'noPrice', itemName: 'Water' })
+})

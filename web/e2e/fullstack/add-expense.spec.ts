@@ -13,7 +13,8 @@ test('add an expense in Bali Trip, see my share in the feed, then edit it', asyn
   await expect(page.getByRole('heading', { name: 'Add expense' })).toBeVisible()
   await page.getByLabel('Amount').fill('32.40')
   await page.getByLabel('What was it for?').fill('Grab to airport')
-  await page.getByRole('radio', { name: 'Transport' }).check({ force: true }) // sr-only radio
+  await page.locator('label').filter({ hasText: /^Transport$/ }).click() // tap the chip, like a user
+  await expect(page.getByRole('radio', { name: 'Transport' })).toBeChecked()
   await expect(page.getByText('Split 3 ways ≈ S$10.80 each')).toBeVisible()
   await main.click()
 

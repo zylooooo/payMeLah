@@ -172,7 +172,7 @@ class _Parser:
 _AMBIGUOUS = re.compile(r"[0-9]+,[0-9]{1,2}")
 
 
-def comma_choice(text: str) -> tuple[Decimal, Decimal] | None:
+def comma_choice(text: str, bounded: bool = True) -> tuple[Decimal, Decimal] | None:
     """'12,5' -> (12.50, 125.00): decimal comma vs mistyped thousands comma, for a "Did you mean"
     question. None when no number has a comma with 1-2 digits after it, or only one reading works.
     """
@@ -188,8 +188,10 @@ def comma_choice(text: str) -> tuple[Decimal, Decimal] | None:
 
         return _RUN.sub(sub, text)
 
-    a, b = evaluate(rewrite(True)), evaluate(rewrite(False))
-    return (a, b) if found and a is not None and b is not None and a != b else None
+    a, b = evaluate(rewrite(True), bounded), evaluate(rewrite(False), bounded)
+    # bounded matches the Mini App exactly; unbounded (bot) must still never offer a negative reading
+    ok = a is not None and b is not None and (bounded or (a > 0 and b > 0))
+    return (a, b) if found and ok and a != b else None
 
 
 def is_expression(s: str) -> bool:

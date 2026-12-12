@@ -34,6 +34,7 @@ from utils import (
 from utils.validators import expression_echo
 
 from .expense_conversation_helpers import (
+    PRE_TAX_TIP,
     ParticipantValueCollector,
     add_svc_gst_row,
     exact_mismatch_keyboard,
@@ -849,6 +850,7 @@ def _exact_amounts_build_prompt(context, current_name, current_index, total_coun
         f"Remaining: {currency} {remaining}\n\n"
         f"<b>Enter amount for {current_name}:</b>\n"
         f"<i>({current_index + 1} of {total_count} participants)</i>"
+        f"{PRE_TAX_TIP if current_index == 0 else ''}"
     )
 
 

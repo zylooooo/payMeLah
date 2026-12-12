@@ -36,20 +36,45 @@ type Props = {
   saving: boolean
   error: string | null
   onSave: (body: Schemas['ExpenseIn']) => void
+  /** Add only: the one-time "Split by items" line. Editing a saved expense isn't the moment to discover a mode. */
+  nudgeItems?: boolean
 }
 
 const ROW = 'hover-row flex min-h-13 w-full items-center gap-2 px-4 py-3 text-left text-body'
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
+// "Split by items" nudge: shown until this device has opened Items once, then never again.
+const ITEMS_TRIED = 'pml-items-tried'
+const itemsTried = () => {
+  try {
+    return localStorage.getItem(ITEMS_TRIED) === '1'
+  } catch {
+    return false
+  }
+}
+const markItemsTried = () => {
+  try {
+    localStorage.setItem(ITEMS_TRIED, '1')
+  } catch {
+    /* private mode: the nudge just shows again next time */
+  }
+}
+
 /** Figma 03, with 04–07 as the `?step=split` sub-step of the same route (so state survives). */
-export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, members, meId, initial, saveLabel, saving, error, onSave }: Props) {
+export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, members, meId, initial, saveLabel, saving, error, onSave, nudgeItems: nudgeAllowed = false }: Props) {
   const [form, setForm] = useState(initial)
   const [sheet, setSheet] = useState<'currency' | 'payer' | 'calc' | null>(null)
   const [fillFrom, setFillFrom] = useState<string | null>(null) // amount before the svc+GST fill, for Undo; cleared on any later edit
   const [, navigate] = useLocation()
   const splitStep = new URLSearchParams(useSearch()).get('step') === 'split'
+  const [pendingName, setPendingName] = useState<string | null>(null) // an Exact row with unfinished text
+  const [nudgeItems, setNudgeItems] = useState(() => nudgeAllowed && !itemsTried())
   const set = (patch: Partial<ExpenseFormValues>) => {
     if ('amount' in patch || 'currency' in patch) setFillFrom(null)
+    if (patch.splitType === 'items') {
+      markItemsTried()
+      setNudgeItems(false)
+    }
     setForm((f) => ({ ...f, ...patch }))
   }
   const baseCents = form.currency === 'SGD' && amountIsValid(form.amount) ? toCents(form.amount) : null
@@ -87,7 +112,9 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
     sheet === 'calc'
       ? null
       : splitStep
-      ? { text: status.cta, enabled: split.issue === null, onClick: () => navigate(basePath, { replace: true }) }
+      ? pendingName
+        ? { text: `Finish ${pendingName === 'you' ? 'your' : `${pendingName}’s`} amount`, enabled: false, onClick: () => {} }
+        : { text: status.cta, enabled: split.issue === null, onClick: () => navigate(basePath, { replace: true }) }
       : {
           text: saveLabel,
           enabled: amountIsValid(form.amount) && split.issue === null,
@@ -120,6 +147,7 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
           onValuesChange={(v) => set({ values: { ...form.values, [form.splitType]: v } })}
           onItemsChange={(items) => set({ items })}
           onAmountChange={(amount) => set({ amount })}
+          onPendingChange={setPendingName}
         />
       </Screen>
     )
@@ -208,7 +236,7 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
           {CATEGORY_ORDER.map((c) => (
             <label
               key={c}
-              className="hover-fill flex min-h-[68px] min-w-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl bg-section px-0.5 py-2 text-center text-footnote leading-tight font-medium tracking-[-0.01em] max-[359px]:text-caption ring-inset transition-[box-shadow,background-color] duration-150 ease-out active:scale-[0.97] has-checked:bg-brand-tint has-checked:text-brand-text has-checked:ring-2 has-checked:ring-brand has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-link"
+              className="hover-fill relative flex min-h-[68px] min-w-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl bg-section px-0.5 py-2 text-center text-footnote leading-tight font-medium tracking-[-0.01em] max-[359px]:text-caption ring-inset transition-[box-shadow,background-color] duration-150 ease-out active:scale-[0.97] has-checked:bg-brand-tint has-checked:text-brand-text has-checked:ring-2 has-checked:ring-brand has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-link"
             >
               <input type="radio" name="category" className="sr-only" checked={form.category === c} onChange={() => set({ category: c })} />
               <CategoryIcon category={c} />
@@ -261,6 +289,21 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
           />
         </div>
       </Card>
+      {nudgeItems && form.splitType === 'equal' && amountIsValid(form.amount) && (
+        <p className="mt-2 px-4 text-footnote text-subtitle">
+          Ordered different things?{' '}
+          <button
+            type="button"
+            onClick={() => {
+              set({ splitType: 'items' })
+              openSplit()
+            }}
+            className="inline-flex min-h-6 items-center font-semibold text-link underline-offset-2 hover:underline"
+          >
+            Split by items
+          </button>
+        </p>
+      )}
       {error && <p role="alert" className="mt-3 px-1 text-callout text-destructive">{error}</p>}
 
       <CalculatorSheet
