@@ -69,18 +69,76 @@ for (const theme of ['light', 'dark'] as const) {
       // left open so the auto axe fixture checks the question in this theme
     })
 
-    test('svc + GST fill and undo; absent in other currencies', async ({ page }) => {
+    test('service & tax sheet: receipt lines, Undo, custom rates kept per currency', async ({ page }) => {
       await openApp(page, { path: PATH, theme, api: addExpenseApi() })
       await page.getByLabel('Amount').fill('88')
-      await page.getByRole('button', { name: '+10% svc +9% GST' }).click()
+      await page.screenshot({ path: `test-results/svc-tax-closed-${theme}.png` })
+      await page.getByRole('button', { name: 'Calculate with service charge & GST' }).click()
+      const sheet = page.getByRole('dialog', { name: 'Service charge & GST' })
+      await expect(sheet.getByLabel('Subtotal before service & tax')).toHaveValue('88')
+      await expect(page.getByRole('button', { name: 'Save expense' })).toHaveCount(0) // no Save to mis-tap under the sheet
+      await expect(sheet.getByLabel('Service charge %')).toHaveValue('10')
+      await expect(sheet.getByLabel('GST %')).toHaveValue('9')
+      await expect(sheet.getByText('+S$8.80')).toBeVisible()
+      await expect(sheet.getByText('+S$8.71')).toBeVisible()
+      await page.waitForTimeout(600) // sheet slide-in, for the screenshot only
+      await page.screenshot({ path: `test-results/svc-tax-sheet-${theme}.png` })
+      await sheet.getByLabel('GST %').fill('150')
+      await expect(sheet.getByLabel('GST %')).toHaveAttribute('aria-invalid', 'true')
+      await expect(sheet.getByText('Rates are numbers from 0 to 100, like 10 or 8.875.')).toBeVisible()
+      await expect(sheet.getByRole('button', { name: 'Use', exact: true })).toBeDisabled()
+      await sheet.getByLabel('GST %').fill('9')
+      await sheet.getByRole('button', { name: 'Use S$105.51' }).click()
       await expect(page.getByLabel('Amount')).toHaveValue('105.51')
-      await expect(page.getByText('S$88.00 + 10% svc + 9% GST')).toBeVisible()
+      await expect(page.getByText('Incl. 10% service + 9% GST on S$88.00')).toBeVisible()
+      await page.waitForTimeout(400) // sheet slide-out, for the screenshot only
+      await page.screenshot({ path: `test-results/svc-tax-applied-${theme}.png` })
       await page.getByRole('button', { name: 'Undo' }).click()
       await expect(page.getByLabel('Amount')).toHaveValue('88')
-      await expect(page.getByRole('button', { name: '+10% svc +9% GST' })).toBeVisible()
+
+      // A subtotal changed inside the sheet: the line shows it, Undo brings back the amount from before
+      await page.getByRole('button', { name: 'Calculate with service charge & GST' }).click()
+      await sheet.getByLabel('Subtotal before service & tax').fill('80')
+      await sheet.getByRole('button', { name: 'Use S$95.92' }).click()
+      await expect(page.getByText('Incl. 10% service + 9% GST on S$80.00')).toBeVisible()
+      await page.getByRole('button', { name: 'Undo' }).click()
+      await expect(page.getByLabel('Amount')).toHaveValue('88')
+
+      // 0% rates: nothing to add, and the button says so
+      await page.getByRole('button', { name: 'Calculate with service charge & GST' }).click()
+      await sheet.getByLabel('Service charge %').fill('')
+      await sheet.getByLabel('GST %').fill('0')
+      await expect(sheet.getByRole('button', { name: 'Add a rate' })).toBeDisabled()
+      await page.keyboard.press('Escape')
+
+      // Yen has no sen: the sheet's subtotal offers the two whole amounts
       await page.getByRole('button', { name: 'Currency SGD, change' }).click()
-      await page.getByRole('dialog').getByRole('button', { name: /IDR/ }).first().click()
-      await expect(page.getByRole('button', { name: '+10% svc +9% GST' })).toHaveCount(0)
+      await page.getByRole('dialog').getByRole('button', { name: /JPY/ }).first().click()
+      await page.getByRole('button', { name: 'Calculate with service charge & tax' }).click()
+      const jpy = page.getByRole('dialog', { name: 'Service charge & tax' })
+      await jpy.getByLabel('Subtotal before service & tax').fill('333.33')
+      await jpy.getByLabel('Subtotal before service & tax').blur()
+      await jpy.getByRole('button', { name: '¥333' }).click()
+      await jpy.getByLabel('Service charge %').fill('10')
+      await expect(jpy.getByRole('button', { name: 'Use ¥366' })).toBeVisible() // ¥333 + ¥33.3 service, rounded to whole yen
+      await page.keyboard.press('Escape')
+
+      // Another currency: "tax", starts empty, any rates work, remembered for that currency
+      await page.getByRole('button', { name: 'Currency JPY, change' }).click()
+      await page.getByRole('dialog').getByRole('button', { name: /MYR/ }).first().click()
+      await page.getByLabel('Amount').fill('100')
+      await page.getByRole('button', { name: 'Calculate with service charge & tax' }).click()
+      const myr = page.getByRole('dialog', { name: 'Service charge & tax' })
+      await expect(myr.getByLabel('Service charge %')).toHaveValue('')
+      await myr.getByLabel('Service charge %').fill('10')
+      await myr.getByLabel('Tax %').fill('6')
+      await myr.getByRole('button', { name: /Use RM\s?116\.60/ }).click()
+      await expect(page.getByLabel('Amount')).toHaveValue('116.60')
+      await page.reload()
+      await page.getByRole('button', { name: 'Currency SGD, change' }).click()
+      await page.getByRole('dialog').getByRole('button', { name: /MYR/ }).first().click()
+      await page.getByRole('button', { name: 'Calculate with service charge & tax' }).click()
+      await expect(page.getByRole('dialog', { name: 'Service charge & tax' }).getByLabel('Tax %')).toHaveValue('6')
     })
   })
 }

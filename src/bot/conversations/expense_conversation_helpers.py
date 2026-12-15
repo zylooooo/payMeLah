@@ -166,6 +166,11 @@ def add_svc_gst_row(keyboard, currency: str, amount, prev) -> Any:
     return ExpenseKeyboard.with_svc_gst_row(keyboard, f"+10% svc +9% GST → SGD {filled}")
 
 
+SVC_TAX_TIP = (
+    "\n\n<i>Service charge or tax on the receipt? Type them as percents: "
+    "<code>100+10%+9%</code> adds 10% service, then 9% tax on top. Any rates work.</i>"
+)
+
 PRE_TAX_TIP = "\n\n<i>Before-tax amounts are fine — I'll spread the tax &amp; service at the end.</i>"
 
 

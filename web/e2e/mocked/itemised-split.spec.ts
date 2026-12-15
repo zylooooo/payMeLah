@@ -49,7 +49,7 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(main).toHaveText('Tag someone on Fried rice')
       await page.getByRole('group', { name: 'Who had Fried rice' }).getByRole('button', { name: 'You' }).click()
       await expect(main).toHaveText('Enter the bill total')
-      await page.getByRole('button', { name: 'Use S$103.11 (+10% svc +9% GST)' }).click()
+      await page.getByRole('button', { name: 'Use S$103.11 (+ 10% service + 9% GST)' }).click()
       await expect(page.getByRole('status')).toContainText('4 people · S$103.11 covered')
       await expect(page.getByText('matches 10% service + 9% GST')).toBeVisible()
       await page.screenshot({ path: `test-results/items-split-${theme}.png`, fullPage: true })

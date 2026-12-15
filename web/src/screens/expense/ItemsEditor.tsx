@@ -4,8 +4,9 @@ import { Avatar } from '../../components/Avatar'
 import { Card } from '../../components/Card'
 import { MoneyInput } from '../../components/MoneyInput'
 import type { Schemas } from '../../lib/api'
-import { gapHint, withSvcGst } from '../../lib/billMath'
-import { currencySymbol, formatMoney, fromCents } from '../../lib/money'
+import { gapHint, withSvcTax } from '../../lib/billMath'
+import { currencySymbol, formatMoney, fromCents, unitCents } from '../../lib/money'
+import { defaultRates, pctMilli, rateValid, ratesLabel, taxWord, type Rates } from '../../lib/svcTax'
 import { itemLabel, type Item, type ItemsResult } from './itemsMath'
 import { toCents } from './splitMath'
 
@@ -18,6 +19,7 @@ type Props = {
   result: ItemsResult
   onItemsChange: (items: Item[]) => void
   onAmountChange: (amount: string) => void
+  rates?: Rates
 }
 
 const FIELD = 'flex w-32 shrink-0 flex-wrap items-center gap-1 gap-y-0 rounded-lg bg-sunken px-3 py-2 focus-within:ring-2 focus-within:ring-brand'
@@ -29,7 +31,7 @@ const MAX = 100_000_000
 const newItem = (): Item => ({ id: Math.random().toString(36).slice(2), name: '', price: '', people: [] })
 
 /** Spec §5: items, who had each, then tax/service/discount spread in proportion. */
-export function ItemsEditor({ currency, members, meId, items, result, onItemsChange, onAmountChange }: Props) {
+export function ItemsEditor({ currency, members, meId, items, result, onItemsChange, onAmountChange, rates = defaultRates(currency) }: Props) {
   const [added, setAdded] = useState<string | null>(null)
   const nameRefs = useRef(new Map<string, HTMLInputElement>())
   const addRef = useRef<HTMLButtonElement>(null)
@@ -48,7 +50,8 @@ export function ItemsEditor({ currency, members, meId, items, result, onItemsCha
   // every priced item, tagged or not, so "Use … as total" never leaves an untagged item out
   const itemsSum = items.reduce((a, it) => a + (toCents(it.price) ?? 0), 0)
   const totalMissing = result.target === 0
-  const filled = currency === 'SGD' && itemsSum > 0 ? withSvcGst(itemsSum) : null
+  const ratesOn = rateValid(rates.svc) && rateValid(rates.tax) && pctMilli(rates.svc) + pctMilli(rates.tax) > 0
+  const filled = ratesOn && itemsSum > 0 ? withSvcTax(itemsSum, pctMilli(rates.svc), pctMilli(rates.tax), unitCents(currency)) : null
   const extras = result.itemIssue ? null : gapHint(result.baseSum, result.target, currency) // complete bills only
   const pct = extras && `${extras.pctTenths < 0 ? '−' : '+'}${(Math.abs(extras.pctTenths) / 10).toFixed(1)}%`
 
@@ -130,7 +133,7 @@ export function ItemsEditor({ currency, members, meId, items, result, onItemsCha
                 )}
                 {filled !== null && filled <= MAX && (
                   <button type="button" className={LINK} onClick={() => onAmountChange(fromCents(filled))}>
-                    Use {money(filled)} (+10% svc +9% GST)
+                    Use {money(filled)} (+ {ratesLabel(rates, taxWord(currency))})
                   </button>
                 )}
               </div>

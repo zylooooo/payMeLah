@@ -30,6 +30,7 @@ from utils.validators import expression_echo
 
 from .expense_conversation_helpers import (
     PRE_TAX_TIP,
+    SVC_TAX_TIP,
     ParticipantValueCollector,
     add_svc_gst_row,
     exact_mismatch_keyboard,
@@ -302,6 +303,7 @@ async def _prompt_amount(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         "<b>Enter expense amount</b>\n\n"
         f"Enter the expense amount in <b>{currency}</b>:\n"
         "<i>Example: 25.50</i>"
+        f"{SVC_TAX_TIP}"
     )
     keyboard = ExpenseKeyboard.get_field_navigation_keyboard(
         "amount", show_back=True, back_with_field=True

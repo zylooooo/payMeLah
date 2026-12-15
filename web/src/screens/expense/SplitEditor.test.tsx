@@ -176,7 +176,7 @@ test('items: tag, see the spread, and survive a trip to Exact (spec §5)', async
   expect(screen.getByRole('button', { name: 'Use S$86.00 as total' })).toBeInTheDocument() // untagged item still counted
   await user.click(within(screen.getByRole('group', { name: 'Who had Fried rice' })).getByRole('button', { name: 'You' }))
   expect(status()).toHaveTextContent('Enter the bill total')
-  await user.click(screen.getByRole('button', { name: 'Use S$103.11 (+10% svc +9% GST)' }))
+  await user.click(screen.getByRole('button', { name: 'Use S$103.11 (+ 10% service + 9% GST)' }))
   expect(status()).toHaveTextContent('4 people · S$103.11 covered')
   expect(screen.getByText('+19.9%')).toBeInTheDocument()
   expect(screen.getByText('matches 10% service + 9% GST')).toBeInTheDocument()

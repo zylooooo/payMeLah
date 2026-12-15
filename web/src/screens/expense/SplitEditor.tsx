@@ -10,6 +10,7 @@ import { ItemsEditor } from './ItemsEditor'
 import type { Item, ItemsResult } from './itemsMath'
 import { putRestOn, sanitizeMoney, spreadExact, type SplitResult } from './splitMath'
 import { gapNote, type SplitStatus } from './splitStatus'
+import type { Rates } from '../../lib/svcTax'
 
 type Member = Schemas['MemberOut']
 
@@ -46,10 +47,12 @@ type Props = {
   onAmountChange: (amount: string) => void
   /** who has an Exact field holding text that isn't an amount yet; null when none */
   onPendingChange?: (name: string | null) => void
+  /** the form's Service & tax rates, for the Items "Use … as total" button */
+  rates?: Rates
 }
 
 /** Figma 04–07: one row per member; unticked / 0 = not in this expense. */
-export function SplitEditor({ amount, currency, members, meId, type, values, result, status, items, onTypeChange, onValuesChange, onItemsChange, onAmountChange, onPendingChange }: Props) {
+export function SplitEditor({ amount, currency, members, meId, type, values, result, status, items, onTypeChange, onValuesChange, onItemsChange, onAmountChange, onPendingChange, rates }: Props) {
   const [focused, setFocused] = useState<number | null>(null)
   // Exact rows still showing "12,5?" or "5+": their '' must not read as "not in this one" to Spread or Done.
   const [pending, setPending] = useState<number[]>([])
@@ -151,7 +154,7 @@ export function SplitEditor({ amount, currency, members, meId, type, values, res
       {type === 'items' ? (
         <ItemsEditor
           currency={currency} members={members} meId={meId} items={items} result={result as ItemsResult}
-          onItemsChange={onItemsChange} onAmountChange={onAmountChange}
+          onItemsChange={onItemsChange} onAmountChange={onAmountChange} rates={rates}
         />
       ) : (
       <Card className="divide-y divide-separator">

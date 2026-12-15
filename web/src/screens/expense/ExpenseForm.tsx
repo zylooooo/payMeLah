@@ -12,14 +12,15 @@ import { SectionHeader } from '../../components/SectionHeader'
 import { Sheet } from '../../components/Sheet'
 import type { Schemas } from '../../lib/api'
 import { CATEGORY_LABELS, CATEGORY_ORDER } from '../../lib/categories'
-import { withSvcGst } from '../../lib/billMath'
-import { formatMoney, fromCents, unitCents } from '../../lib/money'
+import { loadRates, ratesLabel, saveRates, taxWord, type Rates } from '../../lib/svcTax'
+import { formatMoney, unitCents } from '../../lib/money'
 import { shortDate } from '../../lib/time'
 import { useBackButton, useClosingConfirmation, useMainButton } from '../../lib/telegram'
 import { resolveItems } from './itemsMath'
 import { SPLIT_WORD, amountIsValid, localToday, splitPhrase, toExpenseIn, type ExpenseFormValues } from './expenseFormState'
 import { SplitEditor } from './SplitEditor'
-import { resolveSplit, toCents, type SplitResult } from './splitMath'
+import { SvcTaxSheet } from './SvcTaxSheet'
+import { resolveSplit, type SplitResult } from './splitMath'
 import { itemsStatus, splitStatus, type SplitStatus } from './splitStatus'
 
 type Member = Schemas['MemberOut']
@@ -63,31 +64,33 @@ const markItemsTried = () => {
 /** Figma 03, with 04–07 as the `?step=split` sub-step of the same route (so state survives). */
 export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, members, meId, initial, saveLabel, saving, error, onSave, nudgeItems: nudgeAllowed = false }: Props) {
   const [form, setForm] = useState(initial)
-  const [sheet, setSheet] = useState<'currency' | 'payer' | 'calc' | null>(null)
-  const [fillFrom, setFillFrom] = useState<string | null>(null) // amount before the svc+GST fill, for Undo; cleared on any later edit
+  const [sheet, setSheet] = useState<'currency' | 'payer' | 'calc' | 'svc' | null>(null)
+  // the fill's subtotal (shown) and the amount before it (Undo restores that); cleared on any later edit
+  const [fillFrom, setFillFrom] = useState<{ base: string; prev: string } | null>(null)
+  const [rates, setRates] = useState(() => loadRates(groupId, initial.currency))
   const [, navigate] = useLocation()
   const splitStep = new URLSearchParams(useSearch()).get('step') === 'split'
   const [pendingName, setPendingName] = useState<string | null>(null) // an Exact row with unfinished text
   const [nudgeItems, setNudgeItems] = useState(() => nudgeAllowed && !itemsTried())
   const set = (patch: Partial<ExpenseFormValues>) => {
     if ('amount' in patch || 'currency' in patch) setFillFrom(null)
+    if (patch.currency !== undefined && patch.currency !== form.currency) setRates(loadRates(groupId, patch.currency))
     if (patch.splitType === 'items') {
       markItemsTried()
       setNudgeItems(false)
     }
     setForm((f) => ({ ...f, ...patch }))
   }
-  const baseCents = form.currency === 'SGD' && amountIsValid(form.amount) ? toCents(form.amount) : null
   const unit = unitCents(form.currency)
-  const filledCents = baseCents === null ? null : withSvcGst(baseCents)
-  const fill = () => {
-    if (filledCents === null || filledCents > 100_000_000) return
-    const before = form.amount
-    set({ amount: fromCents(filledCents) })
-    setFillFrom(before)
+  const applySvcTax = (subtotal: string, total: string, used: Rates) => {
+    saveRates(groupId, form.currency, used)
+    setRates(used)
+    set({ amount: total })
+    setFillFrom({ base: subtotal, prev: form.amount }) // after set(): it clears fillFrom on any amount change
+    setSheet(null)
   }
   const undoFill = () => {
-    if (fillFrom !== null) set({ amount: fillFrom })
+    if (fillFrom !== null) set({ amount: fillFrom.prev })
   }
   const ids = members.map((m) => m.id)
   const mode = form.splitType
@@ -108,9 +111,10 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
 
   useClosingConfirmation(JSON.stringify(form) !== JSON.stringify(initial))
   useBackButton(splitStep ? basePath : parentPath)
-  // The calculator owns the screen while open: no Save button to mis-tap under the keypad.
+  // The calculator and service sheets own the screen while open: no Save button to mis-tap under them
+  // (Telegram's native Save sits outside the WebView, so the sheet can't cover it).
   useMainButton(
-    sheet === 'calc'
+    sheet === 'calc' || sheet === 'svc'
       ? null
       : splitStep
       ? pendingName
@@ -149,6 +153,7 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
           onItemsChange={(items) => set({ items })}
           onAmountChange={(amount) => set({ amount })}
           onPendingChange={setPendingName}
+          rates={rates}
         />
       </Screen>
     )
@@ -196,20 +201,21 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
           </button>
         </div>
         <p className={`text-footnote ${split.issue ? 'rounded-xl bg-section px-3 py-2 text-owe' : 'text-subtitle'}`}>{splitPhrase(form, split)}</p>
-        {fillFrom !== null && form.currency === 'SGD' ? (
-          <p className="flex items-center gap-2 text-footnote text-subtitle">
-            <span>{formatMoney(fillFrom, 'SGD')} + 10% svc + 9% GST</span>
+        {fillFrom !== null ? (
+          <p className="mt-2 flex items-center gap-2 text-footnote text-subtitle">
+            <span>Incl. {ratesLabel(rates, taxWord(form.currency))} on {formatMoney(fillFrom.base, form.currency)}</span>
             <button type="button" onClick={undoFill} className="min-h-6 font-semibold text-link">
               Undo
             </button>
           </p>
         ) : (
-          filledCents !== null &&
-          filledCents <= 100_000_000 && (
-            <button type="button" onClick={fill} className="hover-fill pressable mt-1 min-h-8 rounded-full bg-brand-tint px-3 text-footnote font-semibold text-brand-text">
-              +10% svc +9% GST
-            </button>
-          )
+          <button
+            type="button"
+            onClick={() => setSheet('svc')}
+            className="hover-fill pressable mt-2 min-h-8 rounded-full bg-brand-tint px-3 text-footnote font-semibold text-brand-text"
+          >
+            Calculate with service charge & {taxWord(form.currency)}
+          </button>
         )}
       </div>
 
@@ -316,6 +322,14 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
           set({ amount })
           setSheet(null)
         }}
+      />
+      <SvcTaxSheet
+        open={sheet === 'svc'}
+        onOpenChange={closeSheet}
+        currency={form.currency}
+        subtotal={form.amount}
+        rates={rates}
+        onUse={applySvcTax}
       />
       <Sheet open={sheet === 'currency'} onOpenChange={closeSheet} title="Currency">
         <CurrencyPicker

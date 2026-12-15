@@ -38,6 +38,7 @@ from utils.validators import expression_echo
 
 from .expense_conversation_helpers import (
     PRE_TAX_TIP,
+    SVC_TAX_TIP,
     ParticipantValueCollector,
     add_svc_gst_row,
     exact_mismatch_keyboard,
@@ -440,7 +441,7 @@ async def _prompt_edit_amount(update: Update, context: ContextTypes.DEFAULT_TYPE
     current = _get_effective_value(context, "amount")
     currency = _get_effective_value(context, "currency")
 
-    message = f"<b>Edit Amount</b>\n\nCurrent: {currency} {current}\n\nEnter new amount:"
+    message = f"<b>Edit Amount</b>\n\nCurrent: {currency} {current}\n\nEnter new amount:{SVC_TAX_TIP}"
     keyboard = ExpenseKeyboard.get_field_navigation_keyboard(
         ExpenseKeyboard.FIELD_AMOUNT, back_action=ExpenseKeyboard.ACTION_BACK_TO_EDIT
     )

@@ -179,11 +179,20 @@ export function scaleToTotal(bases: number[], totalCents: number, unit = 1): num
   return out
 }
 
-/** Receipt style: svc on the base, then GST on base + svc, each rounded half-up. S$100 → S$119.90. */
-export function withSvcGst(baseCents: number): number {
-  const svc = halfUp(baseCents * 10, 100)
-  return baseCents + svc + halfUp((baseCents + svc) * 9, 100)
+/**
+ * Receipt style: service on the base, then tax on base + service, each rounded half-up to the currency's unit.
+ * Rates in thousandths of a percent (10% = 10_000) so 8.875% stays exact. S$100 at 10/9 → S$119.90.
+ */
+export function withSvcTax(baseCents: number, svcMilli = 10_000, taxMilli = 9_000, unit = 1): number {
+  return svcTaxParts(baseCents, svcMilli, taxMilli, unit).total
 }
+/** The receipt lines behind withSvcTax: service, tax (on base + service) and total, in cents. */
+export function svcTaxParts(baseCents: number, svcMilli: number, taxMilli: number, unit = 1) {
+  const svc = halfUp(baseCents * svcMilli, 100_000 * unit) * unit
+  const tax = halfUp((baseCents + svc) * taxMilli, 100_000 * unit) * unit
+  return { svc, tax, total: baseCents + svc + tax }
+}
+export const withSvcGst = (baseCents: number) => withSvcTax(baseCents)
 
 /** The extras line: signed gap, signed % of base in tenths (half-up, away from zero), label, warning. */
 export function gapHint(baseSum: number, totalCents: number, currency: string) {

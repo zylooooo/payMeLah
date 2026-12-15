@@ -1,6 +1,6 @@
 import cases from '../screens/expense/calcCases.json'
 import { toCents } from '../screens/expense/splitMath'
-import { commaChoice, evaluate, gapHint, isExpression, scaleToTotal, withSvcGst } from './billMath'
+import { commaChoice, evaluate, gapHint, isExpression, scaleToTotal, svcTaxParts, withSvcGst, withSvcTax } from './billMath'
 import { fromCents } from './money'
 
 const c = (s: string) => toCents(s)!
@@ -63,4 +63,24 @@ test('scaleToTotal: shares always sum to the total (200 seeded cases)', () => {
       if (bases[j] === 0) expect(v).toBe(0)
     })
   }
+})
+
+describe('withSvcTax: any service & tax rate', () => {
+  test('defaults are 10% service + 9% tax', () => {
+    expect(fromCents(withSvcTax(c('100.00')))).toBe('119.90')
+  })
+  test('custom rates, tax compounds on service', () => {
+    expect(fromCents(withSvcTax(c('100.00'), 10_000, 7_000))).toBe('117.70') // MYR-style 10% + 7%
+    expect(fromCents(withSvcTax(c('100.00'), 0, 8_875))).toBe('108.88') // 8.875% tax only, half-up
+    expect(withSvcTax(c('100.00'), 0, 0)).toBe(c('100.00'))
+  })
+  test('whole-unit currencies round each part to whole units', () => {
+    // ¥1,234: 10% = 123.4 → 123; 10% of 1,357 = 135.7 → 136
+    expect(withSvcTax(123_400, 10_000, 10_000, 100)).toBe(149_300)
+  })
+})
+
+test('svcTaxParts: the receipt lines add up to the total', () => {
+  expect(svcTaxParts(c('88.00'), 10_000, 9_000)).toEqual({ svc: 880, tax: 871, total: 10_551 })
+  expect(svcTaxParts(123_400, 10_000, 10_000, 100)).toEqual({ svc: 12_300, tax: 13_600, total: 149_300 })
 })
