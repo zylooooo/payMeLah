@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { HandMoneyIcon, WalletIcon } from '@solar-icons/react/bold-duotone'
 import { SettingsIcon } from '@solar-icons/react/linear'
@@ -267,9 +267,31 @@ function CategoryChips({
 }) {
   const chip = (active: boolean) =>
     `hover-fill pressable flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-callout ${active ? 'bg-text text-bg' : 'bg-section text-text'}`
+  // A mouse wheel only scrolls up/down, so on desktop the hidden-scrollbar row was stuck: turn the
+  // wheel sideways while the row can still move, then let the page scroll. Non-passive so the page
+  // doesn't scroll at the same time (React's onWheel is passive).
+  const row = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = row.current
+    if (!el) return
+    const onWheel = (e: WheelEvent) => {
+      if (Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return // trackpad / shift+wheel already scroll sideways
+      const max = el.scrollWidth - el.clientWidth
+      if ((e.deltaY < 0 && el.scrollLeft <= 0) || (e.deltaY > 0 && el.scrollLeft >= max - 1)) return
+      e.preventDefault()
+      el.scrollLeft += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY // Firefox can report lines, not pixels
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [])
   // ponytail: all nine categories are always shown; hide unused ones if the row feels long
   return (
-    <div role="group" aria-label="Filter by category" className="-mx-4 mt-4 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none]">
+    <div
+      ref={row}
+      role="group"
+      aria-label="Filter by category"
+      className="-mx-4 mt-4 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none] pointer-fine:pb-1 pointer-fine:[scrollbar-width:thin]"
+    >
       <button type="button" aria-pressed={!value} className={chip(!value)} onClick={() => onChange(undefined)}>
         All
       </button>

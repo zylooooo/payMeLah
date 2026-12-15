@@ -118,6 +118,20 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page.getByText('Nothing under Transport yet.')).toBeVisible()
     })
 
+    test('a mouse wheel scrolls the category row sideways (desktop)', async ({ page }) => {
+      await openApp(page, { path: '/groups/12', theme, api: api() })
+      const row = page.getByRole('group', { name: 'Filter by category' })
+      const scrollLeft = () => row.evaluate((el) => el.scrollLeft)
+      const pageY = () => page.evaluate(() => window.scrollY)
+      await row.hover()
+      const y = await pageY()
+      await page.mouse.wheel(0, 200)
+      await expect.poll(scrollLeft).toBeGreaterThan(0)
+      expect(await pageY()).toBe(y) // the page didn't scroll as well
+      await page.mouse.wheel(0, -1000)
+      await expect.poll(scrollLeft).toBe(0)
+    })
+
     test('loads older pages', async ({ page }) => {
       await openApp(page, {
         path: '/groups/12',
