@@ -34,7 +34,7 @@ for (const theme of ['light', 'dark'] as const) {
       await openApp(page, { path: '/groups/12/balances', theme, api: api() })
       await main(page).click()
       await expect(page).toHaveURL(/\/groups\/12\/settle$/)
-      await expect(page.getByRole('radio', { name: 'I paid someone' })).toHaveAttribute('aria-checked', 'true')
+      await expect(page.getByRole('radio', { name: 'I paid' })).toHaveAttribute('aria-checked', 'true')
     })
 
     test('hero avatar for me shows my initials, label stays You', async ({ page }) => {
@@ -46,7 +46,7 @@ for (const theme of ['light', 'dark'] as const) {
 
     test('prefilled from the debt (13)', async ({ page }) => {
       await openApp(page, { path: '/groups/12/settle', theme, api: api() })
-      await expect(page.getByRole('radio', { name: 'I paid someone' })).toHaveAttribute('aria-checked', 'true')
+      await expect(page.getByRole('radio', { name: 'I paid' })).toHaveAttribute('aria-checked', 'true')
       await expect(page.getByText('Paying', { exact: true })).toBeVisible()
       await expect(page.getByRole('radio', { name: /^Wen/ })).toBeChecked()
       await expect(page.getByText('you owe S$18.20')).toHaveCSS('color', TONE_RGB.owe[theme])
@@ -91,6 +91,18 @@ for (const theme of ['light', 'dark'] as const) {
       await del
       await expect(main(page)).toHaveText('Record S$18.20 payment')
       await expect(page.getByRole('radio', { name: /^Wen/ })).toBeChecked()
+    })
+
+    test('Undo keeps an auto-picked "I got paid"', async ({ page }) => {
+      const app = await openApp(page, { path: '/groups/12/settle', theme, api: api({ 'GET /api/groups/12/balances': SAM_OWES_ME }) })
+      await expect(main(page)).toHaveText('Record S$7.50 payment')
+      app.setApi('GET /api/groups/12/balances', FLAT_SETTLED) // no debts left: the auto pick alone would say "I paid"
+      await main(page).click()
+      const del = page.waitForRequest((r) => r.url().endsWith('/api/payments/55') && r.method() === 'DELETE')
+      await page.getByTestId('secondary-button').click()
+      await del
+      await expect(page.getByRole('radio', { name: 'I got paid' })).toHaveAttribute('aria-checked', 'true')
+      await expect(page.getByRole('radio', { name: /^Sam/ })).toBeChecked()
     })
 
     test('undo of an already-deleted payment', async ({ page }) => {
@@ -173,9 +185,9 @@ for (const theme of ['light', 'dark'] as const) {
       expect(posts).toBe(0)
     })
 
-    test('someone paid me', async ({ page }) => {
+    test('someone owes me: opens on "I got paid"', async ({ page }) => {
       await openApp(page, { path: '/groups/12/settle', theme, api: api({ 'GET /api/groups/12/balances': SAM_OWES_ME }) })
-      await page.getByRole('radio', { name: 'Someone paid me' }).click()
+      await expect(page.getByRole('radio', { name: 'I got paid' })).toHaveAttribute('aria-checked', 'true')
       await expect(page.getByText('Paid by', { exact: true })).toBeVisible()
       await expect(page.getByRole('radio', { name: /^Sam/ })).toBeChecked()
       await expect(page.getByText('owes you S$7.50')).toHaveCSS('color', TONE_RGB.owed[theme])

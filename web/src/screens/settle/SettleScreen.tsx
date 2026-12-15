@@ -33,7 +33,8 @@ export function SettleScreen() {
   const prefillTo = Number(search.get('to')) || null
   const prefillFrom = Number(search.get('from')) || null
   const [, navigate] = useLocation()
-  const [direction, setDirection] = useState<Direction>(prefillFrom ? 'received' : 'paid')
+  // null = not chosen yet: open on whichever side has a debt (see below)
+  const [chosen, setDirection] = useState<Direction | null>(prefillFrom ? 'received' : prefillTo ? 'paid' : null)
   const [picked, setPicked] = useState<number | null>(prefillTo ?? prefillFrom)
   const [amountText, setAmountText] = useState<string | null>(null) // null = prefill from the debt
   const [recorded, setRecorded] = useState<Payment | null>(null)
@@ -44,6 +45,10 @@ export function SettleScreen() {
   const undo = useUndoPayment()
 
   const meId = me.data?.id
+  const debts = q.data?.debts ?? []
+  const direction: Direction =
+    chosen ??
+    (!debts.some((d) => d.from_user.id === meId) && debts.some((d) => d.to_user.id === meId) ? 'received' : 'paid')
   const candidates = q.data && meId ? settleCandidates(q.data, meId, direction) : []
   const person =
     candidates.find((c) => c.user.id === picked) ??
@@ -57,6 +62,7 @@ export function SettleScreen() {
     if (!person || !amount || !meId) return
     setPicked(person.user.id) // freeze the form so Undo brings back the same values
     setAmountText(amount)
+    setDirection(direction) // else Undo re-derives it from the now-settled balances and can flip it
     const [from, to] = direction === 'paid' ? [meId, person.user.id] : [person.user.id, meId]
     void run(() => record.mutateAsync({ from_user_id: from, to_user_id: to, amount, currency }, { onSuccess: setRecorded }))
   }
@@ -126,8 +132,8 @@ export function SettleScreen() {
             record.reset()
           }}
           options={[
-            { value: 'paid', label: 'I paid someone' },
-            { value: 'received', label: 'Someone paid me' },
+            { value: 'paid', label: 'I paid' },
+            { value: 'received', label: 'I got paid' },
           ]}
         />
 
@@ -136,7 +142,7 @@ export function SettleScreen() {
             <Party {...payer} />
             <svg aria-hidden viewBox="0 0 80 32" fill="none" className="h-8 w-20 text-doodle">
               <path
-                d="M4 8c20 22 44 22 66 10m0 0-8-1m8 1-3 7"
+                d="M6 16h66m-10-9 10 9-10 9"
                 stroke="currentColor"
                 strokeWidth="3"
                 strokeLinecap="round"
