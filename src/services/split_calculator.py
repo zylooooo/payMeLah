@@ -1,6 +1,6 @@
 import logging
 from decimal import ROUND_HALF_UP, Decimal
-from typing import List
+from typing import List, Sequence
 
 from shared import InvalidSplitException
 from shared.currency_units import CENT, money_unit, sub_unit_error
@@ -24,10 +24,32 @@ class SplitCalculator:
         return SplitCalculator.PRECISION if currency is None else money_unit(currency)
 
     @staticmethod
-    def calculate_equal_split(total: Decimal, participant_count: int, currency: str | None = None) -> List[Decimal]:
+    def leftover_order(total: Decimal, user_ids: Sequence[int] | None, count: int) -> List[int]:
+        """Who takes the rounding leftover first: indexes 0..count-1, shuffled by amount + user id.
+
+        A stable mix, not random: web/src/screens/expense/splitMath.ts leftoverOrder mirrors it, so the
+        Mini App preview names the same person the server stores, and re-saving the same split keeps them.
+        No ids = list order (the first person), the old rule.
+        """
+        if not user_ids or len(user_ids) != count:
+            return list(range(count))
+        cents = int((Decimal(str(total)) * 100).to_integral_value())
+
+        def fnv1a(text: str) -> int:
+            h = 0x811C9DC5
+            for b in text.encode():
+                h = ((h ^ b) * 0x01000193) & 0xFFFFFFFF
+            return h
+
+        return sorted(range(count), key=lambda i: (fnv1a(f"{cents}:{user_ids[i]}"), i))
+
+    @staticmethod
+    def calculate_equal_split(
+        total: Decimal, participant_count: int, currency: str | None = None, user_ids: Sequence[int] | None = None
+    ) -> List[Decimal]:
         """
         Calculate equal split among participants.
-        Handles rounding by giving remainder cents to the first few participant.
+        Remainder cents go out in leftover_order (by amount + user id), so no one always takes them.
 
         Args:
             total: Decimal - Total expense amount.
@@ -49,17 +71,16 @@ class SplitCalculator:
         remainder = total - total_distributed
         remainder_units = int(remainder / unit)
 
-        shares = []
-        for i in range(participant_count):
-            share = base_share
-            if i < abs(remainder_units):
-                share += unit if remainder_units > 0 else -unit
-            shares.append(share)
+        shares = [base_share] * participant_count
+        for i in SplitCalculator.leftover_order(total, user_ids, participant_count)[: abs(remainder_units)]:
+            shares[i] += unit if remainder_units > 0 else -unit
 
         return shares
 
     @staticmethod
-    def calculate_exact_split(total: Decimal, amounts: List[Decimal], currency: str | None = None) -> List[Decimal]:
+    def calculate_exact_split(
+        total: Decimal, amounts: List[Decimal], currency: str | None = None, user_ids: Sequence[int] | None = None
+    ) -> List[Decimal]:
         """
         Validate and return exact split amounts.
 
@@ -91,10 +112,12 @@ class SplitCalculator:
         return amounts
 
     @staticmethod
-    def calculate_percentage_split(total: Decimal, percentages: List[Decimal], currency: str | None = None) -> List[Decimal]:
+    def calculate_percentage_split(
+        total: Decimal, percentages: List[Decimal], currency: str | None = None, user_ids: Sequence[int] | None = None
+    ) -> List[Decimal]:
         """
         Calculate split based on percentages provided by the user.
-        Handles rounding by giving the remainder cents to the first participant
+        The rounding difference goes to the first person in leftover_order it won't push below zero.
 
         Args:
             total: Decimal - Total expense amount.
@@ -125,16 +148,19 @@ class SplitCalculator:
         # Adjust for rounding errors
         diff = total - sum(shares)
         if diff != 0 and shares:
-            shares[next(i for i, s in enumerate(shares) if s + diff >= 0)] += diff
+            order = SplitCalculator.leftover_order(total, user_ids, len(shares))
+            shares[next(i for i in order if shares[i] + diff >= 0)] += diff
 
         return shares
 
     @staticmethod
-    def calculate_custom_split(total: Decimal, shares: List[int], currency: str | None = None) -> List[Decimal]:
+    def calculate_custom_split(
+        total: Decimal, shares: List[int], currency: str | None = None, user_ids: Sequence[int] | None = None
+    ) -> List[Decimal]:
         """
         Calculate split based on share ratios provided by the user.
         E.g. [1, 2, 1] = [25%, 50%, 25%]
-        Handles rounding by giving the remainder cents to the first participant.
+        The rounding difference goes to the first person in leftover_order it won't push below zero.
 
         Args:
             total: Decimal - Total expense amount.
@@ -159,6 +185,7 @@ class SplitCalculator:
         # Adjust for rounding
         diff = total - sum(amounts)
         if diff != 0 and amounts:
-            amounts[next(i for i, a in enumerate(amounts) if a + diff >= 0)] += diff
+            order = SplitCalculator.leftover_order(total, user_ids, len(amounts))
+            amounts[next(i for i in order if amounts[i] + diff >= 0)] += diff
 
         return amounts

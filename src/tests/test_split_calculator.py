@@ -94,3 +94,30 @@ class TestCustomSplit:
     def test_custom_split_zero_total_raises(self):
         with pytest.raises(InvalidSplitException):
             SplitCalculator.calculate_custom_split(Decimal('100.00'), [0, 0])
+
+
+class TestLeftoverOrder:
+    """Leftover cents are shuffled by amount + user id, not always the first person (2026-12-15).
+    The golden orders are repeated in web/src/screens/expense/splitMath.test.ts: both must agree."""
+
+    def test_golden_orders_match_the_frontend(self):
+        assert SplitCalculator.leftover_order(Decimal("10.00"), [1, 2, 3], 3) == [1, 2, 0]
+        assert SplitCalculator.leftover_order(Decimal("84.00"), [7000000001, 2, 3, 4], 4) == [0, 2, 1, 3]
+
+    def test_no_ids_keeps_list_order(self):
+        assert SplitCalculator.leftover_order(Decimal("10.00"), None, 3) == [0, 1, 2]
+        assert SplitCalculator.calculate_equal_split(Decimal("10.00"), 3) == [Decimal("3.34"), Decimal("3.33"), Decimal("3.33")]
+
+    def test_same_split_same_person_whatever_the_list_order(self):
+        a = SplitCalculator.calculate_equal_split(Decimal("10.00"), 3, None, [1, 2, 3])
+        b = SplitCalculator.calculate_equal_split(Decimal("10.00"), 3, None, [3, 1, 2])
+        assert dict(zip([1, 2, 3], a, strict=True)) == dict(zip([3, 1, 2], b, strict=True))
+
+    def test_everyone_takes_the_spare_cent_sometimes(self):
+        takers = set()
+        for cents in range(1000, 1100):
+            shares = SplitCalculator.calculate_equal_split(Decimal(cents) / 100, 3, None, [11, 22, 33])
+            assert sum(shares) == Decimal(cents) / 100
+            if len(set(shares)) > 1:
+                takers.add(max(range(3), key=lambda i: shares[i]) if cents % 3 == 1 else min(range(3), key=lambda i: shares[i]))
+        assert takers == {0, 1, 2}

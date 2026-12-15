@@ -64,7 +64,7 @@ export function formFromExpense(e: Detail, memberIds: number[]): ExpenseFormValu
   }
   if (e.split_type === 'percentage') form.values.percentage = by((p) => p.percentage ?? '0')
   if (e.split_type === 'custom') {
-    const ratios = recoverShares(e.amount, mine.map((p) => p.share), unitCents(e.currency))
+    const ratios = recoverShares(e.amount, mine.map((p) => p.share), unitCents(e.currency), mine.map((p) => p.user.id))
     if (ratios) form.values.custom = Object.fromEntries(mine.map((p, i) => [p.user.id, String(ratios[i])]))
     else form.splitType = 'exact' // ratios aren't stored; Exact keeps every cent as it was
   }

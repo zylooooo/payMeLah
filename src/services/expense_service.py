@@ -190,7 +190,7 @@ class ExpenseService:
         count = len(participant_ids)
 
         if split_type == ExpenseSplitType.EQUAL:
-            return SplitCalculator.calculate_equal_split(amount, count, currency)
+            return SplitCalculator.calculate_equal_split(amount, count, currency, participant_ids)
 
         split_type_config = {
             ExpenseSplitType.EXACT: (
@@ -239,7 +239,7 @@ class ExpenseService:
                 f"Number of {count_label} ({len(values)}) must match number of participants ({count})"
             )
 
-        return calculate_fn(amount, values, currency)
+        return calculate_fn(amount, values, currency, participant_ids)
 
     @staticmethod
     async def get_expense_by_id(db: AsyncSession, expense_id: int) -> Optional[dict]:

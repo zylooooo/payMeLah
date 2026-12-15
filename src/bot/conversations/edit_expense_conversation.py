@@ -1184,17 +1184,17 @@ async def _show_edit_summary(update: Update, context: ContextTypes.DEFAULT_TYPE)
     try:
         if split_type == ExpenseSplitType.EQUAL:
             shares = SplitCalculator.calculate_equal_split(
-                Decimal(str(amount)), len(participant_ids), currency
+                Decimal(str(amount)), len(participant_ids), currency, participant_ids
             )
         elif split_type == ExpenseSplitType.EXACT and split_data:
             shares = split_data.get("amounts", [])
         elif split_type == ExpenseSplitType.PERCENTAGE and split_data:
             shares = SplitCalculator.calculate_percentage_split(
-                Decimal(str(amount)), split_data.get("percentages", []), currency
+                Decimal(str(amount)), split_data.get("percentages", []), currency, participant_ids
             )
         elif split_type == ExpenseSplitType.CUSTOM and split_data:
             shares = SplitCalculator.calculate_custom_split(
-                Decimal(str(amount)), split_data.get("shares", []), currency
+                Decimal(str(amount)), split_data.get("shares", []), currency, participant_ids
             )
         else:
             # Use existing shares from original if no changes

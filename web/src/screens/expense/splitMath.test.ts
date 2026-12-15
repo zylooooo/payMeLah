@@ -1,7 +1,7 @@
 import { fromCents, unitCents } from '../../lib/money'
 import cases from './splitCases.json'
 import {
-  equalShares, putRestOn, spreadExact, recoverShares, resolveSplit, sanitizeMoney, toCents, weightedShares,
+  equalShares, leftoverOrder, putRestOn, spreadExact, recoverShares, resolveSplit, sanitizeMoney, toCents, weightedShares,
   type SplitType,
 } from './splitMath'
 
@@ -138,4 +138,16 @@ describe('whole-unit currencies (¥, ₩, Rp): shares the backend stores and peo
   test('recoverShares on whole-yen 1:1:1 shares', () => {
     expect(recoverShares('1000', ['334.00', '333.00', '333.00'], 100)).toEqual([1, 1, 1])
   })
+})
+
+test('leftoverOrder matches split_calculator.leftover_order (golden values repeated in pytest)', () => {
+  expect(leftoverOrder(1000, 3, [1, 2, 3])).toEqual([1, 2, 0])
+  expect(leftoverOrder(8400, 4, [7000000001, 2, 3, 4])).toEqual([0, 2, 1, 3])
+  expect(leftoverOrder(1000, 3)).toEqual([0, 1, 2]) // no ids: the old first-person rule
+})
+
+test('recoverShares still reads custom splits saved under the old first-person rule', () => {
+  // 10.00 as 1:1:1 before 2026-12-15 stored 3.34 / 3.33 / 3.33; today's order for ids 1,2,3 gives 3.33 / 3.34 / 3.33
+  expect(recoverShares('10.00', ['3.34', '3.33', '3.33'], 1, [1, 2, 3])).toEqual([1, 1, 1])
+  expect(recoverShares('10.00', ['3.33', '3.34', '3.33'], 1, [1, 2, 3])).toEqual([1, 1, 1])
 })
