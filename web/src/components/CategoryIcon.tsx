@@ -28,6 +28,9 @@ const MAP: Record<string, { Icon: Icon; hue: TileHue }> = {
   other: { Icon: BoxIcon, hue: 'neutral' },
 }
 
+// oxlint-disable-next-line react/only-export-components -- hue lookup must share MAP with the icon
+export const categoryHue = (category: string | null): TileHue => (MAP[category ?? 'other'] ?? MAP.other).hue
+
 const SIZES = {
   sm: { box: 'size-6 rounded-md', icon: 16 },
   md: { box: 'size-[42px] rounded-[13px]', icon: 24 },

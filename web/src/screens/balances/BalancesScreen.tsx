@@ -17,6 +17,7 @@ import { rise } from '../../lib/motion'
 import { isNotFound } from '../../lib/notFound'
 import { haptic, useBackButton, useMainButton } from '../../lib/telegram'
 import { useMe } from '../home/queries'
+import { CategoryDonut } from './CategoryDonut'
 import { NetCard } from './NetCard'
 import { useBalances, useNudge } from './queries'
 
@@ -70,6 +71,7 @@ export function BalancesScreen() {
           ]}
         />
         {settled ? <AllSettled groupName={b.group_name} /> : <Debts b={b} meId={me.data.id} animate={animate} />}
+        <CategoryDonut b={b} animate={animate} />
       </div>
     </Screen>
   )

@@ -1,5 +1,5 @@
 import { a11yViolations, smallTargets } from '../support/a11y'
-import { me } from '../support/fixtures'
+import { balances, me } from '../support/fixtures'
 import { expect, openApp, test } from '../support/test'
 
 test('a11yViolations flags an unnamed icon button', async ({ page }) => {
@@ -28,6 +28,19 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
     expect(s < 0.001).toBe(reducedMotion === 'reduce')
   })
 }
+
+test('donut slices are drawn at once under reduced motion', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await openApp(page, {
+    path: '/groups/12/balances',
+    api: {
+      'GET /api/me': me(),
+      'GET /api/groups/12/balances': balances({ categories: [{ category: 'transport', total: '60.00', my_share: '12.00' }] }),
+    },
+  })
+  const dash = await page.locator('svg[aria-label^="Group spend"] circle').nth(2).evaluate((e) => getComputedStyle(e).strokeDasharray)
+  expect(parseFloat(dash)).toBeGreaterThan(0)
+})
 
 test('profile focus order follows the visual order, with a visible ring', async ({ page }) => {
   await openApp(page, { path: '/profile', api: { 'GET /api/me': me() } })

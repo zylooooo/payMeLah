@@ -118,6 +118,15 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page.getByText('Nothing under Transport yet.')).toBeVisible()
     })
 
+    test('?category= opens with that chip selected; unknown values are ignored', async ({ page }) => {
+      const a = api({ 'GET /api/groups/12/expenses?category=transport*': expensePage([]) })
+      await openApp(page, { path: '/groups/12?category=transport', theme, api: a })
+      await expect(page.getByRole('button', { name: 'Transport' })).toHaveAttribute('aria-pressed', 'true')
+
+      await openApp(page, { path: '/groups/12?category=bogus', theme, api: api() })
+      await expect(page.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true')
+    })
+
     test('a mouse wheel scrolls the category row sideways (desktop)', async ({ page }) => {
       await openApp(page, { path: '/groups/12', theme, api: api() })
       const row = page.getByRole('group', { name: 'Filter by category' })

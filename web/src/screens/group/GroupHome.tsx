@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { HandMoneyIcon, WalletIcon } from '@solar-icons/react/bold-duotone'
 import { SettingsIcon } from '@solar-icons/react/linear'
-import { Link, useLocation, useParams } from 'wouter'
+import { Link, useLocation, useParams, useSearch } from 'wouter'
 import { Card } from '../../components/Card'
 import { CategoryIcon } from '../../components/CategoryIcon'
 import { ExpenseRow } from '../../components/ExpenseRow'
@@ -70,7 +70,11 @@ export function GroupHome() {
 
 function GroupHomeLoaded({ g, meId }: { g: Group; meId: number }) {
   const [, navigate] = useLocation()
-  const [category, setCategory] = useState<Category | 'payment'>()
+  // The Balances donut links here with ?category=; anything not a real category is ignored.
+  const linked = new URLSearchParams(useSearch()).get('category') as Category | null
+  const [category, setCategory] = useState<Category | 'payment' | undefined>(
+    linked && CATEGORY_ORDER.includes(linked) ? linked : undefined,
+  )
   const feed = useGroupExpenses(g.id, category === 'payment' ? undefined : category, category !== 'payment')
   const payments = useGroupPayments(g.id, category === 'payment')
   const recent = useRecentPayments(g.id, category === undefined)

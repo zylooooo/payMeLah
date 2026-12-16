@@ -1,7 +1,7 @@
 import { expect, openApp, test } from '../support/test'
 import { compareShot, expectToneColours, mangoOnWhite } from '../support/theme'
 import {
-  ASH, JUN, KAI, MEI, PRIYA, TONE_RGB, WEN, apiError, balances, debt, homeApi, me, memberBalance,
+  ASH, JUN, KAI, MEI, PRIYA, TONE_RGB, WEN, apiError, balances, debt, expensePage, groupDetail, homeApi, me, memberBalance, paymentPage,
 } from '../support/fixtures'
 
 // Figma 11: Ash is owed by four people; Jun was nudged 6h ago (18h left).
@@ -76,6 +76,54 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page.getByText('Simplifying would cut this to 4 payments.')).toBeVisible()
       await expect(page.getByText('Everyone’s net')).toHaveCount(0)
       await page.screenshot({ path: `test-results/12-all-debts-${theme}.png`, fullPage: true })
+    })
+
+    const withCats = (categories: { category: string; total: string; my_share: string }[]) =>
+      api({ 'GET /api/groups/12/balances': { ...SIMPLIFIED, categories } })
+    const CATS = [
+      { category: 'food_and_drink', total: '240.00', my_share: '62.50' },
+      { category: 'accommodation', total: '180.00', my_share: '45.00' },
+      { category: 'transport', total: '60.00', my_share: '12.00' },
+      { category: 'entertainment', total: '28.00', my_share: '8.00' },
+      { category: 'shopping', total: '8.00', my_share: '0.00' },
+      { category: 'health', total: '4.00', my_share: '0.00' },
+    ]
+
+    test('category donut: group, you, legend links', async ({ page }) => {
+      await openApp(page, { path: '/groups/12/balances', theme, api: { ...withCats(CATS), 'GET /api/groups/12': groupDetail(), 'GET /api/groups/12/expenses*': expensePage([]), 'GET /api/groups/12/payments*': paymentPage([]) } })
+      const links = page.getByRole('link').filter({ hasText: '%' })
+      await expect(links).toHaveCount(4)
+      // Other folds small + uncategorised bills, so it is a plain row, not a link.
+      await expect(page.getByRole('listitem').filter({ hasText: /Other\s*2%\s*S\$12\.00/ })).toHaveCount(1)
+      await expect(page.getByRole('link', { name: /Other/ })).toHaveCount(0)
+      await expect(page.getByTestId('donut-centre')).toHaveText(/^S\$520\.00\s*group spend$/)
+      await page.getByRole('radio', { name: 'You' }).click()
+      await expect(page.getByTestId('donut-centre')).toHaveText(/^S\$127\.50\s*your share$/)
+      await expect(links).toHaveCount(4)
+      await links.first().click()
+      await expect(page).toHaveURL(/\/groups\/12\?category=food_and_drink$/)
+    })
+
+    test('category donut: a sliver that rounds to 0% reads <1%', async ({ page }) => {
+      const tiny = [
+        { category: 'food_and_drink', total: '500.00', my_share: '100.00' },
+        { category: 'transport', total: '0.10', my_share: '0.00' },
+      ]
+      await openApp(page, { path: '/groups/12/balances', theme, api: withCats(tiny) })
+      await expect(page.getByRole('listitem').filter({ hasText: /Transport\s*<1%\s*S\$0\.10/ })).toHaveCount(1)
+    })
+
+    test('category donut: hidden with no categories', async ({ page }) => {
+      await openApp(page, { path: '/groups/12/balances', theme, api: withCats([]) })
+      await expect(page.getByRole('radio', { name: 'Simplified' })).toBeVisible()
+      await expect(page.getByRole('radiogroup', { name: 'Breakdown' })).toHaveCount(0)
+    })
+
+    test('category donut: You view when I am in no bills', async ({ page }) => {
+      const mine0 = CATS.map((c) => ({ ...c, my_share: '0.00' }))
+      await openApp(page, { path: '/groups/12/balances', theme, api: withCats(mine0) })
+      await page.getByRole('radio', { name: 'You' }).click()
+      await expect(page.getByText("You're not in any bills yet.")).toBeVisible()
     })
 
     test('net card when I owe: owe tone, no payback bar', async ({ page }) => {

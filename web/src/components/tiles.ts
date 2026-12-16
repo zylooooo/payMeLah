@@ -17,3 +17,17 @@ export const TILE = {
 } as const
 
 export type TileHue = keyof typeof TILE
+
+/** The same hexes as TILE, for SVG fills and strokes (the donut). */
+export const HUE_HEX: Record<TileHue, string> = {
+  teal: '#0e9f8e',
+  blue: '#3d8bfd',
+  violet: '#7c5ce0',
+  orange: '#d9480f',
+  amber: '#f28c28',
+  green: '#2f9e44',
+  pink: '#d6336c',
+  yellow: '#e0a800',
+  red: '#e03131',
+  neutral: 'var(--color-hint)',
+}
