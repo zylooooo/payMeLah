@@ -4,7 +4,8 @@ from fastapi import APIRouter, Response
 
 from api.deps import DbSession, Member, TgBot
 from api.errors import ApiError
-from api.schemas.balances import BalancesOut, NudgeIn, to_balances_out
+from api.schemas.balances import BalancesOut, NudgeIn, PairBreakdownOut, to_balances_out
+from api.schemas.common import UserIdPath
 from bot.utils.nudge import NotOwed, NudgeCooldown, NudgeUndeliverable, send_nudge
 from services.balance_service import BalanceService
 
@@ -23,6 +24,18 @@ async def get_balances(
     return to_balances_out(
         data, me_id=member.user["id"], simplified=simplify, default_simplified=default
     )
+
+
+@router.get("/groups/{group_id}/balances/with/{user_id}", response_model=PairBreakdownOut)
+async def get_pair_breakdown(
+    user_id: UserIdPath, member: Member, db: DbSession
+) -> PairBreakdownOut:
+    if user_id == member.user["id"]:
+        raise ApiError(422, "validation", "Pick someone other than yourself.")
+    data = await BalanceService.get_pair_breakdown(
+        db, member.group["id"], member.user["id"], user_id
+    )
+    return PairBreakdownOut(**data)
 
 
 @router.post("/groups/{group_id}/nudges", status_code=204)

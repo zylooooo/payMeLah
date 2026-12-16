@@ -1,4 +1,6 @@
 import math
+from datetime import date
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
@@ -49,6 +51,21 @@ class BalancesOut(BaseModel):
     my: MyBalanceStats
     conversion_warnings: list[str]
     categories: list[CategoryTotal]
+
+
+class PairItem(BaseModel):
+    kind: Literal["expense", "payment"]
+    id: int
+    description: str | None
+    category: ExpenseCategory | None  # None for payments
+    date: date
+    amount: Money  # + the other person owes you more, - you owe them more
+
+
+class PairBreakdownOut(BaseModel):
+    currency: str
+    total: Money
+    items: list[PairItem]
 
 
 class NudgeIn(StrictModel):

@@ -172,6 +172,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/groups/{group_id}/balances/with/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Pair Breakdown */
+        get: operations["get_pair_breakdown"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/groups/{group_id}/expenses": {
         parameters: {
             query?: never;
@@ -813,6 +830,35 @@ export interface components {
             /** User Id */
             user_id: number;
         };
+        /** PairBreakdownOut */
+        PairBreakdownOut: {
+            /** Currency */
+            currency: string;
+            /** Items */
+            items: components["schemas"]["PairItem"][];
+            /** Total */
+            total: string;
+        };
+        /** PairItem */
+        PairItem: {
+            /** Amount */
+            amount: string;
+            category: components["schemas"]["ExpenseCategory"] | null;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Description */
+            description: string | null;
+            /** Id */
+            id: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "expense" | "payment";
+        };
         /** ParticipantOut */
         ParticipantOut: {
             /** Is Settled */
@@ -1362,6 +1408,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BalancesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_pair_breakdown: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+                group_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PairBreakdownOut"];
                 };
             };
             /** @description Validation Error */

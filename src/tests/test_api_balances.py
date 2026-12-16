@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 from unittest.mock import AsyncMock, patch
 
@@ -162,6 +162,77 @@ async def test_get_balances_non_member_404():
             r = await c.get("/api/groups/12/balances")
     assert r.status_code == 404
     assert r.json()["error"]["code"] == "not_found"
+    svc.assert_not_awaited()
+
+
+# ---------- GET /api/groups/{group_id}/balances/with/{user_id} ----------
+
+PAIR = "api.routers.balances.BalanceService.get_pair_breakdown"
+
+
+async def test_pair_breakdown_shape():
+    data = {
+        "currency": "SGD",
+        "total": Decimal("5.00"),
+        "items": [
+            {
+                "kind": "expense",
+                "id": 7,
+                "description": "Dinner",
+                "category": "food_and_drink",
+                "date": date(2026, 12, 3),
+                "amount": Decimal("15.00"),
+            },
+            {
+                "kind": "payment",
+                "id": 3,
+                "description": None,
+                "category": None,
+                "date": date(2026, 12, 1),
+                "amount": Decimal("-10.00"),
+            },
+        ],
+    }
+    with as_member(GroupMemberRole.MEMBER), patch(PAIR, AsyncMock(return_value=data)) as svc:
+        async with api_client(USER) as c:
+            r = await c.get("/api/groups/12/balances/with/1002")
+    assert r.status_code == 200
+    assert svc.await_args.args[1:] == (12, 1001, 1002)
+    body = r.json()
+    assert body["currency"] == "SGD" and body["total"] == "5.00"
+    assert body["items"][0] == {
+        "kind": "expense",
+        "id": 7,
+        "description": "Dinner",
+        "category": "food_and_drink",
+        "date": "2026-12-03",
+        "amount": "15.00",
+    }
+    assert body["items"][1]["amount"] == "-10.00" and body["items"][1]["category"] is None
+
+
+async def test_pair_breakdown_self_422():
+    with as_member(GroupMemberRole.MEMBER), patch(PAIR, AsyncMock()) as svc:
+        async with api_client(USER) as c:
+            r = await c.get("/api/groups/12/balances/with/1001")
+    assert r.status_code == 422
+    assert r.json()["error"]["code"] == "validation"
+    svc.assert_not_awaited()
+
+
+async def test_pair_breakdown_oversized_user_id_422():
+    with as_member(GroupMemberRole.MEMBER), patch(PAIR, AsyncMock()) as svc:
+        async with api_client(USER) as c:
+            r = await c.get(f"/api/groups/12/balances/with/{2**63}")
+    assert r.status_code == 422
+    svc.assert_not_awaited()
+
+
+async def test_pair_breakdown_non_member_404():
+    with as_member(None), patch(PAIR, AsyncMock()) as svc:
+        async with api_client(USER) as c:
+            r = await c.get("/api/groups/12/balances/with/1002")
+    assert r.status_code == 404
     svc.assert_not_awaited()
 
 

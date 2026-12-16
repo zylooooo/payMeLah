@@ -189,6 +189,72 @@ class TestCategories:
         ]
 
 
+class TestPairItems:
+    # expense row: (id, payer_id, description, category, date, rate, share_amount)
+    # payment row: (id, from_user_id, to_user_id, description, date, amount, rate)
+    def test_signs_rates_order_and_total(self):
+        from datetime import date
+
+        expenses = [
+            (7, 1, "Dinner", "food_and_drink", date(2026, 12, 3), Decimal("1"), Decimal("15.00")),
+            (8, 2, "Taxi", "legacy text", date(2026, 12, 2), Decimal("0.5"), Decimal("10.00")),
+        ]
+        payments = [(3, 2, 1, None, date(2026, 12, 1), Decimal("5.00"), Decimal("1"))]
+        items, total = BalanceService._pair_items(expenses, payments, viewer_id=1)
+        assert [(i["kind"], i["id"], i["amount"]) for i in items] == [
+            ("expense", 7, Decimal("15.00")),
+            ("expense", 8, Decimal("-5.00")),
+            ("payment", 3, Decimal("-5.00")),
+        ]
+        assert [i["category"] for i in items] == ["food_and_drink", "other", None]
+        assert total == Decimal("5.00")
+
+    def test_viewer_paying_payment_is_positive_and_same_date_orders_by_id_desc(self):
+        from datetime import date
+
+        d = date(2026, 12, 1)
+        payments = [
+            (1, 1, 2, "x", d, Decimal("4"), Decimal("1")),
+            (2, 2, 1, "y", d, Decimal("1"), Decimal("1")),
+        ]
+        items, total = BalanceService._pair_items([], payments, viewer_id=1)
+        assert [(i["id"], i["amount"]) for i in items] == [
+            (2, Decimal("-1.00")),
+            (1, Decimal("4.00")),
+        ]
+        assert total == Decimal("3.00")
+
+    def test_whole_unit_currency_rounds_items_and_total_to_units(self):
+        from datetime import date
+
+        d = date(2026, 12, 1)
+        rows = [(1, 1, "a", None, d, Decimal("1"), Decimal("1000") / 3)]
+        items, total = BalanceService._pair_items(rows, [], 1, unit=Decimal("1"))
+        assert items[0]["amount"] == Decimal("333")
+        assert total == Decimal("333")
+
+    def test_net_within_tolerance_is_zero(self):
+        from datetime import date
+
+        d = date(2026, 12, 1)
+        rows = [(1, 1, "a", None, d, Decimal("1"), Decimal("0.004"))]
+        items, total = BalanceService._pair_items(rows, [], 1)
+        assert total == Decimal("0.00")
+        assert items[0]["amount"] == Decimal("0.00")
+
+    def test_total_is_rounded_from_the_unrounded_sum_not_the_items(self):
+        from datetime import date
+
+        d = date(2026, 12, 1)
+        rows = [(i, 1, "a", None, d, Decimal("1"), Decimal("0.004")) for i in (1, 2, 3)]
+        items, total = BalanceService._pair_items(rows, [], 1)
+        assert sum(i["amount"] for i in items) == Decimal("0.00")
+        assert total == Decimal("0.01")  # 0.012
+
+    def test_no_rows(self):
+        assert BalanceService._pair_items([], [], viewer_id=1) == ([], Decimal("0.00"))
+
+
 class TestSimplifiedCount:
     async def test_raw_view_reports_what_simplifying_would_give(self):
         raw = await _balances(simplify=False)

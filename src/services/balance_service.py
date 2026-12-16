@@ -182,6 +182,120 @@ class BalanceService:
             return ExpenseCategory.OTHER.value
 
     @staticmethod
+    async def get_pair_breakdown(
+        db: AsyncSession, group_id: int, viewer_id: int, other_id: int
+    ) -> Dict[str, any]:
+        """Bills and payments between the viewer and one other user (any membership state).
+
+        Amounts are signed: + means the other person owes the viewer more.
+        """
+        group = await GroupService.get_group_by_id(db, group_id)
+        if not group:
+            raise GroupNotFoundException(f"Group {group_id} not found")
+        pair = {viewer_id, other_id}
+
+        expense_rows = (
+            await db.execute(
+                select(
+                    Expense.id,
+                    Expense.payer_id,
+                    Expense.description,
+                    Expense.category,
+                    Expense.expense_date,
+                    Expense.exchange_rate,
+                    ExpenseParticipant.share_amount,
+                )
+                .join(ExpenseParticipant, ExpenseParticipant.expense_id == Expense.id)
+                .where(
+                    Expense.group_id == group_id,
+                    Expense.payer_id.in_(pair),
+                    ExpenseParticipant.user_id.in_(pair),
+                    ExpenseParticipant.user_id != Expense.payer_id,
+                )
+            )
+        ).all()
+        payment_rows = (
+            await db.execute(
+                select(
+                    Payment.id,
+                    Payment.from_user_id,
+                    Payment.to_user_id,
+                    Payment.description,
+                    Payment.payment_date,
+                    Payment.amount,
+                    Payment.exchange_rate,
+                ).where(
+                    Payment.group_id == group_id,
+                    Payment.from_user_id.in_(pair),
+                    Payment.to_user_id.in_(pair),
+                    Payment.from_user_id != Payment.to_user_id,
+                )
+            )
+        ).all()
+        tolerance = Decimal(str(group.get("settle_tolerance", GroupService.BASE_SETTLE_TOLERANCE)))
+        items, total = BalanceService._pair_items(
+            expense_rows,
+            payment_rows,
+            viewer_id,
+            unit=money_unit(group["default_currency"]),
+            tolerance=tolerance,
+        )
+        return {"currency": group["default_currency"], "total": total, "items": items}
+
+    @staticmethod
+    def _pair_items(
+        expense_rows,
+        payment_rows,
+        viewer_id: int,
+        unit: Decimal = Decimal("0.01"),
+        tolerance: Decimal = Decimal("0.005"),
+    ) -> Tuple[List[dict], Decimal]:
+        """Signed, rate-converted items (newest first) and the pair's net total.
+
+        Items are rounded to `unit`; the total is the unrounded sum rounded once, with the same
+        tolerance rule as _combine_debts_and_payments, so it matches the All-debts amount.
+        Items may therefore not add up exactly to the total.
+
+        expense row: (id, payer_id, description, category, date, rate, share_amount)
+            where share_amount belongs to the pair's other party than the payer.
+        payment row: (id, from_user_id, to_user_id, description, date, amount, rate)
+        """
+        items = []
+        raw_total = Decimal("0")
+        for id_, payer_id, desc, category, day, rate, share in expense_rows:
+            amount = Decimal(str(share)) * Decimal(str(rate))
+            signed = amount if payer_id == viewer_id else -amount
+            raw_total += signed
+            items.append(
+                {
+                    "kind": "expense",
+                    "id": id_,
+                    "description": desc,
+                    "category": BalanceService._bucket_category(category),
+                    "date": day,
+                    "amount": signed.quantize(unit),
+                }
+            )
+        for id_, from_id, _to_id, desc, day, amount, rate in payment_rows:
+            value = Decimal(str(amount)) * Decimal(str(rate))
+            signed = value if from_id == viewer_id else -value
+            raw_total += signed
+            items.append(
+                {
+                    "kind": "payment",
+                    "id": id_,
+                    "description": desc,
+                    "category": None,
+                    "date": day,
+                    "amount": signed.quantize(unit),
+                }
+            )
+        items.sort(key=lambda i: (i["date"], i["id"]), reverse=True)
+        tolerance = max(tolerance, unit / 2)
+        total = Decimal("0") if abs(raw_total) <= tolerance else raw_total
+        return items, total.quantize(unit)
+
+    @staticmethod
     async def get_user_balance_in_group(
         db: AsyncSession, group_id: int, user_id: int, simplify: bool = True
     ) -> Dict[str, any]:
