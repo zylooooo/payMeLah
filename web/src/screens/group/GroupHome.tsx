@@ -290,7 +290,7 @@ function CategoryChips({
       ref={row}
       role="group"
       aria-label="Filter by category"
-      className="-mx-4 mt-4 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none] pointer-fine:pb-1 pointer-fine:[scrollbar-width:thin]"
+      className="-mx-4 mt-4 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
       <button type="button" aria-pressed={!value} className={chip(!value)} onClick={() => onChange(undefined)}>
         All
