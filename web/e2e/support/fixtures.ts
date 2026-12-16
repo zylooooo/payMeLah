@@ -180,7 +180,7 @@ export const debt = (
 
 export const balances = (o: Partial<S['BalancesOut']> = {}): S['BalancesOut'] => ({
   group_id: 12, group_name: 'Bali Trip', currency: 'SGD', simplified: true, default_simplified: true,
-  group_simplifies: true, simplified_count: 0, members: [], debts: [], conversion_warnings: [],
+  group_simplifies: true, simplified_count: 0, members: [], debts: [], conversion_warnings: [], categories: [],
   my: { total_paid: '0.00', total_share: '0.00', net_balance: '0.00', payments_sent: '0.00', payments_received: '0.00' }, ...o,
 })
 

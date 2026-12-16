@@ -89,6 +89,13 @@
       "BalancesOut": {
         "description": "Figma 11/12/16.",
         "properties": {
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/CategoryTotal"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
           "conversion_warnings": {
             "items": {
               "type": "string"
@@ -153,9 +160,32 @@
           "members",
           "debts",
           "my",
-          "conversion_warnings"
+          "conversion_warnings",
+          "categories"
         ],
         "title": "BalancesOut",
+        "type": "object"
+      },
+      "CategoryTotal": {
+        "properties": {
+          "category": {
+            "$ref": "#/components/schemas/ExpenseCategory"
+          },
+          "my_share": {
+            "title": "My Share",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "string"
+          }
+        },
+        "required": [
+          "category",
+          "total",
+          "my_share"
+        ],
+        "title": "CategoryTotal",
         "type": "object"
       },
       "Conversion": {

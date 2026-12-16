@@ -139,12 +139,21 @@ async def _balances(simplify: bool, credits: dict | None = None) -> dict:
         patch.object(
             BalanceService,
             "_get_expense_currency_data",
-            AsyncMock(return_value=(Decimal("20"), {"SGD": Decimal("20")}, [])),
+            AsyncMock(
+                return_value=(
+                    Decimal("100"),
+                    {"SGD": Decimal("100")},
+                    {"transport": Decimal("40"), "food_and_drink": Decimal("60")},
+                    [],
+                )
+            ),
         ),
         patch.object(
             BalanceService,
             "_calculate_user_spend_stats",
-            AsyncMock(return_value=(Decimal("0"), Decimal("0"), [])),
+            AsyncMock(
+                return_value=(Decimal("0"), Decimal("20"), {"food_and_drink": Decimal("20")}, [])
+            ),
         ),
     ):
         return await BalanceService.get_group_balances(AsyncMock(), 1, 1, simplify=simplify)
@@ -164,6 +173,20 @@ class TestPaymentTotals:
     async def test_no_payments_is_zero(self):
         stats = (await _balances(simplify=True))["requesting_user_stats"]
         assert stats["payments_sent"] == stats["payments_received"] == Decimal("0.00")
+
+
+def test_bucket_category():
+    assert BalanceService._bucket_category("transport") == "transport"
+    assert BalanceService._bucket_category(None) == "other"
+    assert BalanceService._bucket_category("🍜 Food") == "other"
+
+
+class TestCategories:
+    async def test_union_sorted_by_total_then_my_share(self):
+        assert (await _balances(simplify=True))["categories"] == [
+            {"category": "food_and_drink", "total": Decimal("60.00"), "my_share": Decimal("20.00")},
+            {"category": "transport", "total": Decimal("40.00"), "my_share": Decimal("0.00")},
+        ]
 
 
 class TestSimplifiedCount:
@@ -229,15 +252,28 @@ class TestStoredRates:
 
     async def test_spend_stats_use_stored_rate(self):
         db = _db_with(
-            [(Decimal("10.00"), "SGD", Decimal("3.26")), (Decimal("5.00"), "MYR", Decimal("1"))]
+            [
+                (Decimal("10.00"), "SGD", Decimal("3.26"), None),
+                (Decimal("5.00"), "MYR", Decimal("1"), None),
+            ]
         )
         with _no_network():
-            total, per_currency, warnings = await BalanceService._get_expense_currency_data(
+            total, per_currency, _, warnings = await BalanceService._get_expense_currency_data(
                 db, 1, "SGD"
             )
         assert total == Decimal("37.60")
         assert per_currency == {"SGD": Decimal("10.00"), "MYR": Decimal("5.00")}
         assert warnings == []
+
+    async def test_category_totals_use_stored_rate(self):
+        db = _db_with(
+            [
+                (Decimal("10.00"), "MYR", Decimal("0.30"), "food_and_drink"),
+                (Decimal("5.00"), "SGD", Decimal("1"), None),
+            ]
+        )
+        _, _, per_cat, _ = await BalanceService._get_expense_currency_data(db, 1, "SGD")
+        assert per_cat == {"food_and_drink": Decimal("3.00"), "other": Decimal("5.00")}
 
 
 class TestSettleToleranceAfterCurrencyChange:

@@ -429,6 +429,8 @@ export interface components {
          * @description Figma 11/12/16.
          */
         BalancesOut: {
+            /** Categories */
+            categories: components["schemas"]["CategoryTotal"][];
             /** Conversion Warnings */
             conversion_warnings: string[];
             /** Currency */
@@ -450,6 +452,14 @@ export interface components {
             simplified: boolean;
             /** Simplified Count */
             simplified_count: number;
+        };
+        /** CategoryTotal */
+        CategoryTotal: {
+            category: components["schemas"]["ExpenseCategory"];
+            /** My Share */
+            my_share: string;
+            /** Total */
+            total: string;
         };
         /** Conversion */
         Conversion: {

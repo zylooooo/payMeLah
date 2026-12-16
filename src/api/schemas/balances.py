@@ -4,6 +4,7 @@ from pydantic import BaseModel, ConfigDict
 
 from api.schemas.common import Money, StrictModel, UserRef
 from bot.utils.nudge_limiter import cooldown_remaining
+from models import ExpenseCategory
 
 
 class MemberBalance(BaseModel):
@@ -27,6 +28,12 @@ class MyBalanceStats(BaseModel):
     payments_received: Money
 
 
+class CategoryTotal(BaseModel):
+    category: ExpenseCategory
+    total: Money  # whole group, in the group currency
+    my_share: Money  # the viewer's share
+
+
 class BalancesOut(BaseModel):
     """Figma 11/12/16."""
 
@@ -41,6 +48,7 @@ class BalancesOut(BaseModel):
     debts: list[DebtOut]
     my: MyBalanceStats
     conversion_warnings: list[str]
+    categories: list[CategoryTotal]
 
 
 class NudgeIn(StrictModel):
@@ -84,4 +92,5 @@ def to_balances_out(
         ],
         my=MyBalanceStats(**data["requesting_user_stats"]),
         conversion_warnings=data["conversion_warnings"],
+        categories=[CategoryTotal(**c) for c in data["categories"]],
     )

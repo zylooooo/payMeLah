@@ -54,6 +54,9 @@ def balances_data(**overrides) -> dict:
             "payments_received": Decimal("4.50"),
         },
         "simplified_count": 2,
+        "categories": [
+            {"category": "food_and_drink", "total": Decimal("60.00"), "my_share": Decimal("20.00")}
+        ],
     }
     return {**data, **overrides}
 
@@ -93,6 +96,11 @@ async def test_get_balances_shape():
         "net_balance": "30.00",
         "payments_sent": "10.00",
         "payments_received": "4.50",
+    }
+    assert body["categories"][0] == {
+        "category": "food_and_drink",
+        "total": "60.00",
+        "my_share": "20.00",
     }
 
 

@@ -6,7 +6,7 @@ from typing import Dict, List, Tuple
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from models import Expense, ExpenseParticipant, Payment
+from models import Expense, ExpenseCategory, ExpenseParticipant, Payment
 from shared import GroupNotFoundException, UnauthorizedActionException
 from shared.currency_units import money_unit
 
@@ -119,6 +119,7 @@ class BalanceService:
         (
             total_spend,
             per_currency_totals,
+            group_per_category,
             spend_warnings,
         ) = await BalanceService._get_expense_currency_data(db, group_id, group_currency)
         conversion_warnings = list(dict.fromkeys(conversion_warnings + spend_warnings))
@@ -126,6 +127,7 @@ class BalanceService:
         (
             user_paid,
             user_share,
+            my_per_category,
             user_spend_warnings,
         ) = await BalanceService._calculate_user_spend_stats(
             db, group_id, requesting_user_id, group_currency
@@ -145,6 +147,18 @@ class BalanceService:
         }
         conversion_warnings = list(dict.fromkeys(conversion_warnings + user_spend_warnings))
 
+        cent = Decimal("0.01")
+        categories = [
+            {
+                "category": c,
+                "total": group_per_category.get(c, Decimal("0")).quantize(cent),
+                "my_share": my_per_category.get(c, Decimal("0")).quantize(cent),
+            }
+            for c in {*group_per_category, *my_per_category}
+        ]
+        categories = [c for c in categories if c["total"] or c["my_share"]]
+        categories.sort(key=lambda c: (-c["total"], -c["my_share"], c["category"]))
+
         logger.info(f"Calculated balances for group {group_id}: {len(debts_list)} debt(s)")
         return {
             "group": group,
@@ -156,7 +170,16 @@ class BalanceService:
             "total_spend": total_spend,
             "per_currency_totals": per_currency_totals,
             "requesting_user_stats": requesting_user_stats,
+            "categories": categories,
         }
+
+    @staticmethod
+    def _bucket_category(raw: str | None) -> str:
+        """A valid ExpenseCategory value, else "other" (None or legacy free text)."""
+        try:
+            return ExpenseCategory(raw).value
+        except ValueError:
+            return ExpenseCategory.OTHER.value
 
     @staticmethod
     async def get_user_balance_in_group(
@@ -291,28 +314,36 @@ class BalanceService:
         db: AsyncSession,
         group_id: int,
         group_currency: str,
-    ) -> Tuple[Decimal, dict, List[str]]:
+    ) -> Tuple[Decimal, dict, Dict[str, Decimal], List[str]]:
         """
-        Single-query computation of total group spend (converted to group_currency via each expense's stored exchange_rate)
-        and per-original-currency expense totals.
+        Single-query computation of total group spend (converted to group_currency via each expense's stored exchange_rate),
+        per-original-currency expense totals, and per-category totals in group_currency.
 
         Returns:
-            Tuple of (total_spend, per_currency_totals, warning strings; always empty, kept for API shape).
+            Tuple of (total_spend, per_currency_totals, per_category_totals, warning strings; always empty, kept for API shape).
         """
         total = Decimal("0")
         per_currency: dict = {}
+        per_category: Dict[str, Decimal] = defaultdict(Decimal)
 
         result = await db.execute(
-            select(Expense.amount, Expense.currency, Expense.exchange_rate).where(
+            select(Expense.amount, Expense.currency, Expense.exchange_rate, Expense.category).where(
                 Expense.group_id == group_id
             )
         )
-        for amount, currency, rate in result.all():
+        for amount, currency, rate, category in result.all():
             amount = Decimal(str(amount))
+            converted = amount * Decimal(str(rate))
             per_currency[currency] = per_currency.get(currency, Decimal("0")) + amount
-            total += amount * Decimal(str(rate))
+            per_category[BalanceService._bucket_category(category)] += converted
+            total += converted
 
-        return total.quantize(Decimal("0.01")), per_currency, []
+        return (
+            total.quantize(Decimal("0.01")),
+            per_currency,
+            {c: v.quantize(Decimal("0.01")) for c, v in per_category.items()},
+            [],
+        )
 
     @staticmethod
     async def _calculate_user_spend_stats(
@@ -320,16 +351,17 @@ class BalanceService:
         group_id: int,
         user_id: int,
         group_currency: str,
-    ) -> Tuple[Decimal, Decimal, List[str]]:
+    ) -> Tuple[Decimal, Decimal, Dict[str, Decimal], List[str]]:
         """
         Calculate how much a user has paid out-of-pocket and what their total
         share across all group expenses is (regardless of settlement status).
 
         Returns:
-            Tuple of (total_paid, total_share, warnings).
+            Tuple of (total_paid, total_share, share per category, warnings).
         """
         total_paid = Decimal("0")
         total_share = Decimal("0")
+        my_per_category: Dict[str, Decimal] = defaultdict(Decimal)
 
         paid_result = await db.execute(
             select(Expense.amount, Expense.exchange_rate).where(
@@ -341,15 +373,22 @@ class BalanceService:
 
         # Sum of the user's share across all participations
         share_result = await db.execute(
-            select(ExpenseParticipant.share_amount, Expense.exchange_rate)
+            select(ExpenseParticipant.share_amount, Expense.exchange_rate, Expense.category)
             .join(Expense, ExpenseParticipant.expense_id == Expense.id)
             .where(and_(Expense.group_id == group_id, ExpenseParticipant.user_id == user_id))
         )
-        for share_amount, rate in share_result.all():
-            total_share += Decimal(str(share_amount)) * Decimal(str(rate))
+        for share_amount, rate, category in share_result.all():
+            converted = Decimal(str(share_amount)) * Decimal(str(rate))
+            total_share += converted
+            my_per_category[BalanceService._bucket_category(category)] += converted
 
         cent = Decimal("0.01")
-        return total_paid.quantize(cent), total_share.quantize(cent), []
+        return (
+            total_paid.quantize(cent),
+            total_share.quantize(cent),
+            {c: v.quantize(cent) for c, v in my_per_category.items()},
+            [],
+        )
 
     @staticmethod
     async def _calculate_expense_debts(

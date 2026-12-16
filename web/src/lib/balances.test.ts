@@ -10,7 +10,7 @@ const ME = 1001
 
 const b = (o: Partial<Balances> = {}): Balances => ({
   group_id: 12, group_name: 'Bali Trip', currency: 'SGD', simplified: true, default_simplified: true,
-  group_simplifies: true, simplified_count: 2, conversion_warnings: [],
+  group_simplifies: true, simplified_count: 2, conversion_warnings: [], categories: [],
   my: { total_paid: '0.00', total_share: '0.00', net_balance: '30.00', payments_sent: '0.00', payments_received: '0.00' },
   members: [
     { user: ASH, balance: '30.00' }, { user: MEI, balance: '-42.40' }, { user: JUN, balance: '12.40' },
