@@ -60,6 +60,10 @@ export const useTransitionLocation: BaseLocationHook = (opts?: object) => {
   return [location, go]
 }
 
+/** Entrance motion for one element: rise class + stagger delay (ms), or nothing once the screen has played. */
+export const rise = (animate: boolean, delay: number) =>
+  animate ? { className: 'animate-rise', style: { animationDelay: `${delay}ms` } } : {}
+
 /** Counts a money string up from 0 (Revolut/Cash App balance tick). Returns the final value when motion is reduced. */
 export function useCountUp(value: string, ms = 700): string {
   const target = Number(value)

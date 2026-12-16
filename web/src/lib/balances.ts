@@ -1,6 +1,5 @@
 /** View logic and copy for Balances (11/12/16), Settle up (13), Payment recorded (14) and feed rows. */
 import type { Schemas } from './api'
-import { firstName } from './expenseView'
 import type { Category } from './categories'
 import { centsOf, formatMoney, fromCents, parseAmountInput, sumMoney, unitCents } from './money'
 import { localDate } from './time'
@@ -22,19 +21,6 @@ export function splitDebts(b: Balances, meId: number) {
     toMeTotal: sumMoney(toMe.map((d) => d.amount)),
     fromMeTotal: sumMoney(fromMe.map((d) => d.amount)),
   }
-}
-
-export type NetBar = { id: number; label: string; amount: string; share: number }
-
-/** Figma 11 "Everyone’s net": bar length relative to the largest |balance|. */
-export function netBars(b: Balances, meId: number): NetBar[] {
-  const max = Math.max(1, ...b.members.map((m) => Math.abs(centsOf(m.balance))))
-  return b.members.map((m) => ({
-    id: m.user.id,
-    label: m.user.id === meId ? 'You' : firstName(m.user),
-    amount: m.balance,
-    share: Math.abs(centsOf(m.balance)) / max,
-  }))
 }
 
 export type NetLine = { key: 'paid' | 'share' | 'sent' | 'received' | 'rounding'; label: string; amount: string }

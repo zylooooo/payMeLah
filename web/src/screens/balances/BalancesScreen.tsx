@@ -11,11 +11,13 @@ import { Screen } from '../../components/Screen'
 import { SectionHeader } from '../../components/SectionHeader'
 import { Segmented } from '../../components/Segmented'
 import { ApiError } from '../../lib/api'
-import { type Balances, type Debt, bannerText, netBars, nudgedLabel, signedMoney, simplifyHint, splitDebts } from '../../lib/balances'
-import { centsOf, formatMoney, moneyTone } from '../../lib/money'
+import { type Balances, type Debt, bannerText, nudgedLabel, simplifyHint, splitDebts } from '../../lib/balances'
+import { formatMoney } from '../../lib/money'
+import { rise } from '../../lib/motion'
 import { isNotFound } from '../../lib/notFound'
 import { haptic, useBackButton, useMainButton } from '../../lib/telegram'
 import { useMe } from '../home/queries'
+import { NetCard } from './NetCard'
 import { useBalances, useNudge } from './queries'
 
 export function BalancesScreen() {
@@ -27,6 +29,8 @@ export function BalancesScreen() {
   const me = useMe()
   useBackButton(valid ? `/groups/${groupId}` : '/')
   const settled = q.data?.debts.length === 0
+  // Entrance motion plays once per mount: switching view turns it off for rows mounted afterwards.
+  const [animate, setAnimate] = useState(true)
   useMainButton(
     q.data && me.data && !settled
       ? { text: 'Record a payment', onClick: () => navigate(`/groups/${groupId}/settle`) }
@@ -57,6 +61,7 @@ export function BalancesScreen() {
           value={b.simplified ? 'simplified' : 'all'}
           onChange={(v) => {
             haptic.selection()
+            setAnimate(false)
             setView(v === 'simplified')
           }}
           options={[
@@ -64,7 +69,7 @@ export function BalancesScreen() {
             { value: 'all', label: 'All debts' },
           ]}
         />
-        {settled ? <AllSettled groupName={b.group_name} /> : <Debts b={b} meId={me.data.id} />}
+        {settled ? <AllSettled groupName={b.group_name} /> : <Debts b={b} meId={me.data.id} animate={animate} />}
       </div>
     </Screen>
   )
@@ -86,18 +91,16 @@ function AllSettled({ groupName }: { groupName: string }) {
 const ACTION =
   'hover-fill pressable flex h-9 shrink-0 items-center gap-2 rounded-[10px] bg-brand-tint px-3.5 font-display text-amount-s text-brand-text'
 
-const NET_TEXT = { owed: 'text-owed', owe: 'text-owe', settled: 'text-hint' } as const
-
 const isTooSoon = (e: unknown) => e instanceof ApiError && e.status === 429
 
 /** One "owes you" row. Owns its own nudge mutation, so rows never share pending or error state. */
-function NudgeRow({ d, b }: { d: Debt; b: Balances }) {
+function NudgeRow({ d, b, motion }: { d: Debt; b: Balances; motion: ReturnType<typeof rise> }) {
   const name = d.from_user.display_name
   const uid = d.from_user.id
   const nudge = useNudge(b.group_id, b.simplified)
   const error = isTooSoon(nudge.error) ? null : nudge.error?.message
   return (
-    <li className="px-4 py-3">
+    <li className={`px-4 py-3 ${motion.className ?? ''}`} style={motion.style}>
       <div className="flex items-center gap-3">
         <Avatar name={name} id={uid} round />
         <div className="min-w-0 flex-1">
@@ -136,11 +139,16 @@ function NudgeRow({ d, b }: { d: Debt; b: Balances }) {
   )
 }
 
-function Debts({ b, meId }: { b: Balances; meId: number }) {
+function Debts({ b, meId, animate }: { b: Balances; meId: number; animate: boolean }) {
   const { toMe, fromMe, others, toMeTotal, fromMeTotal } = splitDebts(b, meId)
+  // Debt rows rise in one after another, continuing across the three lists.
+  let n = 0
+  const next = () => rise(animate, 260 + 50 * n++)
 
   return (
     <>
+      <NetCard b={b} animate={animate} />
+
       <p
         role="note"
         className={`flex items-center gap-2.5 rounded-[14px] px-3.5 py-3 text-callout font-normal ${
@@ -169,7 +177,7 @@ function Debts({ b, meId }: { b: Balances; meId: number }) {
             <ul className="divide-y divide-separator">
               {/* key includes the view, so row errors reset when the view toggles */}
               {toMe.map((d) => (
-                <NudgeRow key={`${b.simplified}-${d.from_user.id}`} d={d} b={b} />
+                <NudgeRow key={`${b.simplified}-${d.from_user.id}`} d={d} b={b} motion={next()} />
               ))}
             </ul>
           </Card>
@@ -186,8 +194,9 @@ function Debts({ b, meId }: { b: Balances; meId: number }) {
             <ul className="divide-y divide-separator">
               {fromMe.map((d) => {
                 const name = d.to_user.display_name
+                const m = next()
                 return (
-                  <li key={d.to_user.id} className="flex items-center gap-3 px-4 py-3">
+                  <li key={d.to_user.id} className={`flex items-center gap-3 px-4 py-3 ${m.className ?? ''}`} style={m.style}>
                     <Avatar name={name} id={d.to_user.id} round />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-body font-medium">{name}</p>
@@ -216,51 +225,25 @@ function Debts({ b, meId }: { b: Balances; meId: number }) {
           <SectionHeader>Between others</SectionHeader>
           <Card>
             <ul className="divide-y divide-separator">
-              {others.map((d) => (
-                <li key={`${d.from_user.id}-${d.to_user.id}`} className="flex items-center gap-3 px-4 py-3">
-                  <Avatar name={d.from_user.display_name} id={d.from_user.id} round />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-body font-medium">
-                      {d.from_user.display_name} → {d.to_user.display_name}
-                    </p>
-                    <p className="text-footnote text-subtitle">
-                      {d.from_user.display_name} owes {d.to_user.display_name}
-                    </p>
-                  </div>
-                  <span className="font-display text-amount-m tabular-nums text-subtitle">
-                    {formatMoney(d.amount, b.currency)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </Card>
-        </section>
-      )}
-
-      {!b.simplified && b.simplified_count < b.debts.length && (
-        <p className="px-1 text-footnote text-subtitle">{simplifyHint(b.simplified_count)}</p>
-      )}
-
-      {b.simplified && (
-        <section>
-          <SectionHeader>Everyone’s net</SectionHeader>
-          <Card>
-            <ul className="flex flex-col gap-3 p-4">
-              {netBars(b, meId).map((r) => {
-                const c = centsOf(r.amount)
-                const tone = NET_TEXT[moneyTone(r.amount)]
+              {others.map((d) => {
+                const m = next()
                 return (
-                  <li key={r.id} className="flex items-center gap-2.5">
-                    <span className="w-[52px] shrink-0 truncate text-callout">{r.label}</span>
-                    <span aria-hidden className="relative h-3.5 w-[170px] min-w-10">
-                      <span className="absolute top-0 left-1/2 h-full w-px bg-hint/50" />
-                      <span
-                        className={`absolute top-0.5 h-2.5 animate-grow-x rounded-[5px] ${c >= 0 ? 'left-1/2 origin-left bg-owed' : 'right-1/2 origin-right bg-owe'}`}
-                        style={{ width: `${r.share * 50}%` }}
-                      />
-                    </span>
-                    <span className={`flex-1 text-right font-display text-amount-s tabular-nums ${tone}`}>
-                      {signedMoney(r.amount, b.currency)}
+                  <li
+                    key={`${d.from_user.id}-${d.to_user.id}`}
+                    className={`flex items-center gap-3 px-4 py-3 ${m.className ?? ''}`}
+                    style={m.style}
+                  >
+                    <Avatar name={d.from_user.display_name} id={d.from_user.id} round />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-body font-medium">
+                        {d.from_user.display_name} → {d.to_user.display_name}
+                      </p>
+                      <p className="text-footnote text-subtitle">
+                        {d.from_user.display_name} owes {d.to_user.display_name}
+                      </p>
+                    </div>
+                    <span className="font-display text-amount-m tabular-nums text-subtitle">
+                      {formatMoney(d.amount, b.currency)}
                     </span>
                   </li>
                 )
@@ -268,6 +251,10 @@ function Debts({ b, meId }: { b: Balances; meId: number }) {
             </ul>
           </Card>
         </section>
+      )}
+
+      {!b.simplified && b.simplified_count < b.debts.length && (
+        <p className="px-1 text-footnote text-subtitle">{simplifyHint(b.simplified_count)}</p>
       )}
     </>
   )

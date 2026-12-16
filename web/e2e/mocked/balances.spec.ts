@@ -43,13 +43,22 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(row(page, 'Mei Ling').getByRole('button', { name: 'Nudge Mei Ling' })).toBeVisible()
       await expect(row(page, 'Jun Wei').getByText('Nudged · 18h')).toBeVisible()
       await expect(row(page, 'Jun Wei').getByRole('button')).toHaveCount(0)
-      await expect(page.getByText('Everyone’s net')).toBeVisible()
-      await expect(page.getByText('+S$126.40')).toHaveCSS('color', TONE_RGB.owed[theme])
-      await expect(page.getByText('−S$30.00')).toHaveCSS('color', TONE_RGB.owe[theme])
+      await expect(page.getByRole('heading', { name: 'Bali Trip · you get back' })).toBeVisible()
+      await expect(page.getByRole('img', { name: '+S$126.40' })).toHaveCSS('color', TONE_RGB.owed[theme])
+      const dl = page.locator('dl')
+      await expect(dl.locator('div').filter({ has: page.getByRole('term').filter({ hasText: 'Your share of bills' }) }).getByRole('definition'))
+        .toHaveText('−S$73.60')
+      await expect(dl.locator('div').filter({ has: page.getByRole('term').filter({ hasText: /^Net$/ }) }).getByRole('definition'))
+        .toHaveText('+S$126.40')
+      await expect(page.getByText('Payments you made')).toHaveCount(0)
+      await expect(
+        page.getByText('Your share 37% of what you paid · 63% comes back'),
+      ).toBeVisible()
+      await expect(page.getByText('Everyone’s net')).toHaveCount(0)
       await expect(page.getByTestId('main-button')).toHaveText('Record a payment')
       await page.screenshot({ path: `test-results/11-balances-${theme}.png`, fullPage: true })
 
-      await expectToneColours(page, theme, ['owed', 'owe', 'brand-text'])
+      await expectToneColours(page, theme, ['owed', 'brand-text'])
       if (theme === 'light') expect(await mangoOnWhite(page)).toEqual([])
       else await compareShot(page, '11D-balances')
     })
@@ -67,6 +76,30 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page.getByText('Simplifying would cut this to 4 payments.')).toBeVisible()
       await expect(page.getByText('Everyone’s net')).toHaveCount(0)
       await page.screenshot({ path: `test-results/12-all-debts-${theme}.png`, fullPage: true })
+    })
+
+    test('net card when I owe: owe tone, no payback bar', async ({ page }) => {
+      const owe = balances({
+        members: [memberBalance(ASH, '-12.00'), memberBalance(WEN, '12.00')],
+        debts: [debt(ASH, WEN, '12.00')],
+        my: { total_paid: '0.00', total_share: '12.00', net_balance: '-12.00', payments_sent: '0.00', payments_received: '0.00' },
+      })
+      await openApp(page, { path: '/groups/12/balances', theme, api: api({ 'GET /api/groups/12/balances': owe }) })
+      await expect(page.getByRole('heading', { name: /· you owe$/ })).toBeVisible()
+      await expect(page.getByRole('img', { name: '−S$12.00' })).toHaveCSS('color', TONE_RGB.owe[theme])
+      await expect(page.getByText('of what you paid')).toHaveCount(0)
+      await expectToneColours(page, theme, ['owe'])
+    })
+
+    test('net card when debts exist but my net is zero: all square, no caption', async ({ page }) => {
+      const sq = balances({
+        members: [memberBalance(ASH, '0.00'), memberBalance(MEI, '-5.00'), memberBalance(WEN, '5.00')],
+        debts: [debt(MEI, WEN, '5.00')],
+        my: { total_paid: '10.00', total_share: '10.00', net_balance: '0.00', payments_sent: '0.00', payments_received: '0.00' },
+      })
+      await openApp(page, { path: '/groups/12/balances', theme, api: api({ 'GET /api/groups/12/balances': sq }) })
+      await expect(page.getByRole('heading', { name: 'Bali Trip · all square' })).toBeVisible()
+      await expect(page.getByText('of what you paid')).toHaveCount(0)
     })
 
     test('all settled (16)', async ({ page }) => {

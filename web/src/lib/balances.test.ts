@@ -1,5 +1,5 @@
 import {
-  amountHint, bannerText, donutSlices, mergeFeed, netHeadline, netLines, nudgedLabel, netBars, paybackSplit,
+  amountHint, bannerText, donutSlices, mergeFeed, netHeadline, netLines, nudgedLabel, paybackSplit,
   paymentTitle, recordedCopy, settleCandidates, settleFooter, signedMoney, simplifyHint, splitDebts,
   type Balances, type Payment,
 } from './balances'
@@ -36,14 +36,6 @@ describe('balances screen (11/12)', () => {
     expect(s.fromMe).toEqual([])
     expect(s.others.map((d) => d.to_user.id)).toEqual([1003])
     expect(s.toMeTotal).toBe('30.00')
-  })
-
-  it('scales net bars to the largest balance and labels me "You"', () => {
-    expect(netBars(b(), ME)).toEqual([
-      { id: 1001, label: 'You', amount: '30.00', share: 3000 / 4240 },
-      { id: 1002, label: 'Mei', amount: '-42.40', share: 1 },
-      { id: 1003, label: 'Jun', amount: '12.40', share: 1240 / 4240 },
-    ])
   })
 
   it('signs net amounts with a real minus', () => {
