@@ -50,6 +50,8 @@ def balances_data(**overrides) -> dict:
             "total_paid": Decimal("60.00"),
             "total_share": Decimal("30.00"),
             "net_balance": Decimal("30.00"),
+            "payments_sent": Decimal("10.00"),
+            "payments_received": Decimal("4.50"),
         },
         "simplified_count": 2,
     }
@@ -85,7 +87,13 @@ async def test_get_balances_shape():
         "amount": "30.00",
         "nudge_retry_after_seconds": None,
     }
-    assert body["my"] == {"total_paid": "60.00", "total_share": "30.00", "net_balance": "30.00"}
+    assert body["my"] == {
+        "total_paid": "60.00",
+        "total_share": "30.00",
+        "net_balance": "30.00",
+        "payments_sent": "10.00",
+        "payments_received": "4.50",
+    }
 
 
 async def test_get_balances_ex_member_in_raw_view_gets_placeholder_name():

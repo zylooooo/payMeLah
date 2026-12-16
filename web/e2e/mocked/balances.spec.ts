@@ -12,7 +12,7 @@ const SIMPLIFIED = balances({
   ],
   debts: [debt(MEI, ASH, '30.00'), debt(JUN, ASH, '42.40', 64800), debt(KAI, ASH, '42.00'), debt(PRIYA, ASH, '12.00')],
   simplified_count: 4,
-  my: { total_paid: '200.00', total_share: '73.60', net_balance: '126.40' },
+  my: { total_paid: '200.00', total_share: '73.60', net_balance: '126.40', payments_sent: '0.00', payments_received: '0.00' },
 })
 // Figma 12: the same group, raw (five debts, so simplifying would cut it to 4).
 const ALL_DEBTS = balances({

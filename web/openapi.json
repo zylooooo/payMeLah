@@ -1137,6 +1137,14 @@
             "title": "Net Balance",
             "type": "string"
           },
+          "payments_received": {
+            "title": "Payments Received",
+            "type": "string"
+          },
+          "payments_sent": {
+            "title": "Payments Sent",
+            "type": "string"
+          },
           "total_paid": {
             "title": "Total Paid",
             "type": "string"
@@ -1149,7 +1157,9 @@
         "required": [
           "total_paid",
           "total_share",
-          "net_balance"
+          "net_balance",
+          "payments_sent",
+          "payments_received"
         ],
         "title": "MyBalanceStats",
         "type": "object"

@@ -787,6 +787,10 @@ export interface components {
         MyBalanceStats: {
             /** Net Balance */
             net_balance: string;
+            /** Payments Received */
+            payments_received: string;
+            /** Payments Sent */
+            payments_sent: string;
             /** Total Paid */
             total_paid: string;
             /** Total Share */

@@ -134,6 +134,14 @@ class BalanceService:
             "total_paid": user_paid,
             "total_share": user_share,
             "net_balance": member_balances.get(requesting_user_id, Decimal("0")),
+            "payments_sent": sum(
+                (v for (f, _t), v in payment_credits.items() if f == requesting_user_id),
+                Decimal("0"),
+            ).quantize(Decimal("0.01")),
+            "payments_received": sum(
+                (v for (_f, t), v in payment_credits.items() if t == requesting_user_id),
+                Decimal("0"),
+            ).quantize(Decimal("0.01")),
         }
         conversion_warnings = list(dict.fromkeys(conversion_warnings + user_spend_warnings))
 

@@ -11,7 +11,7 @@ const ME = 1001
 const b = (o: Partial<Balances> = {}): Balances => ({
   group_id: 12, group_name: 'Bali Trip', currency: 'SGD', simplified: true, default_simplified: true,
   group_simplifies: true, simplified_count: 2, conversion_warnings: [],
-  my: { total_paid: '0.00', total_share: '0.00', net_balance: '30.00' },
+  my: { total_paid: '0.00', total_share: '0.00', net_balance: '30.00', payments_sent: '0.00', payments_received: '0.00' },
   members: [
     { user: ASH, balance: '30.00' }, { user: MEI, balance: '-42.40' }, { user: JUN, balance: '12.40' },
   ],
@@ -114,7 +114,7 @@ describe('settle up (13)', () => {
 })
 
 describe('payment recorded (14)', () => {
-  const settled = b({ group_name: 'Flat 12-34', debts: [], my: { total_paid: '0', total_share: '0', net_balance: '0.00' } })
+  const settled = b({ group_name: 'Flat 12-34', debts: [], my: { total_paid: '0', total_share: '0', net_balance: '0.00', payments_sent: '0', payments_received: '0' } })
 
   it('celebrates when I am all square', () => {
     expect(recordedCopy(pay(), settled, ME)).toEqual({
@@ -129,7 +129,7 @@ describe('payment recorded (14)', () => {
     const partial = b({
       group_name: 'Flat 12-34',
       debts: [{ from_user: ASH, to_user: WEN, amount: '8.20', nudge_retry_after_seconds: null }],
-      my: { total_paid: '0', total_share: '0', net_balance: '-8.20' },
+      my: { total_paid: '0', total_share: '0', net_balance: '-8.20', payments_sent: '0', payments_received: '0' },
     })
     expect(recordedCopy(pay({ amount: '10.00' }), partial, ME)).toEqual({
       title: 'Payment recorded',

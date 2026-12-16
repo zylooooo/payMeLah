@@ -121,7 +121,7 @@ MEMBERS = [
 CHAIN = make_debts([(1, 2, "10.00"), (2, 3, "10.00")])  # A→B, B→C: simplifies to A→C
 
 
-async def _balances(simplify: bool) -> dict:
+async def _balances(simplify: bool, credits: dict | None = None) -> dict:
     with (
         patch.object(GroupService, "get_group_by_id", AsyncMock(return_value=GROUP)),
         patch.object(GroupService, "is_member", AsyncMock(return_value=True)),
@@ -132,7 +132,9 @@ async def _balances(simplify: bool) -> dict:
             BalanceService, "_calculate_expense_debts", AsyncMock(return_value=(CHAIN, []))
         ),
         patch.object(
-            BalanceService, "_calculate_payment_credits", AsyncMock(return_value=({}, []))
+            BalanceService,
+            "_calculate_payment_credits",
+            AsyncMock(return_value=(credits or {}, [])),
         ),
         patch.object(
             BalanceService,
@@ -146,6 +148,22 @@ async def _balances(simplify: bool) -> dict:
         ),
     ):
         return await BalanceService.get_group_balances(AsyncMock(), 1, 1, simplify=simplify)
+
+
+async def _balances_with_payments() -> dict:
+    credits = {(1, 2): Decimal("10.00"), (3, 1): Decimal("4.50"), (2, 3): Decimal("7")}
+    return await _balances(simplify=True, credits=credits)
+
+
+class TestPaymentTotals:
+    async def test_my_payment_totals(self):
+        stats = (await _balances_with_payments())["requesting_user_stats"]  # requesting user = 1
+        assert stats["payments_sent"] == Decimal("10.00")
+        assert stats["payments_received"] == Decimal("4.50")
+
+    async def test_no_payments_is_zero(self):
+        stats = (await _balances(simplify=True))["requesting_user_stats"]
+        assert stats["payments_sent"] == stats["payments_received"] == Decimal("0.00")
 
 
 class TestSimplifiedCount:

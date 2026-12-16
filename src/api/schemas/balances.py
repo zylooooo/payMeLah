@@ -23,6 +23,8 @@ class MyBalanceStats(BaseModel):
     total_paid: Money
     total_share: Money
     net_balance: Money
+    payments_sent: Money
+    payments_received: Money
 
 
 class BalancesOut(BaseModel):

@@ -7,7 +7,7 @@ const FLAT = balances({
   group_name: 'Flat 12-34',
   members: [memberBalance(ASH, '-18.20'), memberBalance(WEN, '18.20'), memberBalance(SAM, '0.00')],
   debts: [debt(ASH, WEN, '18.20')],
-  my: { total_paid: '0.00', total_share: '18.20', net_balance: '-18.20' },
+  my: { total_paid: '0.00', total_share: '18.20', net_balance: '-18.20', payments_sent: '0.00', payments_received: '0.00' },
 })
 const FLAT_SETTLED = balances({
   group_name: 'Flat 12-34',
@@ -17,7 +17,7 @@ const SAM_OWES_ME = balances({
   group_name: 'Flat 12-34',
   members: [memberBalance(ASH, '7.50'), memberBalance(WEN, '0.00'), memberBalance(SAM, '-7.50')],
   debts: [debt(SAM, ASH, '7.50')],
-  my: { total_paid: '15.00', total_share: '7.50', net_balance: '7.50' },
+  my: { total_paid: '15.00', total_share: '7.50', net_balance: '7.50', payments_sent: '0.00', payments_received: '0.00' },
 })
 const api = (o: Record<string, unknown> = {}) => ({
   'GET /api/me': me(),
@@ -155,7 +155,7 @@ for (const theme of ['light', 'dark'] as const) {
         simplified: false,
         members: [memberBalance(ASH, '-10.00'), memberBalance(MEI, '10.00'), memberBalance(WEN, '0.00')],
         debts: [debt(ASH, MEI, '10.00')],
-        my: { total_paid: '0.00', total_share: '10.00', net_balance: '-10.00' },
+        my: { total_paid: '0.00', total_share: '10.00', net_balance: '-10.00', payments_sent: '0.00', payments_received: '0.00' },
       })
       const app = await openApp(page, { path: '/groups/12/balances', theme, api: api() })
       await expect(page.getByRole('radio', { name: 'All debts' })).toBeVisible()
