@@ -1,7 +1,8 @@
 /** View logic and copy for Balances (11/12/16), Settle up (13), Payment recorded (14) and feed rows. */
 import type { Schemas } from './api'
 import { firstName } from './expenseView'
-import { centsOf, formatMoney, parseAmountInput, sumMoney, unitCents } from './money'
+import type { Category } from './categories'
+import { centsOf, formatMoney, fromCents, parseAmountInput, sumMoney, unitCents } from './money'
 import { localDate } from './time'
 
 export type Balances = Schemas['BalancesOut']
@@ -34,6 +35,61 @@ export function netBars(b: Balances, meId: number): NetBar[] {
     amount: m.balance,
     share: Math.abs(centsOf(m.balance)) / max,
   }))
+}
+
+export type NetLine = { key: 'paid' | 'share' | 'sent' | 'received' | 'rounding'; label: string; amount: string }
+
+/** Net card working: signed lines that add up to `net_balance`, plus a Rounding line for any dust. */
+export function netLines(my: Balances['my']): NetLine[] {
+  const lines: [NetLine['key'], string, number][] = [
+    ['paid', 'You paid', centsOf(my.total_paid)],
+    ['share', 'Your share of bills', -centsOf(my.total_share)],
+    ['sent', 'Payments you made', centsOf(my.payments_sent)],
+    ['received', 'Payments you received', -centsOf(my.payments_received)],
+  ]
+  const rounding = centsOf(my.net_balance) - lines.reduce((t, [, , c]) => t + c, 0)
+  if (rounding) lines.push(['rounding', 'Rounding', rounding])
+  return lines.filter(([, , c]) => c !== 0).map(([key, label, c]) => ({ key, label, amount: fromCents(c) }))
+}
+
+export function netHeadline(net: string): 'you get back' | 'you owe' | 'all square' {
+  const c = centsOf(net)
+  return c > 0 ? 'you get back' : c < 0 ? 'you owe' : 'all square'
+}
+
+/** Of what I paid, how much was my own share and how much comes back. Null unless someone owes me. */
+export function paybackSplit(my: Balances['my']): { sharePct: number; backPct: number } | null {
+  const paid = centsOf(my.total_paid)
+  if (paid <= 0 || centsOf(my.net_balance) <= 0) return null
+  const sharePct = Math.round((Math.min(centsOf(my.total_share), paid) / paid) * 100)
+  return { sharePct, backPct: 100 - sharePct }
+}
+
+export type Slice = { category: Category; amount: string; pct: number }
+const MAX_SLICES = 4
+
+/** Category donut: top 4 by amount, the rest merged into Other (last). Integer pcts sum to 100 (largest remainder). */
+export function donutSlices(cats: Balances['categories'], mode: 'group' | 'me'): { total: string; slices: Slice[] } {
+  const rows = cats
+    .map((c) => ({ category: c.category as Category, cents: centsOf(mode === 'group' ? c.total : c.my_share) }))
+    .filter((r) => r.cents > 0)
+    .sort((a, b) => b.cents - a.cents)
+  const total = rows.reduce((t, r) => t + r.cents, 0)
+  if (!total) return { total: '0.00', slices: [] }
+
+  // 'other' never competes for a top place: it is whatever the kept named categories don't cover.
+  const kept = rows.filter((r) => r.category !== 'other').slice(0, MAX_SLICES)
+  const other = total - kept.reduce((t, r) => t + r.cents, 0)
+  const merged = other ? [...kept, { category: 'other' as Category, cents: other }] : kept
+
+  const pcts = merged.map((r) => Math.floor((r.cents * 100) / total))
+  const order = merged.map((r, i) => ({ i, rem: (r.cents * 100) % total })).sort((a, b) => b.rem - a.rem || a.i - b.i)
+  for (let n = 100 - pcts.reduce((t, p) => t + p, 0), k = 0; n > 0; n--, k++) pcts[order[k].i]++
+
+  return {
+    total: fromCents(total),
+    slices: merged.map((r, i) => ({ category: r.category, amount: fromCents(r.cents), pct: pcts[i] })),
+  }
 }
 
 export function signedMoney(amount: string, currency: string): string {

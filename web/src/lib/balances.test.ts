@@ -1,8 +1,9 @@
 import {
-  amountHint, bannerText, mergeFeed, nudgedLabel, netBars, paymentTitle, recordedCopy,
-  settleCandidates, settleFooter, signedMoney, simplifyHint, splitDebts,
+  amountHint, bannerText, donutSlices, mergeFeed, netHeadline, netLines, nudgedLabel, netBars, paybackSplit,
+  paymentTitle, recordedCopy, settleCandidates, settleFooter, signedMoney, simplifyHint, splitDebts,
   type Balances, type Payment,
 } from './balances'
+import type { Category } from './categories'
 
 const ref = (id: number, display_name: string) => ({ id, display_name, username: null })
 const ASH = ref(1001, 'Ash Loo'), MEI = ref(1002, 'Mei Ling'), JUN = ref(1003, 'Jun Wei'), WEN = ref(1005, 'Wen')
@@ -70,6 +71,98 @@ describe('balances screen (11/12)', () => {
   it('pluralises the simplify hint', () => {
     expect(simplifyHint(4)).toBe('Simplifying would cut this to 4 payments.')
     expect(simplifyHint(1)).toBe('Simplifying would cut this to 1 payment.')
+  })
+})
+
+describe('net working (16)', () => {
+  const my = (o: Partial<Balances['my']> = {}): Balances['my'] => ({
+    total_paid: '60.00', total_share: '30.00', payments_sent: '0.00', payments_received: '0.00', net_balance: '30.00', ...o,
+  })
+
+  it('adds a rounding line when lines don’t reach net', () => {
+    expect(netLines(my({ net_balance: '29.99' })).at(-1)).toEqual({ key: 'rounding', label: 'Rounding', amount: '-0.01' })
+    expect(netLines(my()).map((l) => l.key)).toEqual(['paid', 'share'])
+  })
+
+  it('drops zero lines and signs share/received negative', () => {
+    expect(netLines(my({ payments_sent: '5.00', payments_received: '2.50', net_balance: '32.50' }))).toEqual([
+      { key: 'paid', label: 'You paid', amount: '60.00' },
+      { key: 'share', label: 'Your share of bills', amount: '-30.00' },
+      { key: 'sent', label: 'Payments you made', amount: '5.00' },
+      { key: 'received', label: 'Payments you received', amount: '-2.50' },
+    ])
+    expect(netLines(my({ total_paid: '0.00', total_share: '0.00', net_balance: '0.00' }))).toEqual([])
+  })
+
+  it('headlines the net', () => {
+    expect(netHeadline('30.00')).toBe('you get back')
+    expect(netHeadline('-0.01')).toBe('you owe')
+    expect(netHeadline('0.00')).toBe('all square')
+  })
+
+  it('splits what I paid into my share and what comes back', () => {
+    expect(paybackSplit(my())).toEqual({ sharePct: 50, backPct: 50 })
+    expect(paybackSplit(my({ total_paid: '90.00', total_share: '30.00', net_balance: '60.00' }))).toEqual({ sharePct: 33, backPct: 67 })
+  })
+
+  it('paybackSplit is null when I owe or paid nothing', () => {
+    expect(paybackSplit(my({ net_balance: '-5.00' }))).toBeNull()
+    expect(paybackSplit(my({ total_paid: '0.00', net_balance: '5.00' }))).toBeNull()
+  })
+})
+
+describe('category donut (16)', () => {
+  const cat = (category: Category, total: string, my_share = '0.00'): Balances['categories'][number] => ({ category, total, my_share })
+
+  it('merges the tail into Other and pcts sum to 100', () => {
+    const r = donutSlices([
+      cat('food_and_drink', '40.00'), cat('transport', '30.00'), cat('accommodation', '20.00'),
+      cat('entertainment', '5.00'), cat('shopping', '3.00'), cat('groceries', '2.00'),
+    ], 'group')
+    expect(r.total).toBe('100.00')
+    expect(r.slices).toEqual([
+      { category: 'food_and_drink', amount: '40.00', pct: 40 },
+      { category: 'transport', amount: '30.00', pct: 30 },
+      { category: 'accommodation', amount: '20.00', pct: 20 },
+      { category: 'entertainment', amount: '5.00', pct: 5 },
+      { category: 'other', amount: '5.00', pct: 5 },
+    ])
+  })
+
+  it('never lets Other take a top place; it absorbs the tail and uncategorised spend, last', () => {
+    const r = donutSlices([
+      cat('other', '50.00'), cat('food_and_drink', '20.00'), cat('transport', '10.00'),
+      cat('shopping', '8.00'), cat('groceries', '7.00'), cat('entertainment', '5.00'),
+    ], 'group')
+    expect(r.slices).toEqual([
+      { category: 'food_and_drink', amount: '20.00', pct: 20 },
+      { category: 'transport', amount: '10.00', pct: 10 },
+      { category: 'shopping', amount: '8.00', pct: 8 },
+      { category: 'groceries', amount: '7.00', pct: 7 },
+      { category: 'other', amount: '55.00', pct: 55 },
+    ])
+  })
+
+  it('uses largest remainder so pcts sum to exactly 100', () => {
+    const r = donutSlices([cat('food_and_drink', '1.00'), cat('transport', '1.00'), cat('shopping', '1.00')], 'group')
+    expect(r.slices.map((s) => s.pct)).toEqual([34, 33, 33])
+  })
+
+  it('only uncategorised spend is one Other slice at 100%', () => {
+    expect(donutSlices([cat('other', '12.00', '6.00')], 'group')).toEqual({
+      total: '12.00', slices: [{ category: 'other', amount: '12.00', pct: 100 }],
+    })
+  })
+
+  it('me mode with no shares has total 0.00 and no slices', () => {
+    expect(donutSlices([cat('food_and_drink', '40.00')], 'me')).toEqual({ total: '0.00', slices: [] })
+    expect(donutSlices([], 'group')).toEqual({ total: '0.00', slices: [] })
+  })
+
+  it('me mode uses my_share', () => {
+    expect(donutSlices([cat('food_and_drink', '40.00', '10.00'), cat('transport', '30.00', '0.00')], 'me')).toEqual({
+      total: '10.00', slices: [{ category: 'food_and_drink', amount: '10.00', pct: 100 }],
+    })
   })
 })
 
