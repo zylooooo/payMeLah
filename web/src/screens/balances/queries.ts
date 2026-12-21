@@ -19,6 +19,23 @@ export function useBalances(groupId: number, simplified: boolean | null, enabled
   })
 }
 
+/** The bills and payments behind one pair's debt. Fetched only while its row is open. */
+export function usePairBreakdown(groupId: number, userId: number, enabled: boolean) {
+  return useQuery({
+    queryKey: qk.pairBreakdown(groupId, userId),
+    enabled,
+    // Stale only once invalidated, so the row's "N bills" label doesn't drop out on a timer.
+    staleTime: Infinity,
+    retry: retryUnlessNotFound,
+    queryFn: () =>
+      unwrap(
+        client.GET('/api/groups/{group_id}/balances/with/{user_id}', {
+          params: { path: { group_id: groupId, user_id: userId } },
+        }),
+      ),
+  })
+}
+
 export function useNudge(groupId: number, simplified: boolean) {
   const qc = useQueryClient()
   return useMutation({

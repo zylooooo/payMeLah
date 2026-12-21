@@ -83,6 +83,15 @@ export function signedMoney(amount: string, currency: string): string {
   return `${c > 0 ? '+' : c < 0 ? '−' : ''}${formatMoney(amount, currency)}`
 }
 
+/** "6 bills · 1 payment"; a zero part is left out. */
+export function countLabel(items: Schemas['PairItem'][]): string {
+  const bills = items.filter((i) => i.kind === 'expense').length
+  const pays = items.length - bills
+  return [bills && `${bills} ${bills === 1 ? 'bill' : 'bills'}`, pays && `${pays} ${pays === 1 ? 'payment' : 'payments'}`]
+    .filter(Boolean)
+    .join(' · ')
+}
+
 export const nudgedLabel = (seconds: number) => `Nudged · ${Math.ceil(seconds / 3600)}h`
 
 export function bannerText(b: Balances): string {

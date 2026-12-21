@@ -78,6 +78,70 @@ for (const theme of ['light', 'dark'] as const) {
       await page.screenshot({ path: `test-results/12-all-debts-${theme}.png`, fullPage: true })
     })
 
+    const item = (id: number, amount: string, o: Record<string, unknown> = {}) =>
+      ({ kind: 'expense', id, amount, date: '2026-12-01', description: `Dinner ${id}`, category: 'food_and_drink', ...o })
+    const PAIR = {
+      currency: 'SGD', total: '30.00',
+      items: [
+        item(1, '6.00'), item(2, '6.00'), item(3, '6.00'), item(4, '6.00'), item(5, '5.00'), item(6, '6.00', { description: null }),
+        item(9, '-5.00', { kind: 'payment', description: null, category: null }),
+      ],
+    }
+    const allDebtsApp = async (page: import('@playwright/test').Page, theme: 'light' | 'dark', pair: unknown) => {
+      const app = await openApp(page, { path: '/groups/12/balances', theme, api: api() })
+      await expect(page.getByRole('radio', { name: 'All debts' })).toBeVisible()
+      app.setApi('GET /api/groups/12/balances?simplified=false', ALL_DEBTS)
+      app.setApi('GET /api/groups/12/balances/with/1002', pair)
+      await page.getByRole('radio', { name: 'All debts' }).click()
+      return page.getByRole('button', { name: /Mei Ling/, expanded: false })
+    }
+
+    test('all debts: a row expands to its bills and payments', async ({ page }) => {
+      const trigger = await allDebtsApp(page, theme, PAIR)
+      await trigger.click()
+      await expect(page.getByRole('button', { name: /Mei Ling/, expanded: true })).toBeVisible()
+      await expect(page.getByTestId('pair-item')).toHaveCount(5)
+      await expect(row(page, 'Mei Ling').getByText('6 bills · 1 payment')).toBeVisible()
+      await page.getByRole('button', { name: 'Show 2 more' }).click()
+      await expect(page.getByTestId('pair-item')).toHaveCount(7)
+      const pay = page.getByTestId('pair-item').filter({ hasText: 'Payment' })
+      await expect(pay.getByText('−S$5.00')).toHaveCSS('color', TONE_RGB.owe[theme])
+      await expect(pay).toHaveAttribute('href', '/payments/9')
+      await expect(page.getByTestId('pair-item').first()).toHaveAttribute('href', '/expenses/1')
+      await expect(page.getByTestId('pair-item').first().getByText('+S$6.00')).toHaveCSS('color', TONE_RGB.owed[theme])
+      await expect(page.getByText('Rounding')).toHaveCount(0)
+    })
+
+    test('all debts: a Rounding line reconciles items with the total, even collapsed', async ({ page }) => {
+      const pair = { currency: 'SGD', total: '10.00', items: [item(1, '2.00'), item(2, '2.00'), item(3, '2.00'), item(4, '2.00'), item(5, '2.00'), item(6, '0.01')] }
+      const trigger = await allDebtsApp(page, theme, pair)
+      await trigger.click()
+      await expect(page.getByTestId('pair-item')).toHaveCount(5)
+      const rounding = page.getByTestId('pair-rounding')
+      await expect(rounding).toHaveText(/Rounding\s*−S\$0\.01/)
+      await expect(rounding.getByText('−S$0.01')).toHaveCSS('color', TONE_RGB.owe[theme])
+      await expect(row(page, 'Mei Ling').getByText('6 bills', { exact: true })).toBeVisible()
+      await page.getByRole('button', { name: 'Show 1 more' }).click()
+      await expect(page.getByTestId('pair-item')).toHaveCount(6)
+      await expect(rounding).toHaveText(/Rounding\s*−S\$0\.01/)
+      await expect(rounding.getByText('−S$0.01')).toHaveCSS('color', TONE_RGB.owe[theme])
+    })
+
+    test('all debts: a failed load can be retried', async ({ page }) => {
+      const trigger = await allDebtsApp(page, theme, apiError(500, 'internal', 'boom'))
+      await trigger.click()
+      await expect(page.getByText('Couldn’t load these bills.')).toBeVisible()
+      await page.route('**/api/groups/12/balances/with/1002', (r) => r.fulfill({ json: PAIR }))
+      await page.getByRole('button', { name: 'Retry' }).click()
+      await expect(page.getByTestId('pair-item')).toHaveCount(5)
+    })
+
+    test('simplified view rows are not expandable', async ({ page }) => {
+      await openApp(page, { path: '/groups/12/balances', theme, api: api() })
+      await expect(row(page, 'Mei Ling').getByRole('button', { name: 'Nudge Mei Ling' })).toBeVisible()
+      await expect(page.locator('[aria-expanded]').filter({ hasText: 'Mei Ling' })).toHaveCount(0)
+    })
+
     const withCats = (categories: { category: string; total: string; my_share: string }[]) =>
       api({ 'GET /api/groups/12/balances': { ...SIMPLIFIED, categories } })
     const CATS = [

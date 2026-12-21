@@ -1,5 +1,5 @@
 import {
-  amountHint, bannerText, donutSlices, mergeFeed, netHeadline, netLines, nudgedLabel, paybackSplit,
+  amountHint, bannerText, countLabel, donutSlices, mergeFeed, netHeadline, netLines, nudgedLabel, paybackSplit,
   paymentTitle, recordedCopy, settleCandidates, settleFooter, signedMoney, simplifyHint, splitDebts,
   type Balances, type Payment,
 } from './balances'
@@ -256,5 +256,16 @@ describe('group feed merge (02)', () => {
     } finally {
       vi.unstubAllEnvs()
     }
+  })
+})
+
+describe('countLabel', () => {
+  const items = (bills: number, pays: number) =>
+    [...Array(bills).fill({ kind: 'expense' }), ...Array(pays).fill({ kind: 'payment' })] as Parameters<typeof countLabel>[0]
+  it('names bills and payments, leaving out a zero part', () => {
+    expect(countLabel(items(0, 0))).toBe('')
+    expect(countLabel(items(1, 0))).toBe('1 bill')
+    expect(countLabel(items(0, 2))).toBe('2 payments')
+    expect(countLabel(items(6, 1))).toBe('6 bills · 1 payment')
   })
 })

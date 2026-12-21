@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { BellIcon, InfoCircleIcon } from '@solar-icons/react/linear'
+import { AltArrowDownIcon, BellIcon, InfoCircleIcon } from '@solar-icons/react/linear'
 import { HandMoneyIcon } from '@solar-icons/react/bold-duotone'
 import { Link, useLocation, useParams } from 'wouter'
 import { Avatar } from '../../components/Avatar'
@@ -11,7 +11,7 @@ import { Screen } from '../../components/Screen'
 import { SectionHeader } from '../../components/SectionHeader'
 import { Segmented } from '../../components/Segmented'
 import { ApiError } from '../../lib/api'
-import { type Balances, type Debt, bannerText, nudgedLabel, simplifyHint, splitDebts } from '../../lib/balances'
+import { type Balances, type Debt, bannerText, countLabel, nudgedLabel, simplifyHint, splitDebts } from '../../lib/balances'
 import { formatMoney } from '../../lib/money'
 import { rise } from '../../lib/motion'
 import { isNotFound } from '../../lib/notFound'
@@ -19,7 +19,8 @@ import { haptic, useBackButton, useMainButton } from '../../lib/telegram'
 import { useMe } from '../home/queries'
 import { CategoryDonut } from './CategoryDonut'
 import { NetCard } from './NetCard'
-import { useBalances, useNudge } from './queries'
+import { PairBreakdown, PairPanel } from './PairBreakdown'
+import { useBalances, useNudge, usePairBreakdown } from './queries'
 
 export function BalancesScreen() {
   const groupId = Number(useParams<{ id: string }>().id)
@@ -95,21 +96,75 @@ const ACTION =
 
 const isTooSoon = (e: unknown) => e instanceof ApiError && e.status === 429
 
+/**
+ * Avatar, name, sub-label and amount. In the All debts view it is one button that opens the bills behind the debt
+ * ("N bills" once they have loaded); in the simplified view, where a debt has no single set of bills, it is plain.
+ */
+function Person({ b, user, label, tone, amount, panelId, open, onToggle }: {
+  b: Balances; user: { id: number; display_name: string }; label: string; tone: 'owed' | 'owe'; amount: string
+  panelId: string; open: boolean; onToggle: () => void
+}) {
+  const expandable = !b.simplified
+  // A closed row's query is inactive, so after an invalidation its data is stale: drop the count rather than show an old one.
+  const pair = usePairBreakdown(b.group_id, user.id, false)
+  const count = pair.data && !pair.isStale ? countLabel(pair.data.items) : null
+  const cls = tone === 'owed' ? 'text-owed' : 'text-owe'
+  const body = (
+    <>
+      <Avatar name={user.display_name} id={user.id} round />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-body font-medium">{user.display_name}</span>
+        <span className={`flex items-center gap-1 text-footnote ${cls}`}>
+          {expandable && count ? count : label}
+          {expandable && (
+            <AltArrowDownIcon
+              size={14}
+              aria-hidden
+              className={`transition-transform duration-[260ms] ease-[var(--ease-out-expo)] ${open ? 'rotate-180' : ''}`}
+            />
+          )}
+        </span>
+      </span>
+      <span className={`font-display text-amount-m tabular-nums ${cls}`}>{formatMoney(amount, b.currency)}</span>
+    </>
+  )
+  const rowCls = 'flex min-w-0 flex-1 items-center gap-3 text-left'
+  return expandable ? (
+    <button type="button" aria-expanded={open} aria-controls={panelId} onClick={onToggle} className={`hover-row ${rowCls}`}>
+      {body}
+    </button>
+  ) : (
+    <div className={rowCls}>{body}</div>
+  )
+}
+
+/** Open state for one All debts row. The panel mounts on first open and stays, so closing can animate. */
+function usePair(b: Balances, userId: number) {
+  const [open, setOpen] = useState(false)
+  const [seen, setSeen] = useState(false)
+  const panelId = `pair-${b.group_id}-${userId}`
+  return {
+    open, panelId,
+    toggle: () => { setSeen(true); setOpen((o) => !o) },
+    panel: !b.simplified && seen && (
+      <PairPanel id={panelId} open={open}>
+        <PairBreakdown groupId={b.group_id} userId={userId} open={open} />
+      </PairPanel>
+    ),
+  }
+}
+
 /** One "owes you" row. Owns its own nudge mutation, so rows never share pending or error state. */
 function NudgeRow({ d, b, motion }: { d: Debt; b: Balances; motion: ReturnType<typeof rise> }) {
   const name = d.from_user.display_name
   const uid = d.from_user.id
   const nudge = useNudge(b.group_id, b.simplified)
   const error = isTooSoon(nudge.error) ? null : nudge.error?.message
+  const pair = usePair(b, uid)
   return (
     <li className={`px-4 py-3 ${motion.className ?? ''}`} style={motion.style}>
       <div className="flex items-center gap-3">
-        <Avatar name={name} id={uid} round />
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-body font-medium">{name}</p>
-          <p className="text-footnote text-owed">owes you</p>
-        </div>
-        <span className="font-display text-amount-m tabular-nums text-owed">{formatMoney(d.amount, b.currency)}</span>
+        <Person b={b} user={d.from_user} label="owes you" tone="owed" amount={d.amount} panelId={pair.panelId} open={pair.open} onToggle={pair.toggle} />
         {d.nudge_retry_after_seconds ? (
           <span className="px-3.5 text-center font-display text-amount-s text-brand-text max-[419px]:px-0 max-[379px]:max-w-16">
             {nudgedLabel(d.nudge_retry_after_seconds)}
@@ -132,11 +187,32 @@ function NudgeRow({ d, b, motion }: { d: Debt; b: Balances; motion: ReturnType<t
           </button>
         )}
       </div>
+      {pair.panel}
       {error && (
         <p role="alert" className="mt-1 pl-[52px] text-footnote text-owe">
           {error}
         </p>
       )}
+    </li>
+  )
+}
+
+/** One "you owe" row with its Settle up link. */
+function OweRow({ d, b, motion }: { d: Debt; b: Balances; motion: ReturnType<typeof rise> }) {
+  const pair = usePair(b, d.to_user.id)
+  return (
+    <li className={`px-4 py-3 ${motion.className ?? ''}`} style={motion.style}>
+      <div className="flex items-center gap-3">
+        <Person b={b} user={d.to_user} label="you owe" tone="owe" amount={d.amount} panelId={pair.panelId} open={pair.open} onToggle={pair.toggle} />
+        <Link
+          href={`/groups/${b.group_id}/settle?to=${d.to_user.id}${b.simplified ? '' : '&view=all'}`}
+          aria-label={`Settle up with ${d.to_user.display_name}`}
+          className={ACTION}
+        >
+          <HandMoneyIcon aria-hidden className="size-[18px]" /> <span className="max-[379px]:hidden">Settle up</span>
+        </Link>
+      </div>
+      {pair.panel}
     </li>
   )
 }
@@ -194,29 +270,9 @@ function Debts({ b, meId, animate }: { b: Balances; meId: number; animate: boole
           </div>
           <Card>
             <ul className="divide-y divide-separator">
-              {fromMe.map((d) => {
-                const name = d.to_user.display_name
-                const m = next()
-                return (
-                  <li key={d.to_user.id} className={`flex items-center gap-3 px-4 py-3 ${m.className ?? ''}`} style={m.style}>
-                    <Avatar name={name} id={d.to_user.id} round />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-body font-medium">{name}</p>
-                      <p className="text-footnote text-owe">you owe</p>
-                    </div>
-                    <span className="font-display text-amount-m tabular-nums text-owe">
-                      {formatMoney(d.amount, b.currency)}
-                    </span>
-                    <Link
-                      href={`/groups/${b.group_id}/settle?to=${d.to_user.id}${b.simplified ? '' : '&view=all'}`}
-                      aria-label={`Settle up with ${name}`}
-                      className={ACTION}
-                    >
-                      <HandMoneyIcon aria-hidden className="size-[18px]" /> <span className="max-[379px]:hidden">Settle up</span>
-                    </Link>
-                  </li>
-                )
-              })}
+              {fromMe.map((d) => (
+                <OweRow key={`${b.simplified}-${d.to_user.id}`} d={d} b={b} motion={next()} />
+              ))}
             </ul>
           </Card>
         </section>
