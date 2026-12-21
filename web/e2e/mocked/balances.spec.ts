@@ -163,9 +163,35 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page.getByTestId('donut-centre')).toHaveText(/^S\$520\.00\s*group spend$/)
       await page.getByRole('radio', { name: 'You' }).click()
       await expect(page.getByTestId('donut-centre')).toHaveText(/^S\$127\.50\s*your share$/)
+      // You shows my share, but the list would show the whole group's bills: plain rows, slices not tappable.
+      await expect(links).toHaveCount(0)
+      await expect(page.locator('svg circle.cursor-pointer')).toHaveCount(0)
+      await page.getByRole('radio', { name: 'Group' }).click()
       await expect(links).toHaveCount(4)
+      await expect(page.locator('svg circle.cursor-pointer')).toHaveCount(4) // Other's slice doesn't link either
       await links.first().click()
       await expect(page).toHaveURL(/\/groups\/12\?category=food_and_drink$/)
+    })
+
+    test('category donut: tapping a slice opens that category', async ({ page }) => {
+      await openApp(page, { path: '/groups/12/balances', theme, api: { ...withCats(CATS), 'GET /api/groups/12': groupDetail(), 'GET /api/groups/12/expenses*': expensePage([]), 'GET /api/groups/12/payments*': paymentPage([]) } })
+      await expect(page.locator('svg circle.cursor-pointer')).toHaveCount(4)
+      // Every circle spans the whole ring (only its dash is painted), so check a real click on the ring hits its own arc.
+      await page.locator('svg[role="img"]').evaluate((el) => el.scrollIntoView({ block: 'center' })) // clear of the bottom button
+      await page.waitForTimeout(1200) // let the slices draw in
+      const at = await page.locator('svg[role="img"]').evaluate((svg) => {
+        const r = svg.getBoundingClientRect()
+        const rad = (r.width * 15.9) / 42
+        for (let deg = 0; deg < 360; deg += 2) {
+          const t = ((deg - 90) * Math.PI) / 180
+          const [x, y] = [r.x + r.width / 2 + rad * Math.cos(t), r.y + r.height / 2 + rad * Math.sin(t)]
+          if ((document.elementFromPoint(x, y) as HTMLElement | null)?.dataset.category === 'transport') return { x, y }
+        }
+        return null
+      })
+      expect(at).not.toBeNull()
+      await page.mouse.click(at!.x, at!.y)
+      await expect(page).toHaveURL(/\/groups\/12\?category=transport$/)
     })
 
     test('category donut: a sliver that rounds to 0% reads <1%', async ({ page }) => {

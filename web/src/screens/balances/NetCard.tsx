@@ -44,7 +44,7 @@ export function NetCard({ b, animate }: { b: Balances; animate: boolean }) {
               />
               <span
                 className={`origin-left bg-owed ${animate ? 'animate-grow-x' : ''}`}
-                style={{ width: `${split.backPct}%`, ...(animate ? { animationDelay: '260ms' } : {}) }}
+                style={{ width: `${split.backPct}%`, ...(animate ? { animationDelay: '140ms' } : {}) }}
               />
             </div>
             <p className="mt-1.5 text-footnote text-subtitle">

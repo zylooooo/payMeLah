@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'wouter'
+import { Link, useLocation } from 'wouter'
 import { Card } from '../../components/Card'
 import { categoryHue } from '../../components/CategoryIcon'
 import { SectionHeader } from '../../components/SectionHeader'
@@ -14,9 +14,11 @@ const GAP = 0.6 // between slices, in the ring's 100 units (pathLength)
 const pctText = (p: number) => (p === 0 ? '<1%' : `${p}%`) // slices are non-empty, so a 0 pct is a sliver
 const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
 
-/** Where your group's money went, by category. Slices tween between Group and You; the legend links to the filtered list. */
+/** Where your group's money went, by category. Slices tween between Group and You; in Group mode slices and legend
+ *  rows open the filtered list. Other (small + uncategorised) and You (my share) don't link: the list wouldn't match. */
 export function CategoryDonut({ b, animate }: { b: Balances; animate: boolean }) {
   const [mode, setMode] = useState<'group' | 'me'>('group')
+  const [, navigate] = useLocation()
   const [switched, setSwitched] = useState(false) // the per-slice entrance stagger only belongs to the first draw
   const instant = !animate || reduced()
   const [drawn, setDrawn] = useState(instant) // slices start at length 0 until the card scrolls into view
@@ -47,6 +49,8 @@ export function CategoryDonut({ b, animate }: { b: Balances; animate: boolean })
     slices.map((s, i) => [s.category, { start: slices.slice(0, i).reduce((t, p) => t + p.pct, 0), pct: s.pct, rank: i }]),
   )
   const gap = slices.length > 1 ? GAP : 0
+  const linkable = (c: string) => mode === 'group' && c !== 'other'
+  const href = (c: string) => `/groups/${b.group_id}?category=${c}`
   const label = `${mode === 'group' ? 'Group spend' : 'Your share'} by category: ${slices
     .map((s) => `${categoryLabel(s.category)} ${pctText(s.pct)}`)
     .join(', ')}`
@@ -77,10 +81,12 @@ export function CategoryDonut({ b, animate }: { b: Balances; animate: boolean })
                   {CATEGORY_ORDER.map((c) => {
                     const a = arcs[c]
                     const len = drawn && a ? Math.max(a.pct - gap, 0.1) : 0
+                    const tap = a && linkable(c)
                     return (
                       <circle
                         key={c}
                         aria-hidden
+                        data-category={c}
                         cx={21}
                         cy={21}
                         r={15.9}
@@ -88,7 +94,9 @@ export function CategoryDonut({ b, animate }: { b: Balances; animate: boolean })
                         pathLength={100}
                         strokeWidth={6}
                         stroke={HUE_HEX[categoryHue(c)]}
-                        className="transition-[stroke-dasharray,stroke-dashoffset] duration-[450ms] ease-out-expo"
+                        // Pointer shortcut only; the legend links below are the keyboard / screen-reader path.
+                        onClick={tap ? () => navigate(href(c)) : undefined}
+                        className={`transition-[stroke-dasharray,stroke-dashoffset] duration-[450ms] ease-out-expo ${tap ? 'cursor-pointer' : ''}`}
                         style={{
                           strokeDasharray: `${len} 100`,
                           strokeDashoffset: -(a?.start ?? 0),
@@ -100,7 +108,7 @@ export function CategoryDonut({ b, animate }: { b: Balances; animate: boolean })
                 </svg>
                 <div
                   data-testid="donut-centre"
-                  className="absolute inset-0 flex flex-col items-center justify-center text-center"
+                  className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center"
                 >
                   <span className="font-display text-amount-m tabular-nums">{formatMoney(shown, b.currency)}</span>
                   <span className="text-footnote text-subtitle">{mode === 'group' ? 'group spend' : 'your share'}</span>
@@ -123,13 +131,12 @@ export function CategoryDonut({ b, animate }: { b: Balances; animate: boolean })
                   )
                   return (
                     <li key={s.category}>
-                      {/* Other folds in small and uncategorised bills, so ?category=other would not match its amount. */}
-                      {s.category === 'other' ? (
-                        <div className={row}>{content}</div>
-                      ) : (
-                        <Link href={`/groups/${b.group_id}?category=${s.category}`} className={`hover-fill ${row}`}>
+                      {linkable(s.category) ? (
+                        <Link href={href(s.category)} className={`hover-fill ${row}`}>
                           {content}
                         </Link>
+                      ) : (
+                        <div className={row}>{content}</div>
                       )}
                     </li>
                   )
