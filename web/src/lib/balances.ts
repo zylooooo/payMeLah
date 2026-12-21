@@ -25,14 +25,16 @@ export function splitDebts(b: Balances, meId: number) {
 
 export type NetLine = { key: 'paid' | 'share' | 'sent' | 'received' | 'rounding'; label: string; amount: string }
 
-/** Net card working: signed lines that add up to `net_balance`, plus a Rounding line for any dust. */
-export function netLines(my: Balances['my']): NetLine[] {
-  const lines: [NetLine['key'], string, number][] = [
+/** Net card working: signed lines that add up to `net_balance`, plus a Rounding line for any dust.
+ *  Lines are snapped to the currency's unit first, so whole-unit currencies (¥) still add up on screen. */
+export function netLines(my: Balances['my'], currency: string): NetLine[] {
+  const u = unitCents(currency)
+  const lines: [NetLine['key'], string, number][] = ([
     ['paid', 'You paid', centsOf(my.total_paid)],
     ['share', 'Your share of bills', -centsOf(my.total_share)],
     ['sent', 'Payments you made', centsOf(my.payments_sent)],
     ['received', 'Payments you received', -centsOf(my.payments_received)],
-  ]
+  ] as [NetLine['key'], string, number][]).map(([k, l, c]) => [k, l, Math.round(c / u) * u || 0])
   const rounding = centsOf(my.net_balance) - lines.reduce((t, [, , c]) => t + c, 0)
   if (rounding) lines.push(['rounding', 'Rounding', rounding])
   return lines.filter(([, , c]) => c !== 0).map(([key, label, c]) => ({ key, label, amount: fromCents(c) }))

@@ -25,7 +25,7 @@ export function NetCard({ b, animate }: { b: Balances; animate: boolean }) {
           <span>{signedMoney(shown, b.currency)}</span>
         </p>
         <dl className="mt-3 flex flex-col gap-1.5">
-          {[...netLines(b.my), { key: 'net', label: 'Net', amount: net }].map((l, i) => {
+          {[...netLines(b.my, b.currency), { key: 'net', label: 'Net', amount: net }].map((l, i) => {
             const r = rise(animate, 160 + i * 60)
             return (
               <div key={l.key} className={`flex justify-between text-callout ${r.className ?? ''}`} style={r.style}>

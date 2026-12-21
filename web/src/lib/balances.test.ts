@@ -72,18 +72,26 @@ describe('net working (16)', () => {
   })
 
   it('adds a rounding line when lines don’t reach net', () => {
-    expect(netLines(my({ net_balance: '29.99' })).at(-1)).toEqual({ key: 'rounding', label: 'Rounding', amount: '-0.01' })
-    expect(netLines(my()).map((l) => l.key)).toEqual(['paid', 'share'])
+    expect(netLines(my({ net_balance: '29.99' }), 'SGD').at(-1)).toEqual({ key: 'rounding', label: 'Rounding', amount: '-0.01' })
+    expect(netLines(my(), 'SGD').map((l) => l.key)).toEqual(['paid', 'share'])
   })
 
   it('drops zero lines and signs share/received negative', () => {
-    expect(netLines(my({ payments_sent: '5.00', payments_received: '2.50', net_balance: '32.50' }))).toEqual([
+    expect(netLines(my({ payments_sent: '5.00', payments_received: '2.50', net_balance: '32.50' }), 'SGD')).toEqual([
       { key: 'paid', label: 'You paid', amount: '60.00' },
       { key: 'share', label: 'Your share of bills', amount: '-30.00' },
       { key: 'sent', label: 'Payments you made', amount: '5.00' },
       { key: 'received', label: 'Payments you received', amount: '-2.50' },
     ])
-    expect(netLines(my({ total_paid: '0.00', total_share: '0.00', net_balance: '0.00' }))).toEqual([])
+    expect(netLines(my({ total_paid: '0.00', total_share: '0.00', net_balance: '0.00' }), 'SGD')).toEqual([])
+  })
+
+  it('snaps lines to whole units so ¥ lines add up', () => {
+    expect(netLines(my({ total_paid: '1504.56', total_share: '752.28', net_balance: '752.00' }), 'JPY')).toEqual([
+      { key: 'paid', label: 'You paid', amount: '1505.00' },
+      { key: 'share', label: 'Your share of bills', amount: '-752.00' },
+      { key: 'rounding', label: 'Rounding', amount: '-1.00' },
+    ])
   })
 
   it('headlines the net', () => {
