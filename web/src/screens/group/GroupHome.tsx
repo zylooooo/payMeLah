@@ -17,7 +17,7 @@ import { mergeFeed } from '../../lib/balances'
 import { CATEGORY_LABELS, CATEGORY_ORDER, type Category } from '../../lib/categories'
 import { TONE_CLASS, heroSummary, isEmptyGroup, sectionize } from '../../lib/expenseView'
 import { formatMoney } from '../../lib/money'
-import { isNotFound } from '../../lib/notFound'
+import { isNotFound, loadError } from '../../lib/notFound'
 import { qk } from '../../lib/queryKeys'
 import { useCountUp } from '../../lib/motion'
 import { haptic, useBackButton, useMainButton } from '../../lib/telegram'
@@ -38,7 +38,7 @@ export function GroupHome() {
   useBackButton('/')
 
   if (!valid || isNotFound(group.error)) return <NotFoundView subject="group" />
-  const error = group.error ?? me.error
+  const error = loadError(group, me)
   if (error) {
     return (
       <QueryErrorView

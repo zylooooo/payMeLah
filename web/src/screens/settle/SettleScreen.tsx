@@ -18,7 +18,7 @@ import {
   settleFooter,
 } from '../../lib/balances'
 import { formatMoney, parseAmountInput } from '../../lib/money'
-import { isNotFound } from '../../lib/notFound'
+import { isNotFound, loadError } from '../../lib/notFound'
 import { haptic, useBackButton, useMainButton, useSecondaryButton } from '../../lib/telegram'
 import { useGuardedRun } from '../../lib/useGuardedRun'
 import { useBalances } from '../balances/queries'
@@ -91,7 +91,7 @@ export function SettleScreen() {
   )
 
   if (!valid || isNotFound(q.error)) return <NotFoundView subject="group" />
-  const error = q.error ?? me.error
+  const error = loadError(q, me)
   if (error) {
     return (
       <QueryErrorView

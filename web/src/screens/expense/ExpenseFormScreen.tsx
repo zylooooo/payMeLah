@@ -4,7 +4,7 @@ import { LoadingView } from '../../components/LoadingView'
 import { NotFoundView } from '../../components/NotFoundView'
 import { QueryErrorView } from '../../components/QueryErrorView'
 import { client, unwrap, type Schemas } from '../../lib/api'
-import { isNotFound } from '../../lib/notFound'
+import { isNotFound, loadError } from '../../lib/notFound'
 import { invalidateGroup, qk } from '../../lib/queryKeys'
 import { haptic, useBackButton } from '../../lib/telegram'
 import { useGuardedRun } from '../../lib/useGuardedRun'
@@ -49,7 +49,7 @@ export function AddExpenseScreen() {
   )
 
   if (!valid || isNotFound(group.error) || isNotFound(members.error)) return <NotFoundView subject="group" />
-  const failed = me.error ?? group.error ?? members.error
+  const failed = loadError(me, group, members)
   if (failed) {
     return (
       <QueryErrorView
@@ -99,8 +99,9 @@ export function EditExpenseScreen() {
     },
   )
 
-  if (!valid || isNotFound(expense.error)) return <NotFoundView subject="expense" />
-  const failed = expense.error ?? me.error ?? members.error
+  // members 404s when the group is gone, which must show even over an already loaded form.
+  if (!valid || isNotFound(expense.error) || isNotFound(members.error)) return <NotFoundView subject="expense" />
+  const failed = loadError(expense, me, members)
   if (failed) {
     return (
       <QueryErrorView

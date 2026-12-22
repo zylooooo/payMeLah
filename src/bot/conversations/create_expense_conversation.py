@@ -12,7 +12,7 @@ from telegram.ext import (
 )
 
 from bot.keyboards import ExpenseKeyboard
-from bot.utils import get_display_name, h, validate_chat_type
+from bot.utils import get_display_name, h, rate_limit, validate_chat_type
 from infrastructure import get_db
 from models import CATEGORY_DISPLAY, ExpenseCategory, ExpenseSplitType
 from services import ExpenseService, GroupService, SplitCalculator
@@ -109,6 +109,7 @@ async def _send_validation_error(
 # ===================================================================================
 # Entry point
 # ===================================================================================
+@rate_limit
 @validate_chat_type("private", "group", "supergroup")
 async def start_add_expense(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     """Start the add expense conversation. Entry point for the /addexpense command."""
@@ -217,6 +218,10 @@ async def handle_select_group(update: Update, context: ContextTypes.DEFAULT_TYPE
             group_id = int(data)
             async with get_db() as db:
                 group = await GroupService.get_group_by_id(db, group_id)
+                if group and not await GroupService.is_member(
+                    db, group_id, update.effective_user.id
+                ):
+                    group = None  # same reply as a missing group
 
             if not group:
                 logger.warning(f"Invalid group selection, group with ID {group_id} not found.")
@@ -335,7 +340,9 @@ async def handle_amount(update: Update, context: ContextTypes.DEFAULT_TYPE) -> i
 async def _take_amount(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str) -> int:
     """Validate a typed (or comma-button) amount and move on to the description."""
     is_valid, error_msg, amount = validate_expense_amount(text)
-    if is_valid and (err := sub_unit_error(amount, context.user_data["expense_data"].get("currency"))):
+    if is_valid and (
+        err := sub_unit_error(amount, context.user_data["expense_data"].get("currency"))
+    ):
         is_valid, error_msg = False, err
 
     if not is_valid:
@@ -408,7 +415,9 @@ async def handle_description(update: Update, context: ContextTypes.DEFAULT_TYPE)
             context.user_data["expense_data"]["description"] = None
             return await _prompt_category(update, context)
         if action in (ExpenseKeyboard.ACTION_SVC_GST, ExpenseKeyboard.ACTION_SVC_GST_UNDO):
-            return await _toggle_svc_gst(update, context, undo=action != ExpenseKeyboard.ACTION_SVC_GST)
+            return await _toggle_svc_gst(
+                update, context, undo=action != ExpenseKeyboard.ACTION_SVC_GST
+            )
 
         return CreateExpenseStates.DESCRIPTION
 
@@ -481,7 +490,9 @@ async def handle_category(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     if action == ExpenseKeyboard.ACTION_SKIP:
         context.user_data["expense_data"]["category"] = None
         return await _prompt_payer_selection(update, context)
-    if action == ExpenseKeyboard.ACTION_SELECT_CATEGORY:
+    if action == ExpenseKeyboard.ACTION_SELECT_CATEGORY and data in [
+        c.value for c in ExpenseCategory
+    ]:
         context.user_data["expense_data"]["category"] = data  # e.g. 'food_and_drink'
         return await _prompt_payer_selection(update, context)
 
@@ -942,15 +953,21 @@ async def _show_summary(update: Update, context: ContextTypes.DEFAULT_TYPE) -> i
     # Calculate the split amounts based on split type
     try:
         if split_type == ExpenseSplitType.EQUAL:
-            share_amounts = SplitCalculator.calculate_equal_split(amount, len(participants), currency, participant_ids)
+            share_amounts = SplitCalculator.calculate_equal_split(
+                amount, len(participants), currency, participant_ids
+            )
         elif split_type == ExpenseSplitType.EXACT:
             share_amounts = split_data.get("amounts", [])
         elif split_type == ExpenseSplitType.PERCENTAGE:
             percentages = split_data.get("percentages", [])
-            share_amounts = SplitCalculator.calculate_percentage_split(amount, percentages, currency, participant_ids)
+            share_amounts = SplitCalculator.calculate_percentage_split(
+                amount, percentages, currency, participant_ids
+            )
         elif split_type == ExpenseSplitType.CUSTOM:
             shares = split_data.get("shares", [])
-            share_amounts = SplitCalculator.calculate_custom_split(amount, shares, currency, participant_ids)
+            share_amounts = SplitCalculator.calculate_custom_split(
+                amount, shares, currency, participant_ids
+            )
         else:
             share_amounts = [amount / len(participants)] * len(participants)
     except Exception as e:

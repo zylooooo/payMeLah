@@ -104,17 +104,17 @@ describe('detail copy', () => {
     expect(splitHeading('equal', 4)).toBe('Split equally · 4 people')
     expect(splitHeading('custom', 1)).toBe('Split by shares · 1 person')
   })
-  test('permissionNote follows the service rule: creator or payer', () => {
+  test('permissionNote follows the service rule: creator, payer or a group admin', () => {
     expect(permissionNote(detail())).toBeNull()
     expect(permissionNote(detail({ can_edit: false })))
       .toBe('This can’t be edited any more: someone’s settled up or left the group. You can still delete it.')
     const ro = { can_edit: false, can_delete: false }
-    expect(permissionNote(detail({ ...ro, payer: MEI, created_by: MEI }))).toBe('Only Mei (who added this) can edit or delete it.')
+    expect(permissionNote(detail({ ...ro, payer: MEI, created_by: MEI }))).toBe('Only Mei (who added this) or a group admin can edit or delete it.')
     expect(permissionNote(detail({ ...ro, payer: JUN, created_by: MEI })))
-      .toBe('Only Mei (who added this) or Jun (who paid) can edit or delete it.')
-    expect(permissionNote(detail({ ...ro, payer: MEI, created_by: null }))).toBe('Only Mei (who paid) can edit or delete it.')
+      .toBe('Only Mei (who added this), Jun (who paid) or a group admin can edit or delete it.')
+    expect(permissionNote(detail({ ...ro, payer: MEI, created_by: null }))).toBe('Only Mei (who paid) or a group admin can edit or delete it.')
     expect(permissionNote(detail({ ...ro, payer: null, created_by: null })))
-      .toBe('Only the person who added or paid for this can edit or delete it.')
+      .toBe('Only the person who added or paid for this, or a group admin, can edit or delete it.')
   })
   test('metaLine', () => {
     expect(metaLine(detail(), ME, NOW)).toBe('Accommodation · added by you · 23 Sep')

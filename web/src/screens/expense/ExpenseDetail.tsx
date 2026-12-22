@@ -12,7 +12,7 @@ import { SectionHeader } from '../../components/SectionHeader'
 import type { Schemas } from '../../lib/api'
 import { TONE_CLASS, conversionLine, convertedAmount, metaLine, participantLine, permissionNote, splitHeading } from '../../lib/expenseView'
 import { formatMoney } from '../../lib/money'
-import { isNotFound } from '../../lib/notFound'
+import { isNotFound, loadError } from '../../lib/notFound'
 import { useBackButton } from '../../lib/telegram'
 import { useMe } from '../home/queries'
 import { DeleteExpenseDialog } from './DeleteExpenseDialog'
@@ -29,7 +29,7 @@ export function ExpenseDetail() {
   useBackButton(expense.data ? `/groups/${expense.data.group_id}` : '/')
 
   if (!valid || isNotFound(expense.error)) return <NotFoundView subject="expense" />
-  const error = expense.error ?? me.error
+  const error = loadError(expense, me)
   if (error) {
     return (
       <QueryErrorView

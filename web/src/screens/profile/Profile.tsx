@@ -20,6 +20,7 @@ import { IconTile, Row } from '../../components/SettingsRow'
 import { Sheet } from '../../components/Sheet'
 import { Toggle } from '../../components/Toggle'
 import { client, type Schemas, unwrap } from '../../lib/api'
+import { loadError } from '../../lib/notFound'
 import { qk } from '../../lib/queryKeys'
 import { type Appearance, haptic, openLink, setAppearance, useAppearance, useBackButton } from '../../lib/telegram'
 import { useMe } from '../home/queries'
@@ -82,8 +83,9 @@ export function Profile() {
     onError: () => haptic.notify('error'),
   })
 
-  if (me.isPending) return <LoadingView />
-  if (me.isError) return <QueryErrorView error={me.error} onRetry={() => void me.refetch()} subject="your profile" />
+  const failed = loadError(me)
+  if (failed) return <QueryErrorView error={failed} onRetry={() => void me.refetch()} subject="your profile" />
+  if (!me.data) return <LoadingView />
   const u = me.data
 
   // While a save is in flight show the pending value; a failed save then reverts on its own.

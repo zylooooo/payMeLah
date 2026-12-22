@@ -3,15 +3,15 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from api.schemas.common import AmountIn, CurrencyCode, Money, StrictModel, UserRef
+from api.schemas.common import AmountIn, CurrencyCode, Money, StrictModel, UserId, UserRef
 from services.payment_service import PaymentService
 
 
 class PaymentIn(StrictModel):
     """Figma 13. The caller must be one of the two (enforced by PaymentService)."""
 
-    from_user_id: int
-    to_user_id: int
+    from_user_id: UserId
+    to_user_id: UserId
     amount: AmountIn
     currency: CurrencyCode
 

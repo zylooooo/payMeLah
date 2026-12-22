@@ -85,7 +85,7 @@ test('saveErrorCopy', () => {
   expect(saveErrorCopy(new ApiError(409, 'conflict', 'This group is archived. Unarchive it to add expenses.'))).toBe('This group is archived. Unarchive it to add expenses.')
   expect(saveErrorCopy(new ApiError(401, 'session_expired', 'x'))).toBe('Your session expired. Close and reopen the app.')
   expect(saveErrorCopy(new ApiError(401, 'unauthorized', 'x'))).not.toMatch(/expired/)
-  expect(saveErrorCopy(new ApiError(403, 'forbidden', 'x'))).toBe('Only the person who added or paid for this can edit it.')
+  expect(saveErrorCopy(new ApiError(403, 'forbidden', 'x'))).toBe('Only the person who added or paid for this, or a group admin, can edit it.')
   expect(saveErrorCopy(new ApiError(404, 'not_found', 'x'))).toBe('This group or expense isn’t there any more.')
   expect(saveErrorCopy(new ApiError(422, 'validation', 'x'))).toBe('Something doesn’t add up. Check the amount and the split, then try again.')
   expect(saveErrorCopy(new TypeError('Failed to fetch'))).toBe('Couldn’t save. Check your connection and try again.')

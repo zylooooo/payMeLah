@@ -239,7 +239,9 @@ async def test_update_expense_missing_404_same_as_foreign():
     [
         (ExpenseNotEditableException("Cannot modify: someone settled"), 409, "conflict"),
         (
-            UnauthorizedActionException("You can only modify expenses you created or paid for."),
+            UnauthorizedActionException(
+                "Only the person who added or paid for this, or a group admin, can change it."
+            ),
             403,
             "forbidden",
         ),

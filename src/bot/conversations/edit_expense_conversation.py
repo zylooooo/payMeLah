@@ -14,6 +14,7 @@ from telegram.ext import (
 
 from bot.keyboards import ExpenseKeyboard
 from bot.utils import get_display_name, h
+from bot.utils.keyboard_owner import reject_non_owner, remember_owner
 from infrastructure import get_db
 from models import CATEGORY_DISPLAY, ExpenseCategory, ExpenseSplitType
 from services import ExpenseService, GroupService, SplitCalculator
@@ -91,7 +92,7 @@ def _format_category_label(v) -> str:
     try:
         return CATEGORY_DISPLAY[ExpenseCategory(v)]
     except (ValueError, KeyError):
-        return str(v)
+        return h(str(v))
 
 
 # ===================================================================================
@@ -159,6 +160,8 @@ async def start_edit_expense(update: Update, context: ContextTypes.DEFAULT_TYPE)
     Called from expense details view when user clicks Edit button.
     """
     query = update.callback_query
+    if await reject_non_owner(update, context):
+        return ConversationHandler.END
     await query.answer()
 
     telegram_user = update.effective_user
@@ -441,7 +444,9 @@ async def _prompt_edit_amount(update: Update, context: ContextTypes.DEFAULT_TYPE
     current = _get_effective_value(context, "amount")
     currency = _get_effective_value(context, "currency")
 
-    message = f"<b>Edit Amount</b>\n\nCurrent: {currency} {current}\n\nEnter new amount:{SVC_TAX_TIP}"
+    message = (
+        f"<b>Edit Amount</b>\n\nCurrent: {currency} {current}\n\nEnter new amount:{SVC_TAX_TIP}"
+    )
     keyboard = ExpenseKeyboard.get_field_navigation_keyboard(
         ExpenseKeyboard.FIELD_AMOUNT, back_action=ExpenseKeyboard.ACTION_BACK_TO_EDIT
     )
@@ -787,7 +792,7 @@ async def _prompt_edit_category(update: Update, context: ContextTypes.DEFAULT_TY
         try:
             current_label = CATEGORY_DISPLAY[ExpenseCategory(current_val)]
         except (ValueError, KeyError):
-            current_label = current_val
+            current_label = h(current_val)
     else:
         current_label = "None"
 
@@ -815,7 +820,10 @@ async def handle_edit_category(update: Update, context: ContextTypes.DEFAULT_TYP
         return await _show_edit_menu(update, context)
     if action == ExpenseKeyboard.ACTION_SKIP:
         return await _show_edit_menu(update, context)
-    if action == ExpenseKeyboard.ACTION_SELECT_CATEGORY:
+    if action == ExpenseKeyboard.ACTION_SELECT_CATEGORY and data in [
+        "none",
+        *(c.value for c in ExpenseCategory),
+    ]:
         if data == "none":
             context.user_data["edit_changes"]["category"] = None
         else:
@@ -887,7 +895,9 @@ def _exact_amounts_check_completion(context, values_list):
 
 def _exact_amounts_mismatch_keyboard(context, values_list):
     amount = Decimal(str(_get_effective_value(context, "amount")))
-    return exact_mismatch_keyboard(sum(values_list), amount, _get_effective_value(context, "currency"))
+    return exact_mismatch_keyboard(
+        sum(values_list), amount, _get_effective_value(context, "currency")
+    )
 
 
 async def _exact_amounts_on_complete(update, context, values_list):
@@ -898,7 +908,9 @@ async def _exact_amounts_on_complete(update, context, values_list):
 
 async def _exact_amounts_on_spread(update, context, values_list):
     spread = spread_values(
-        values_list, _get_effective_value(context, "amount"), _get_effective_value(context, "currency")
+        values_list,
+        _get_effective_value(context, "amount"),
+        _get_effective_value(context, "currency"),
     )
     if spread is None:
         return EditExpenseStates.ENTER_EXACT_AMOUNTS
@@ -1280,6 +1292,7 @@ async def _save_expense(update: Update, context: ContextTypes.DEFAULT_TYPE) -> i
                 ]
             ]
         )
+        remember_owner(context, query.message.message_id, telegram_user.id)
         await query.edit_message_text(
             "<b>Expense updated!</b>\n\nYour changes have been saved.",
             parse_mode="HTML",
@@ -1333,9 +1346,11 @@ async def cancel_edit(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int
     message = "Edit cancelled. No changes were saved."
     if update.callback_query:
         await update.callback_query.edit_message_text(message, reply_markup=keyboard)
+        message_id = update.callback_query.message.message_id
     else:
         await _cleanup_previous_keyboard(update, context)
-        await update.message.reply_text(message, reply_markup=keyboard)
+        message_id = (await update.message.reply_text(message, reply_markup=keyboard)).message_id
+    remember_owner(context, message_id, update.effective_user.id)
 
     return ConversationHandler.END
 

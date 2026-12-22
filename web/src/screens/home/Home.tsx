@@ -10,6 +10,7 @@ import { useState } from 'react'
 import { Link, useLocation } from 'wouter'
 import type { Schemas } from '../../lib/api'
 import { formatMoney, moneyTone, sumMoney } from '../../lib/money'
+import { loadError } from '../../lib/notFound'
 import { useBackButton, useMainButton, useSecondaryButton } from '../../lib/telegram'
 import { byDay, shortDate } from '../../lib/time'
 import { ActivityRow } from './ActivityRow'
@@ -148,7 +149,7 @@ export function Home() {
   const me = useMe()
   const groups = useGroups(false)
   const activity = useActivity()
-  const failed = me.error ?? groups.error ?? activity.error
+  const failed = loadError(me, groups, activity)
   const [, navigate] = useLocation()
   const [picking, setPicking] = useState(false)
   // Only once everything loaded: QueryErrorView owns the MainButton ("Try again") on error, and

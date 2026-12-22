@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -16,6 +17,10 @@ _API_BASE = "https://open.er-api.com/v6/latest"
 
 # In-memory rate cache: {base_currency: {'rates': {target: float, ...}, 'fetched_at': datetime}}
 _rate_cache: Dict[str, dict] = {}
+# A failed base is not retried for this long, so an outage doesn't queue every write on a timeout.
+_FAILURE_TTL = timedelta(seconds=60)
+_failures: Dict[str, tuple[str, datetime]] = {}  # base → (error text, failed at)
+_locks: Dict[str, asyncio.Lock] = {}  # one fetch per base at a time
 
 
 class CurrencyService:
@@ -80,17 +85,24 @@ class CurrencyService:
     @classmethod
     async def _get_rates_for_base(cls, base: str) -> dict:
         """Return rates for the given base currency, using cache when fresh."""
-        cached = _rate_cache.get(base)
-        if cached:
-            age = datetime.now(timezone.utc) - cached["fetched_at"]
-            if age < _CACHE_TTL:
+        async with _locks.setdefault(base, asyncio.Lock()):
+            cached = _rate_cache.get(base)
+            if cached and datetime.now(timezone.utc) - cached["fetched_at"] < _CACHE_TTL:
                 logger.debug(f"Cache hit for base currency {base}")
                 return cached["rates"]
 
-        logger.info(f"Fetching exchange rates for base currency {base}")
-        rates = await cls._fetch_rates(base)
-        _rate_cache[base] = {"rates": rates, "fetched_at": datetime.now(timezone.utc)}
-        return rates
+            failed = _failures.get(base)
+            if failed and datetime.now(timezone.utc) - failed[1] < _FAILURE_TTL:
+                raise ValueError(failed[0])
+
+            logger.info(f"Fetching exchange rates for base currency {base}")
+            try:
+                rates = await cls._fetch_rates(base)
+            except ValueError as e:  # includes a body that isn't JSON
+                _failures[base] = (str(e), datetime.now(timezone.utc))
+                raise
+            _rate_cache[base] = {"rates": rates, "fetched_at": datetime.now(timezone.utc)}
+            return rates
 
     @classmethod
     async def _fetch_rates(cls, base: str) -> dict:
@@ -104,10 +116,15 @@ class CurrencyService:
                     )
                 response.raise_for_status()
                 data = response.json()
-                if data.get("result") != "success":
-                    error_type = data.get("error-type", "unknown")
-                    raise ValueError(f"Exchange rate API error for {base}: {error_type}")
-                return data.get("rates", {})
+                if not isinstance(data, dict) or data.get("result") != "success":
+                    error_type = data.get("error-type") if isinstance(data, dict) else None
+                    raise ValueError(
+                        f"Exchange rate API error for {base}: {error_type or 'unknown'}"
+                    )
+                rates = data.get("rates")
+                if not isinstance(rates, dict) or not rates:
+                    raise ValueError(f"Exchange rate API sent no rates for {base}")
+                return rates
         except httpx.HTTPStatusError as e:
             logger.error(f"HTTP error fetching rates for {base}: {e}")
             raise ValueError(
@@ -121,3 +138,5 @@ class CurrencyService:
     def clear_cache(cls) -> None:
         """Clear the in-memory rate cache (useful for testing)."""
         _rate_cache.clear()
+        _failures.clear()
+        _locks.clear()

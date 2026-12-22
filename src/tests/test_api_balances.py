@@ -315,3 +315,11 @@ async def test_create_nudge_non_member_404():
             r = await c.post("/api/groups/12/nudges", json={"user_id": 1002})
     assert r.status_code == 404
     send.assert_not_awaited()
+
+
+async def test_giant_user_id_is_422():
+    with as_member(GroupMemberRole.MEMBER), patch(SEND, AsyncMock()) as send:
+        async with api_client(USER) as c:
+            r = await c.post("/api/groups/12/nudges", json={"user_id": 10**30})
+    assert r.status_code == 422
+    send.assert_not_awaited()

@@ -242,3 +242,21 @@ test('opening a group from Home shows its header at once, before the detail load
   await expect(page.getByText('5 members')).toBeVisible()
   await expect(page.getByRole('status', { name: 'Loading' })).toBeVisible()
 })
+
+test('a failed background refresh keeps the loaded groups on screen', async ({ page }) => {
+  await page.clock.install()
+  const app = await openApp(page, { api: homeApi() })
+  const card = page.getByTestId('group-card').filter({ hasText: 'Bali Trip' })
+  await expect(card).toBeVisible()
+
+  app.setApi('GET /api/me', { status: 500, body: { error: { code: 'internal', message: 'down', details: null } } })
+  await page.clock.fastForward('00:31') // past staleTime, so coming back to the app refetches
+  let failures = 0
+  page.on('response', (r) => void (r.url().endsWith('/api/me') && r.status() === 500 && failures++))
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+  await expect.poll(() => failures).toBe(2) // the call and its one retry
+  await page.waitForTimeout(200) // let the failed result reach the screen
+
+  await expect(card).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Alamak, something broke' })).toHaveCount(0)
+})

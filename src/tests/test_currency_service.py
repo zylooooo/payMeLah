@@ -3,13 +3,21 @@ Unit tests for CurrencyService.
 All HTTP calls are mocked — no real network requests are made.
 """
 
+import asyncio
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import httpx
 import pytest
 
-from services.currency_service import _CACHE_TTL, CurrencyService, _rate_cache
+from services.currency_service import (
+    _CACHE_TTL,
+    _FAILURE_TTL,
+    CurrencyService,
+    _failures,
+    _rate_cache,
+)
 from shared import ExchangeRateUnavailableException
 
 
@@ -128,7 +136,9 @@ class TestDescribeConversion:
         assert out["rate"] == Decimal("0.000085")
 
     def test_non_positive_rate_returns_none(self):
-        assert CurrencyService.describe_conversion(Decimal("5.00"), Decimal("0"), "IDR", "SGD") is None
+        assert (
+            CurrencyService.describe_conversion(Decimal("5.00"), Decimal("0"), "IDR", "SGD") is None
+        )
 
 
 class TestErrors:
@@ -145,6 +155,77 @@ class TestErrors:
             await CurrencyService.get_rate("sgd", "usd")
 
         assert str(exc.value) == (
-            "Couldn't get the SGD → USD exchange rate right now. "
-            "Please try again in a few minutes."
+            "Couldn't get the SGD → USD exchange rate right now. Please try again in a few minutes."
         )
+
+
+class TestFailuresAndConcurrency:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "outcome",
+        [
+            {"return_value": MagicMock(status_code=429)},
+            {"side_effect": httpx.ReadTimeout("slow")},
+            {"return_value": _mock_http_response({})},  # "success" with no rates
+            {"return_value": MagicMock(status_code=200, **{"json.side_effect": ValueError("x")})},
+        ],
+        ids=["429", "timeout", "no-rates", "not-json"],
+    )
+    async def test_failed_rate_is_cached_60s(self, outcome):
+        fetch = AsyncMock(**outcome)
+        with patch("services.currency_service.httpx.AsyncClient.get", fetch):
+            errors = []
+            for _ in range(2):
+                with pytest.raises(ExchangeRateUnavailableException) as exc:
+                    await CurrencyService.get_rate("SGD", "USD")
+                errors.append((str(exc.value), str(exc.value.__cause__)))
+        assert fetch.await_count == 1
+        assert errors[0] == errors[1]
+
+    @pytest.mark.asyncio
+    async def test_rate_recovers_after_failure_ttl(self):
+        fetch = AsyncMock(side_effect=[httpx.ConnectError("down"), _mock_http_response({"USD": 1})])
+        with patch("services.currency_service.httpx.AsyncClient.get", fetch):
+            with pytest.raises(ExchangeRateUnavailableException):
+                await CurrencyService.get_rate("SGD", "USD")
+            error, at = _failures["SGD"]
+            _failures["SGD"] = (error, at - _FAILURE_TTL)
+            assert await CurrencyService.get_rate("SGD", "USD") == Decimal("1")
+
+    @pytest.mark.asyncio
+    async def test_unknown_target_does_not_block_the_base(self):
+        fetch = AsyncMock(return_value=_mock_http_response({"USD": 0.74}))
+        with patch("services.currency_service.httpx.AsyncClient.get", fetch):
+            with pytest.raises(ExchangeRateUnavailableException):
+                await CurrencyService.get_rate("SGD", "XYZ")
+            assert await CurrencyService.get_rate("SGD", "USD") == Decimal("0.74")
+        assert not _failures
+
+    @pytest.mark.asyncio
+    async def test_parallel_lookups_make_one_call(self):
+        release = asyncio.Event()
+        calls = []
+
+        async def fetch(base):
+            calls.append(base)
+            await release.wait()
+            return {"USD": 0.74}
+
+        with patch.object(CurrencyService, "_fetch_rates", fetch):
+            tasks = [asyncio.create_task(CurrencyService.get_rate("SGD", "USD")) for _ in range(5)]
+            await asyncio.sleep(0)
+            release.set()
+            assert await asyncio.gather(*tasks) == [Decimal("0.74")] * 5
+        assert calls == ["SGD"]
+
+    @pytest.mark.asyncio
+    async def test_cancelled_fetch_releases_the_lock(self):
+        async def hang(base):
+            await asyncio.Event().wait()
+
+        with patch.object(CurrencyService, "_fetch_rates", hang):
+            task = asyncio.create_task(CurrencyService.get_rate("SGD", "USD"))
+            await asyncio.sleep(0)
+            task.cancel()
+        with patch.object(CurrencyService, "_fetch_rates", AsyncMock(return_value={"USD": 1})):
+            assert await asyncio.wait_for(CurrencyService.get_rate("SGD", "USD"), 1) == Decimal("1")

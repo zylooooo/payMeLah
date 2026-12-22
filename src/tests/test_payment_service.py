@@ -5,11 +5,12 @@ Tests validation rules and authorization without a real database.
 
 from datetime import datetime, timezone
 from decimal import Decimal
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest
 
 from services.currency_service import CurrencyService
+from services.group_service import GroupService
 from services.payment_service import PaymentService
 from shared import (
     DuplicatePaymentException,
@@ -48,6 +49,15 @@ def _make_payment_mock(
     return p
 
 
+@pytest.fixture(autouse=True)
+def lock_group():
+    """The locked group row; its currency is CURRENCY unless a test changes it."""
+    with patch.object(
+        GroupService, "lock_group", AsyncMock(return_value=MagicMock(default_currency=CURRENCY))
+    ) as lock:
+        yield lock
+
+
 def _make_db(payer_member=None, recipient_member=None) -> AsyncMock:
     """
     Build a mock DB for record_payment tests.
@@ -59,7 +69,7 @@ def _make_db(payer_member=None, recipient_member=None) -> AsyncMock:
     db = AsyncMock()
 
     no_dup_result = MagicMock()
-    no_dup_result.scalar_one_or_none.return_value = None  # no duplicate payment
+    no_dup_result.scalars.return_value.first.return_value = None  # no duplicate payment
 
     payer_result = MagicMock()
     payer_result.scalar_one_or_none.return_value = payer_member
@@ -85,7 +95,7 @@ class TestRecordPayment:
         db.refresh = AsyncMock(return_value=None)
 
         result = await PaymentService.record_payment(
-            db, GROUP_ID, PAYER_ID, RECIPIENT_ID, Decimal("50.00"), CURRENCY
+            db, GROUP_ID, PAYER_ID, RECIPIENT_ID, Decimal("50.00"), CURRENCY, recorded_by=PAYER_ID
         )
 
         db.add.assert_called_once()
@@ -93,7 +103,8 @@ class TestRecordPayment:
         assert result["from_user_id"] == PAYER_ID
 
     @pytest.mark.asyncio
-    async def test_records_payment_locks_rate(self):
+    async def test_records_payment_locks_rate(self, lock_group):
+        lock_group.return_value.default_currency = "MYR"
         db = _make_db(
             payer_member=_make_member_mock(PAYER_ID),
             recipient_member=_make_member_mock(RECIPIENT_ID),
@@ -103,9 +114,10 @@ class TestRecordPayment:
         get_rate = AsyncMock(return_value=Decimal("3.26"))
         with patch.object(CurrencyService, "get_rate", get_rate):
             await PaymentService.record_payment(
-                db, GROUP_ID, PAYER_ID, RECIPIENT_ID, Decimal("50.00"), "SGD"
+                db, GROUP_ID, PAYER_ID, RECIPIENT_ID, Decimal("50.00"), "SGD", recorded_by=PAYER_ID
             )
-        get_rate.assert_awaited_once_with("SGD", "MYR")
+        # once to warm the cache before the lock, once under it
+        assert get_rate.await_args_list == [call("SGD", "MYR")] * 2
         assert db.add.call_args.args[0].exchange_rate == Decimal("3.26")
 
     @pytest.mark.asyncio
@@ -119,10 +131,49 @@ class TestRecordPayment:
         with patch.object(CurrencyService, "get_rate", get_rate):
             with pytest.raises(ExchangeRateUnavailableException):
                 await PaymentService.record_payment(
-                    db, GROUP_ID, PAYER_ID, RECIPIENT_ID, Decimal("50.00"), "SGD"
+                    db,
+                    GROUP_ID,
+                    PAYER_ID,
+                    RECIPIENT_ID,
+                    Decimal("50.00"),
+                    "SGD",
+                    recorded_by=PAYER_ID,
                 )
         db.add.assert_not_called()
         db.commit.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_locks_group_after_rate_and_before_duplicate_check(self, lock_group):
+        db = _make_db(
+            payer_member=_make_member_mock(PAYER_ID),
+            recipient_member=_make_member_mock(RECIPIENT_ID),
+        )
+        order = []
+        results = iter(db.execute.side_effect)
+        db.execute.side_effect = lambda *_: order.append("query") or next(results)
+        lock_group.side_effect = lambda *_: (
+            order.append("lock") or MagicMock(default_currency=CURRENCY)
+        )
+        get_rate = AsyncMock(side_effect=lambda *_: order.append("rate") or Decimal("1"))
+        with patch.object(CurrencyService, "get_rate", get_rate):
+            await PaymentService.record_payment(
+                db,
+                GROUP_ID,
+                PAYER_ID,
+                RECIPIENT_ID,
+                Decimal("50.00"),
+                CURRENCY,
+                recorded_by=PAYER_ID,
+            )
+        assert order[:3] == ["rate", "lock", "query"]
+        lock_group.assert_awaited_once_with(db, GROUP_ID)  # exclusive, not share=True
+
+    @pytest.mark.asyncio
+    async def test_recorded_by_is_required(self):
+        with pytest.raises(TypeError, match="recorded_by"):
+            await PaymentService.record_payment(
+                AsyncMock(), GROUP_ID, PAYER_ID, RECIPIENT_ID, Decimal("10.00"), CURRENCY
+            )
 
     @pytest.mark.asyncio
     async def test_raises_if_paying_self(self):
@@ -130,7 +181,7 @@ class TestRecordPayment:
         db = AsyncMock()
         with pytest.raises(ValueError, match="yourself"):
             await PaymentService.record_payment(
-                db, GROUP_ID, PAYER_ID, PAYER_ID, Decimal("10.00"), CURRENCY
+                db, GROUP_ID, PAYER_ID, PAYER_ID, Decimal("10.00"), CURRENCY, recorded_by=PAYER_ID
             )
         db.execute.assert_not_called()
 
@@ -140,7 +191,13 @@ class TestRecordPayment:
         db = AsyncMock()
         with pytest.raises(ValueError, match="greater than zero"):
             await PaymentService.record_payment(
-                db, GROUP_ID, PAYER_ID, RECIPIENT_ID, Decimal("0.00"), CURRENCY
+                db,
+                GROUP_ID,
+                PAYER_ID,
+                RECIPIENT_ID,
+                Decimal("0.00"),
+                CURRENCY,
+                recorded_by=PAYER_ID,
             )
         db.execute.assert_not_called()
 
@@ -149,7 +206,13 @@ class TestRecordPayment:
         db = AsyncMock()
         with pytest.raises(ValueError, match="greater than zero"):
             await PaymentService.record_payment(
-                db, GROUP_ID, PAYER_ID, RECIPIENT_ID, Decimal("-5.00"), CURRENCY
+                db,
+                GROUP_ID,
+                PAYER_ID,
+                RECIPIENT_ID,
+                Decimal("-5.00"),
+                CURRENCY,
+                recorded_by=PAYER_ID,
             )
 
     @pytest.mark.asyncio
@@ -158,7 +221,13 @@ class TestRecordPayment:
         db = _make_db(payer_member=None, recipient_member=_make_member_mock(RECIPIENT_ID))
         with pytest.raises(GroupMemberNotFoundException, match=str(PAYER_ID)):
             await PaymentService.record_payment(
-                db, GROUP_ID, PAYER_ID, RECIPIENT_ID, Decimal("20.00"), CURRENCY
+                db,
+                GROUP_ID,
+                PAYER_ID,
+                RECIPIENT_ID,
+                Decimal("20.00"),
+                CURRENCY,
+                recorded_by=PAYER_ID,
             )
         db.commit.assert_not_awaited()
 
@@ -168,7 +237,13 @@ class TestRecordPayment:
         db = _make_db(payer_member=_make_member_mock(PAYER_ID), recipient_member=None)
         with pytest.raises(GroupMemberNotFoundException, match=str(RECIPIENT_ID)):
             await PaymentService.record_payment(
-                db, GROUP_ID, PAYER_ID, RECIPIENT_ID, Decimal("20.00"), CURRENCY
+                db,
+                GROUP_ID,
+                PAYER_ID,
+                RECIPIENT_ID,
+                Decimal("20.00"),
+                CURRENCY,
+                recorded_by=PAYER_ID,
             )
         db.commit.assert_not_awaited()
 
@@ -176,21 +251,28 @@ class TestRecordPayment:
         db = AsyncMock()
         with pytest.raises(PaymentValidationException, match="yourself"):
             await PaymentService.record_payment(
-                db, GROUP_ID, PAYER_ID, PAYER_ID, Decimal("10.00"), CURRENCY
+                db, GROUP_ID, PAYER_ID, PAYER_ID, Decimal("10.00"), CURRENCY, recorded_by=PAYER_ID
             )
 
     async def test_duplicate_is_a_duplicate_payment_error(self):
         db = AsyncMock()
+        db.scalar.return_value = CURRENCY
         dup = MagicMock()
-        dup.scalar_one_or_none.return_value = _make_payment_mock(9, PAYER_ID)
+        dup.scalars.return_value.first.return_value = _make_payment_mock(9, PAYER_ID)
         db.execute.return_value = dup
         with pytest.raises(DuplicatePaymentException, match="identical payment"):
             await PaymentService.record_payment(
-                db, GROUP_ID, PAYER_ID, RECIPIENT_ID, Decimal("10.00"), CURRENCY
+                db,
+                GROUP_ID,
+                PAYER_ID,
+                RECIPIENT_ID,
+                Decimal("10.00"),
+                CURRENCY,
+                recorded_by=PAYER_ID,
             )
         db.commit.assert_not_awaited()
 
-    async def test_recorder_must_be_payer_or_recipient(self):
+    async def test_third_party_cannot_record(self):
         db = AsyncMock()
         with pytest.raises(UnauthorizedActionException, match="made or received"):
             await PaymentService.record_payment(

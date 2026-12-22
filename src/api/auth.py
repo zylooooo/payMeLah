@@ -57,7 +57,7 @@ def validate_init_data(raw: str, bot_token: str, max_age: int, now: float | None
     # Also reject future dates (60s clock-skew allowance), or a far-future auth_date never expires.
     age = (time.time() if now is None else now) - auth_date
     if age > max_age:  # hash already verified above, so this is no oracle for forged data
-        raise InitDataExpiredError("expired")
+        raise InitDataExpiredError(f"expired ({int(age // 3600)}h old)")
     if age < -60:
         raise InitDataError("future auth_date")
     data["user"] = user

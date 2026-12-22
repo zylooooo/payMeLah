@@ -46,7 +46,7 @@ for (const theme of ['light', 'dark'] as const) {
     test('someone else’s expense is read-only (09)', async ({ page }) => {
       await openApp(page, { path: '/expenses/8', theme, api: { 'GET /api/me': me(), 'GET /api/expenses/8': READ_ONLY } })
 
-      await expect(page.getByText('Only Mei (who added this) can edit or delete it.')).toBeVisible()
+      await expect(page.getByText('Only Mei (who added this) or a group admin can edit or delete it.')).toBeVisible()
       await expect(page.getByRole('link', { name: 'Edit' })).toHaveCount(0)
       await expect(page.getByRole('button', { name: 'Delete' })).toHaveCount(0)
       await expect(page.getByText(/^≈/)).toHaveCount(0)

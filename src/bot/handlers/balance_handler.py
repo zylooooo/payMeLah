@@ -14,6 +14,7 @@ from bot.utils import (
     rate_limit,
     validate_chat_type,
 )
+from bot.utils.keyboard_owner import reject_non_owner, remember_owner
 from bot.utils.nudge import NotOwed, NudgeCooldown, NudgeUndeliverable, send_nudge, short_name
 from infrastructure import get_db
 from services import GroupService, UserService
@@ -133,7 +134,7 @@ async def balances_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
                         update, context, user_groups[0]["id"], telegram_user.id, simplify=simplify
                     )
                     if sent:
-                        context.chat_data[f"kbd_owner_{sent.message_id}"] = telegram_user.id
+                        remember_owner(context, sent.message_id, telegram_user.id)
                 else:
                     # Multiple groups — store per-user and track chat for re-fetch
                     context.user_data["balance_groups"] = user_groups
@@ -149,7 +150,7 @@ async def balances_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
                         message, parse_mode="HTML", reply_markup=keyboard
                     )
                     # Track who owns this keyboard so other group members can't hijack it
-                    context.chat_data[f"kbd_owner_{sent.message_id}"] = telegram_user.id
+                    remember_owner(context, sent.message_id, telegram_user.id)
         except Exception as e:
             logger.error(f"Error in balances command: {e}", exc_info=True)
             await update.message.reply_text(ERROR_MSG)
@@ -302,11 +303,8 @@ async def handle_balance_callback(update: Update, context: ContextTypes.DEFAULT_
     is_private = chat_type == "private"
 
     # In group chats, only the user who triggered the command can interact with the keyboard
-    if not is_private:
-        owner_id = context.chat_data.get(f"kbd_owner_{query.message.message_id}")
-        if owner_id is not None and owner_id != telegram_user.id:
-            await query.answer("This is not your interaction.", show_alert=True)
-            return
+    if await reject_non_owner(update, context):
+        return
 
     action, data = BalanceKeyboard.extract_callback_info(query.data)
 
