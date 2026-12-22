@@ -7,11 +7,14 @@ from decimal import Decimal
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from sqlalchemy.dialects import postgresql
+from sqlalchemy.exc import IntegrityError
 
 from models import GroupMemberRole
 from services.group_service import GroupService
 from shared import (
     ExchangeRateUnavailableException,
+    GroupMemberAlreadyExistsException,
     GroupMemberNotFoundException,
     OutstandingBalanceException,
     UnauthorizedActionException,
@@ -48,6 +51,11 @@ GROUP_ID = 1
 
 
 class TestUpdateMemberRole:
+    @pytest.fixture(autouse=True)
+    def _no_lock(self):
+        with patch.object(GroupService, "lock_group", new_callable=AsyncMock):
+            yield
+
     @pytest.mark.asyncio
     @patch.object(GroupService, "get_member_role", new_callable=AsyncMock)
     async def test_owner_promotes_member_to_admin(self, mock_get_role):
@@ -437,3 +445,116 @@ class TestMemberActions:
     )
     def test_matrix(self, viewer, target, expected):
         assert GroupService.member_actions(viewer, target) == expected
+
+
+def _recording_db(log: list, *results) -> AsyncMock:
+    """Session that logs SQL, flushes and commits, returning `results` one per execute()."""
+    db = AsyncMock()
+    queue = list(results)
+
+    def execute(stmt, *a, **k):
+        log.append(stmt)
+        return queue.pop(0)
+
+    db.execute.side_effect = execute
+    return db
+
+
+def _one(value) -> MagicMock:
+    result = MagicMock()
+    result.scalar_one_or_none.return_value = value
+    return result
+
+
+def _assert_group_locked_first(log: list) -> None:
+    sql = str(log[0].compile(dialect=postgresql.dialect()))
+    assert "FROM groups" in sql and sql.rstrip().endswith("FOR UPDATE")
+    assert log[0].get_execution_options()["populate_existing"] is True
+    for stmt in log[1:]:
+        assert stmt.get_execution_options()["populate_existing"] is True
+
+
+class TestGroupLocking:
+    @pytest.mark.asyncio
+    async def test_transfer_locks_group_before_reading_roles(self):
+        owner = _make_member_mock(GroupMemberRole.OWNER, OWNER_ID)
+        member = _make_member_mock(GroupMemberRole.MEMBER, MEMBER_ID)
+        members = MagicMock()
+        members.scalars.return_value.all.return_value = [owner, member]
+        log = []
+        db = _recording_db(log, _one(MagicMock()), members)
+
+        await GroupService.transfer_ownership(db, GROUP_ID, MEMBER_ID, OWNER_ID)
+
+        _assert_group_locked_first(log)
+        assert len(log) == 2
+
+    @pytest.mark.asyncio
+    async def test_transfer_demotes_before_promoting(self):
+        owner = _make_member_mock(GroupMemberRole.OWNER, OWNER_ID)
+        member = _make_member_mock(GroupMemberRole.MEMBER, MEMBER_ID)
+        db = _make_db_members(owner, member)
+        at_flush = []
+        db.flush.side_effect = lambda: at_flush.append((owner.role, member.role))
+
+        await GroupService.transfer_ownership(db, GROUP_ID, MEMBER_ID, OWNER_ID)
+
+        assert at_flush == [(GroupMemberRole.ADMIN, GroupMemberRole.MEMBER)]
+        assert member.role == GroupMemberRole.OWNER
+
+    @pytest.mark.asyncio
+    @patch.object(GroupService, "assert_settled", new_callable=AsyncMock)
+    async def test_leave_locks_group_first(self, mock_settled):
+        log = []
+        member = _make_member_mock(GroupMemberRole.MEMBER, MEMBER_ID)
+        db = _recording_db(log, _one(MagicMock()), _one(member))
+        mock_settled.side_effect = lambda *a: log_length.append(len(log))
+        log_length = []
+
+        await GroupService.leave_group(db, GROUP_ID, MEMBER_ID)
+
+        _assert_group_locked_first(log)
+        assert log_length == [2]  # balance check runs under the lock
+
+    @pytest.mark.asyncio
+    @patch.object(GroupService, "assert_settled", new_callable=AsyncMock)
+    async def test_remove_locks_group_first(self, mock_settled):
+        log = []
+        db = _recording_db(
+            log,
+            _one(MagicMock()),
+            _one(_make_member_mock(GroupMemberRole.OWNER, OWNER_ID)),
+            _one(_make_member_mock(GroupMemberRole.MEMBER, MEMBER_ID)),
+        )
+
+        await GroupService.remove_member(db, GROUP_ID, MEMBER_ID, OWNER_ID)
+
+        _assert_group_locked_first(log)
+        assert len(log) == 3
+        mock_settled.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    @patch("services.group_service.UserService.get_user_by_id", new_callable=AsyncMock)
+    @patch.object(GroupService, "is_member", new_callable=AsyncMock, return_value=False)
+    @patch.object(GroupService, "get_group_by_id", new_callable=AsyncMock)
+    async def test_join_duplicate_insert_is_already_member(self, mock_group, mock_is, mock_user):
+        db = AsyncMock()
+        db.add = MagicMock()
+        db.commit.side_effect = IntegrityError("insert", {}, Exception())
+
+        with pytest.raises(GroupMemberAlreadyExistsException):
+            await GroupService.join_group(db, GROUP_ID, {"id": MEMBER_ID}, [MEMBER_ID])
+        db.rollback.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_migrate_chat_moves_groups(self):
+        log = []
+        db = _recording_db(log, MagicMock(rowcount=2))
+
+        assert await GroupService.migrate_chat(db, -1, -100) == 2
+
+        compiled = log[0].compile(dialect=postgresql.dialect())
+        assert str(compiled).startswith("UPDATE groups SET telegram_chat_id=")
+        assert "updated_at=groups.updated_at" in str(compiled)
+        assert -1 in compiled.params.values() and -100 in compiled.params.values()
+        db.commit.assert_awaited_once()

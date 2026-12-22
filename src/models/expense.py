@@ -13,6 +13,7 @@ from sqlalchemy import (
     Numeric,
     String,
     Text,
+    UniqueConstraint,
 )
 from sqlalchemy.orm import relationship
 
@@ -160,6 +161,9 @@ class ExpenseParticipant(Base):
     """
 
     __tablename__ = "expense_participants"
+    __table_args__ = (
+        UniqueConstraint("expense_id", "user_id", name="uq_expense_participants_expense_user"),
+    )
 
     id = Column(Integer, primary_key=True, autoincrement=True, comment="Expense participant ID")
     expense_id = Column(

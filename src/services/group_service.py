@@ -4,6 +4,7 @@ from decimal import Decimal
 from typing import List, Optional
 
 from sqlalchemy import and_, func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -31,6 +32,40 @@ class GroupService:
     """
 
     BASE_SETTLE_TOLERANCE = Decimal("0.005")  # half a cent: what quantize-to-cents rounds away
+
+    @staticmethod
+    async def lock_group(db: AsyncSession, group_id: int, *, share: bool = False) -> Group:
+        """
+        Lock the group row (FOR UPDATE, or FOR SHARE with share=True) until the transaction
+        ends. Lock order everywhere: group row first, then expense row.
+
+        Raises:
+            GroupNotFoundException
+        """
+        result = await db.execute(
+            select(Group)
+            .where(Group.id == group_id)
+            .with_for_update(read=share)
+            # the API usually loaded this row already; without this the stale copy comes back
+            .execution_options(populate_existing=True)
+        )
+        group = result.scalar_one_or_none()
+        if not group:
+            raise GroupNotFoundException(f"Group {group_id} not found.")
+        return group
+
+    @staticmethod
+    async def migrate_chat(db: AsyncSession, old_chat_id: int, new_chat_id: int) -> int:
+        """Move every group of a Telegram chat to its new ID (supergroup upgrade). Returns the count."""
+        result = await db.execute(
+            update(Group)
+            .where(Group.telegram_chat_id == old_chat_id)
+            # keep updated_at: it stands in for the archive time
+            .values(telegram_chat_id=new_chat_id, updated_at=Group.updated_at)
+        )
+        await db.commit()
+        logger.info(f"Moved {result.rowcount} groups to a new chat ID")
+        return result.rowcount
 
     @staticmethod
     async def create_group(
@@ -138,7 +173,14 @@ class GroupService:
             joined_at=datetime.now(timezone.utc),
         )
         db.add(new_member)
-        await db.commit()
+        try:
+            await db.commit()
+        except IntegrityError:
+            # a parallel join got there first (uq_group_members_group_user)
+            await db.rollback()
+            raise GroupMemberAlreadyExistsException(
+                f"User {user_id} is already a member of group {group_id}."
+            ) from None
         await db.refresh(new_member)
         logger.info(f"User {user_id} joined group {group_id} successfully")
         return True
@@ -315,9 +357,9 @@ class GroupService:
             GroupMemberRole | None - The user's role in the group, or None if not a member.
         """
         result = await db.execute(
-            select(GroupMember).where(
-                and_(GroupMember.group_id == group_id, GroupMember.user_id == user_id)
-            )
+            select(GroupMember)
+            .where(and_(GroupMember.group_id == group_id, GroupMember.user_id == user_id))
+            .execution_options(populate_existing=True)
         )
         member = result.scalar_one_or_none()
 
@@ -378,10 +420,7 @@ class GroupService:
         """
         logger.info(f"User {requesting_user_id} attempting to delete group {group_id}")
 
-        result = await db.execute(select(Group).where(Group.id == group_id))
-        group = result.scalar_one_or_none()
-        if not group:
-            raise GroupNotFoundException(f"Group with ID {group_id} not found.")
+        group = await GroupService.lock_group(db, group_id)
 
         role = await GroupService.get_member_role(db, group_id, requesting_user_id)
         if role != GroupMemberRole.OWNER:
@@ -411,10 +450,12 @@ class GroupService:
         """
         logger.info(f"User {user_id} attempting to leave group {group_id}")
 
+        await GroupService.lock_group(db, group_id)
+
         result = await db.execute(
-            select(GroupMember).where(
-                and_(GroupMember.group_id == group_id, GroupMember.user_id == user_id)
-            )
+            select(GroupMember)
+            .where(and_(GroupMember.group_id == group_id, GroupMember.user_id == user_id))
+            .execution_options(populate_existing=True)
         )
         member = result.scalar_one_or_none()
         if not member:
@@ -459,6 +500,8 @@ class GroupService:
             f"User {requesting_user_id} attempting to remove user {user_id_to_remove} from group {group_id}"
         )
 
+        await GroupService.lock_group(db, group_id)
+
         requester_role = await GroupService.get_member_role(db, group_id, requesting_user_id)
         if not requester_role:
             raise GroupMemberNotFoundException(
@@ -469,9 +512,9 @@ class GroupService:
             raise UnauthorizedActionException("Only owners and admins can remove members.")
 
         result = await db.execute(
-            select(GroupMember).where(
-                and_(GroupMember.group_id == group_id, GroupMember.user_id == user_id_to_remove)
-            )
+            select(GroupMember)
+            .where(and_(GroupMember.group_id == group_id, GroupMember.user_id == user_id_to_remove))
+            .execution_options(populate_existing=True)
         )
         target_member = result.scalar_one_or_none()
         if not target_member:
@@ -533,6 +576,8 @@ class GroupService:
             f"to {new_role} in group {group_id}"
         )
 
+        await GroupService.lock_group(db, group_id)
+
         requester_role = await GroupService.get_member_role(db, group_id, requesting_user_id)
         if requester_role != GroupMemberRole.OWNER:
             raise UnauthorizedActionException("Only the group owner can change member roles.")
@@ -544,9 +589,9 @@ class GroupService:
             raise UnauthorizedActionException("Ownership transfer is not supported.")
 
         result = await db.execute(
-            select(GroupMember).where(
-                and_(GroupMember.group_id == group_id, GroupMember.user_id == target_user_id)
-            )
+            select(GroupMember)
+            .where(and_(GroupMember.group_id == group_id, GroupMember.user_id == target_user_id))
+            .execution_options(populate_existing=True)
         )
         target_member = result.scalar_one_or_none()
         if not target_member:
@@ -605,13 +650,17 @@ class GroupService:
         if new_owner_id == requesting_user_id:
             raise UnauthorizedActionException("You are already the owner.")
 
+        await GroupService.lock_group(db, group_id)
+
         result = await db.execute(
-            select(GroupMember).where(
+            select(GroupMember)
+            .where(
                 and_(
                     GroupMember.group_id == group_id,
                     GroupMember.user_id.in_([requesting_user_id, new_owner_id]),
                 )
             )
+            .execution_options(populate_existing=True)
         )
         members = {m.user_id: m for m in result.scalars().all()}
         requester = members.get(requesting_user_id)
@@ -624,8 +673,10 @@ class GroupService:
                 f"User {new_owner_id} is not a member of group {group_id}."
             )
 
-        target.role = GroupMemberRole.OWNER
+        # uq_group_members_one_owner is checked per statement: demote must reach the DB first
         requester.role = GroupMemberRole.ADMIN
+        await db.flush()
+        target.role = GroupMemberRole.OWNER
         await db.commit()
         logger.info(f"Ownership of group {group_id} transferred to {new_owner_id}")
 
@@ -637,14 +688,11 @@ class GroupService:
         verb = "archive" if is_archived else "unarchive"
         logger.info(f"User {requesting_user_id} attempting to {verb} group {group_id}")
 
+        group = await GroupService.lock_group(db, group_id)
+
         role = await GroupService.get_member_role(db, group_id, requesting_user_id)
         if role != GroupMemberRole.OWNER:
             raise UnauthorizedActionException(f"Only the group owner can {verb} the group.")
-
-        result = await db.execute(select(Group).where(Group.id == group_id))
-        group = result.scalar_one_or_none()
-        if not group:
-            raise GroupNotFoundException(f"Group {group_id} not found.")
 
         group.is_archived = is_archived
         await db.commit()
@@ -708,16 +756,13 @@ class GroupService:
         """
         logger.info(f"User {requesting_user_id} updating settings of group {group_id}")
 
+        # FOR UPDATE: expense/payment writers lock the group FOR SHARE, so no row can be
+        # written against the old currency after the rescale below.
+        group = await GroupService.lock_group(db, group_id)
+
         member_role = await GroupService.get_member_role(db, group_id, requesting_user_id)
         if member_role not in [GroupMemberRole.ADMIN, GroupMemberRole.OWNER]:
             raise UnauthorizedActionException("Only admins and owners can change group settings.")
-
-        # FOR UPDATE: expense/payment writers read the currency FOR SHARE, so no row can be
-        # written against the old currency after the rescale below.
-        result = await db.execute(select(Group).where(Group.id == group_id).with_for_update())
-        group = result.scalar_one_or_none()
-        if not group:
-            raise GroupNotFoundException(f"Group {group_id} not found")
 
         # Fetch the rate before any mutation so a failure changes nothing. Rescaling every
         # stored rate by one factor keeps a settled group settled (rows with group_id NULL

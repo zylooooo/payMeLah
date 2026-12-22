@@ -5,13 +5,14 @@ Tests for expense deletion behavior:
 - Deletion cascades to participants so live balance computation stays correct.
 """
 
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from sqlalchemy import inspect as sa_inspect
 
-from models import Expense
+from models import Expense, GroupMemberRole
 from services.expense_service import ExpenseService
+from services.group_service import GroupService
 from shared import (
     ExpenseNotEditableException,
     ExpenseNotFoundException,
@@ -23,6 +24,27 @@ def _make_result(scalar_value):
     """Build a mock query result whose scalar_one_or_none() returns scalar_value."""
     result = MagicMock()
     result.scalar_one_or_none.return_value = scalar_value
+    return result
+
+
+@pytest.fixture(autouse=True)
+def lock_group():
+    with patch.object(
+        GroupService,
+        "lock_group",
+        AsyncMock(return_value=MagicMock(default_currency="SGD", is_archived=False)),
+    ) as mock:
+        yield mock
+
+
+def _role(role=GroupMemberRole.MEMBER):
+    """The requester's membership lookup; None = not a member."""
+    return _make_result(role)
+
+
+def _scalars_first(value):
+    result = MagicMock()
+    result.scalars.return_value.first.return_value = value
     return result
 
 
@@ -50,12 +72,10 @@ class TestDeleteSettledExpense:
         settled_participant = MagicMock()  # a settled non-payer participant exists
 
         db = AsyncMock()
-        # First query: expense lookup. Any subsequent query (settled check) would
-        # find a settled participant — delete must not be blocked by it.
-        db.execute.side_effect = [
-            _make_result(expense),
-            _make_result(settled_participant),
-        ]
+        # Expense + role, unlocked then locked. No settled check: delete must not be
+        # blocked by it.
+        db.execute.side_effect = [_make_result(expense), _role()] * 2
+        db.scalar.return_value = settled_participant
 
         result = await ExpenseService.delete_expense(db, expense_id=1, requesting_user_id=42)
 
@@ -71,7 +91,7 @@ class TestDeleteSettledExpense:
         db = AsyncMock()
         db.execute.side_effect = [
             _make_result(expense),
-            _make_result(None),
+            _role(),
         ]
 
         with pytest.raises(UnauthorizedActionException):
@@ -87,10 +107,7 @@ class TestCanDeleteExpense:
     async def test_can_delete_true_for_creator_even_when_settled(self):
         expense = _make_expense()
         db = AsyncMock()
-        db.execute.side_effect = [
-            _make_result(expense),
-            _make_result(MagicMock()),  # settled participant exists
-        ]
+        db.execute.side_effect = [_make_result(expense), _role()]
 
         can_delete, reason = await ExpenseService.can_delete_expense(
             db, expense_id=1, requesting_user_id=42
@@ -105,7 +122,7 @@ class TestCanDeleteExpense:
         db = AsyncMock()
         db.execute.side_effect = [
             _make_result(expense),
-            _make_result(None),
+            _role(),
         ]
 
         can_delete, reason = await ExpenseService.can_delete_expense(
@@ -125,8 +142,11 @@ class TestEditStillBlockedWhenSettled:
         db = AsyncMock()
         db.execute.side_effect = [
             _make_result(expense),
+            _role(),  # unlocked pre-check
+            _make_result(expense),
+            _role(),
             _group_result(),
-            _make_result(MagicMock()),  # settled non-payer participant
+            _scalars_first(MagicMock()),  # settled non-payer participant
         ]
 
         with pytest.raises(ExpenseNotEditableException, match="settled"):
@@ -140,8 +160,9 @@ class TestEditStillBlockedWhenSettled:
         db = AsyncMock()
         db.execute.side_effect = [
             _make_result(expense),
+            _role(),
             _group_result(),
-            _make_result(MagicMock()),
+            _scalars_first(MagicMock()),
         ]
 
         can_modify, reason = await ExpenseService.can_modify_expense(
@@ -161,12 +182,15 @@ def _ids_result(ids):
 class TestEditBlockedWhenSomeoneLeft:
     """Editing would re-split an ex-member's share, so the server refuses it."""
 
-    def _db(self, participant_ids, member_ids, payer_id=42):
+    def _db(self, participant_ids, member_ids, payer_id=42, pre_check=False):
         db = AsyncMock()
+        expense = _make_expense(payer_id=payer_id)
         db.execute.side_effect = [
-            _make_result(_make_expense(payer_id=payer_id)),
+            *([_make_result(expense), _role()] if pre_check else []),  # update_expense only
+            _make_result(expense),
+            _role(),
             _group_result(),
-            _make_result(None),  # nobody settled
+            _scalars_first(None),  # nobody settled
             _ids_result(participant_ids),
             _ids_result(member_ids),
         ]
@@ -181,7 +205,7 @@ class TestEditBlockedWhenSomeoneLeft:
 
     @pytest.mark.asyncio
     async def test_blocked_when_payer_left(self):
-        db = self._db(participant_ids=[42], member_ids=[42], payer_id=77)
+        db = self._db(participant_ids=[42], member_ids=[42], payer_id=77, pre_check=True)
         with pytest.raises(ExpenseNotEditableException, match="left the group"):
             await ExpenseService.update_expense(db, 1, {"description": "x"}, 42)
 
@@ -197,7 +221,14 @@ class TestArchivedGroup:
     @pytest.mark.asyncio
     async def test_update_blocked_when_group_archived(self):
         db = AsyncMock()
-        db.execute.side_effect = [_make_result(_make_expense()), _group_result(archived=True)]
+        expense = _make_expense()
+        db.execute.side_effect = [
+            _make_result(expense),
+            _role(),
+            _make_result(expense),
+            _role(),
+            _group_result(archived=True),
+        ]
 
         with pytest.raises(ExpenseNotEditableException, match="archived"):
             await ExpenseService.update_expense(
@@ -205,12 +236,17 @@ class TestArchivedGroup:
             )
 
     @pytest.mark.asyncio
-    async def test_create_blocked_when_group_archived(self):
-        db = AsyncMock()
-        db.execute.side_effect = [_group_result(archived=True)]
+    async def test_create_blocked_when_group_archived(self, lock_group):
+        lock_group.return_value.is_archived = True  # archived after the unlocked read
+        group = {"default_currency": "SGD", "is_archived": False}
+        data = {"group_id": 12, "created_by": 42, "currency": "SGD"}
 
-        with pytest.raises(ExpenseNotEditableException, match="archived"):
-            await ExpenseService.create_expense(db, {"group_id": 12, "created_by": 42})
+        with (
+            patch.object(GroupService, "get_group_by_id", AsyncMock(return_value=group)),
+            patch.object(GroupService, "is_member", AsyncMock(return_value=True)),
+            pytest.raises(ExpenseNotEditableException, match="archived"),
+        ):
+            await ExpenseService.create_expense(AsyncMock(), data)
 
 
 class TestHasRelatedSettlements:
@@ -290,3 +326,58 @@ class TestDeleteCascadesToParticipants:
         rel = sa_inspect(Expense).relationships["participants"]
         assert rel.cascade.delete
         assert rel.cascade.delete_orphan
+
+
+class TestWhoMayChange:
+    """Creator, payer, owner or admin, and only while still a member."""
+
+    @staticmethod
+    def _db(role):
+        db = AsyncMock()
+        db.execute.side_effect = [_make_result(_make_expense()), _role(role)] * 2
+        return db
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("role", [GroupMemberRole.OWNER, GroupMemberRole.ADMIN])
+    async def test_owner_and_admin_can_edit_and_delete_others_expense(self, role):
+        assert await ExpenseService.delete_expense(self._db(role), 1, 999) is True
+        assert await ExpenseService._assert_authorized(self._db(role), 1, 999)
+
+    @pytest.mark.asyncio
+    async def test_plain_member_cannot(self, lock_group):
+        db = self._db(GroupMemberRole.MEMBER)
+        with pytest.raises(UnauthorizedActionException, match="group admin"):
+            await ExpenseService.delete_expense(db, 1, 999)
+        db.delete.assert_not_awaited()
+        lock_group.assert_not_awaited()  # a stranger never takes a lock
+
+    @pytest.mark.asyncio
+    async def test_ex_member_creator_cannot_delete(self):
+        db = self._db(None)
+        with pytest.raises(UnauthorizedActionException, match="group admin"):
+            await ExpenseService.delete_expense(db, 1, 42)
+        db.delete.assert_not_awaited()
+        assert (await ExpenseService.can_delete_expense(self._db(None), 1, 42))[0] is False
+        assert (await ExpenseService.can_modify_expense(self._db(None), 1, 42))[0] is False
+
+    @pytest.mark.asyncio
+    async def test_removed_while_waiting_for_the_lock(self):
+        expense = _make_expense()
+        db = AsyncMock()
+        db.execute.side_effect = [
+            _make_result(expense),
+            _role(),
+            _make_result(expense),
+            _role(None),
+        ]
+        with pytest.raises(UnauthorizedActionException):
+            await ExpenseService.delete_expense(db, 1, 42)
+        db.delete.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_expense_gone_after_lock(self):
+        db = AsyncMock()
+        db.execute.side_effect = [_make_result(_make_expense()), _role(), _make_result(None)]
+        with pytest.raises(ExpenseNotFoundException):
+            await ExpenseService.delete_expense(db, 1, 42)
+        db.delete.assert_not_awaited()

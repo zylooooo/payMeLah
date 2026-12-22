@@ -9,10 +9,13 @@ from sqlalchemy import (
     DateTime,
     Enum,
     ForeignKey,
+    Index,
     Integer,
     Numeric,
     String,
     Text,
+    UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import relationship
 
@@ -117,6 +120,16 @@ class GroupMember(Base):
     """
 
     __tablename__ = "group_members"
+    __table_args__ = (
+        UniqueConstraint("group_id", "user_id", name="uq_group_members_group_user"),
+        # role is stored as the enum NAME, hence upper case
+        Index(
+            "uq_group_members_one_owner",
+            "group_id",
+            unique=True,
+            postgresql_where=text("role = 'OWNER'"),
+        ),
+    )
 
     id = Column(Integer, primary_key=True, autoincrement=True, comment="Group member ID")
     group_id = Column(

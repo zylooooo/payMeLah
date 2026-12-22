@@ -1,10 +1,14 @@
 """ExpenseService pieces the Mini App needs: category edits and recent currencies."""
 
 from decimal import Decimal
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
-from models import ExpenseSplitType
+import pytest
+
+from models import ExpenseSplitType, GroupMemberRole
 from services.expense_service import ExpenseService
+from services.group_service import GroupService
+from shared import ExpenseValidationException
 
 
 def _result(scalar=None, scalars=()):
@@ -24,13 +28,24 @@ def _expense():
     return expense
 
 
+@pytest.fixture(autouse=True)
+def lock_group():
+    with patch.object(GroupService, "lock_group", AsyncMock()) as mock:
+        yield mock
+
+
 def _db_for_update(expense):
     db = AsyncMock()
     db.add = MagicMock()
     db.execute.side_effect = [
-        _result(expense),  # _assert_authorized: load the expense
+        _result(expense),  # unlocked pre-check: the expense
+        _result(GroupMemberRole.MEMBER),  # and the requester's role
+        _result(expense),  # locked re-read
+        _result(GroupMemberRole.MEMBER),
         _result(MagicMock(to_dict=MagicMock(return_value={"is_archived": False}))),  # group
-        _result(None),  # _assert_modifiable: no settled non-payer participant
+        MagicMock(  # _assert_modifiable: no settled non-payer participant
+            **{"scalars.return_value.first.return_value": None}
+        ),
         _result(scalars=[42]),  # participant ids
         _result(scalars=[42]),  # current member ids
         _result(expense),  # update_expense: load with participants
@@ -69,3 +84,15 @@ async def test_get_recent_currencies_newest_first_without_default():
     assert "GROUP BY expenses.currency" in sql
     assert "ORDER BY max(expenses.created_at) DESC" in sql
     assert "LIMIT 3" in sql
+
+
+async def test_unknown_category_rejected():
+    db = AsyncMock()
+    with pytest.raises(ExpenseValidationException, match="Unknown category."):
+        await ExpenseService.update_expense(db, 7, {"category": "<b>x"}, 42)
+    with pytest.raises(ExpenseValidationException, match="Unknown category."):
+        await ExpenseService.create_expense(
+            db, {"group_id": 1, "created_by": 42, "category": "nope"}
+        )
+    db.execute.assert_not_awaited()
+    db.commit.assert_not_awaited()

@@ -9,10 +9,12 @@ from sqlalchemy.orm import aliased, selectinload
 
 from models import (
     Expense,
+    ExpenseCategory,
     ExpenseParticipant,
     ExpenseSplitType,
     Group,
     GroupMember,
+    GroupMemberRole,
     Payment,
     User,
 )
@@ -59,14 +61,12 @@ class ExpenseService:
             f"Creating expense in group {expense_data['group_id']} by user {expense_data['created_by']}"
         )
 
+        ExpenseService._assert_known_category(expense_data.get("category"))
+
         group = await GroupService.get_group_by_id(db, expense_data["group_id"])
         if not group:
             logger.warning(f"Group with ID {expense_data['group_id']} not found")
             raise GroupNotFoundException(f"Group with ID {expense_data['group_id']} not found")
-        if group.get("is_archived"):
-            raise ExpenseNotEditableException(
-                "This group is archived. Unarchive it to add expenses."
-            )
 
         if not await GroupService.is_member(
             db, expense_data["group_id"], expense_data["created_by"]
@@ -74,6 +74,23 @@ class ExpenseService:
             logger.warning(
                 f"Creator {expense_data['created_by']} is not a member of group {expense_data['group_id']}"
             )
+            raise UnauthorizedActionException(
+                "You must be a member of the group to create an expense"
+            )
+
+        # Warm the rate cache before locking, so no lock is held during the HTTP call.
+        await CurrencyService.get_rate(expense_data["currency"], group["default_currency"])
+
+        # Held until commit: removal, archiving and currency changes wait for this expense,
+        # and everything checked below is what it is saved against.
+        locked_group = await GroupService.lock_group(db, expense_data["group_id"], share=True)
+        if locked_group.is_archived:
+            raise ExpenseNotEditableException(
+                "This group is archived. Unarchive it to add expenses."
+            )
+        if not await GroupService.is_member(
+            db, expense_data["group_id"], expense_data["created_by"]
+        ):
             raise UnauthorizedActionException(
                 "You must be a member of the group to create an expense"
             )
@@ -101,14 +118,10 @@ class ExpenseService:
             currency=expense_data["currency"],
         )
 
-        # FOR SHARE: a concurrent group currency change waits until this row is committed
-        # (and so gets rescaled), or this read sees the new currency.
-        group_currency = await db.scalar(
-            select(Group.default_currency)
-            .where(Group.id == expense_data["group_id"])
-            .with_for_update(read=True)
+        # A cache hit unless the group's currency changed since the warm-up.
+        exchange_rate = await CurrencyService.get_rate(
+            expense_data["currency"], locked_group.default_currency
         )
-        exchange_rate = await CurrencyService.get_rate(expense_data["currency"], group_currency)
 
         new_expense = Expense(
             group_id=expense_data["group_id"],
@@ -609,34 +622,53 @@ class ExpenseService:
         return expense_dict
 
     @staticmethod
+    def _assert_known_category(category: Optional[str]) -> None:
+        if category is not None and category not in list(ExpenseCategory):
+            raise ExpenseValidationException("Unknown category.")
+
+    @staticmethod
     async def _assert_authorized(
-        db: AsyncSession, expense_id: int, requesting_user_id: int
+        db: AsyncSession, expense_id: int, requesting_user_id: int, *, lock: bool = False
     ) -> "Expense":
         """
-        Raise if the expense doesn't exist or the user is neither creator nor payer.
-        Returns the Expense ORM object when the check passes.
+        Raise unless the expense exists and the user is a current member of its group who
+        added it, paid for it, or is a group owner/admin.
+        Returns the Expense ORM object; lock=True selects it FOR UPDATE (lock the group first).
 
         Raises:
             ExpenseNotFoundException, UnauthorizedActionException.
         """
-        result = await db.execute(select(Expense).where(Expense.id == expense_id))
-        expense = result.scalar_one_or_none()
+        query = select(Expense).where(Expense.id == expense_id)
+        if lock:
+            query = query.with_for_update().execution_options(populate_existing=True)
+        expense = (await db.execute(query)).scalar_one_or_none()
         if not expense:
             raise ExpenseNotFoundException(f"Expense with ID {expense_id} not found")
 
-        if expense.created_by != requesting_user_id and expense.payer_id != requesting_user_id:
-            logger.debug(
-                f"User {requesting_user_id} is neither creator nor payer of expense {expense_id}"
+        result = await db.execute(
+            select(GroupMember.role).where(
+                and_(
+                    GroupMember.group_id == expense.group_id,
+                    GroupMember.user_id == requesting_user_id,
+                )
             )
+        )
+        role = result.scalar_one_or_none()
+        allowed = role is not None and (
+            requesting_user_id in (expense.created_by, expense.payer_id)
+            or role in (GroupMemberRole.OWNER, GroupMemberRole.ADMIN)
+        )
+        if not allowed:
+            logger.debug(f"User {requesting_user_id} may not change expense {expense_id}")
             raise UnauthorizedActionException(
-                "You can only modify expenses you created or paid for."
+                "Only the person who added or paid for this, or a group admin, can change it."
             )
 
         return expense
 
     @staticmethod
     async def _assert_modifiable(
-        db: AsyncSession, expense_id: int, requesting_user_id: int
+        db: AsyncSession, expense_id: int, requesting_user_id: int, *, lock: bool = False
     ) -> "Expense":
         """
         Raise the appropriate exception if the user cannot edit this expense.
@@ -647,7 +679,9 @@ class ExpenseService:
         Raises:
             ExpenseNotFoundException, UnauthorizedActionException, ExpenseNotEditableException.
         """
-        expense = await ExpenseService._assert_authorized(db, expense_id, requesting_user_id)
+        expense = await ExpenseService._assert_authorized(
+            db, expense_id, requesting_user_id, lock=lock
+        )
 
         group = await GroupService.get_group_by_id(db, expense.group_id)
         if group and group.get("is_archived"):
@@ -664,7 +698,7 @@ class ExpenseService:
                 )
             )
         )
-        if result.scalar_one_or_none():
+        if result.scalars().first():
             logger.debug(f"Expense {expense_id} has settled participants other than payer")
             raise ExpenseNotEditableException(
                 "Cannot modify: one or more participants have already settled their share."
@@ -693,7 +727,7 @@ class ExpenseService:
         Check if a user can edit an expense.
 
         Authorization rules:
-        - Only creator or payer can edit
+        - Current member who is the creator, the payer, or a group owner/admin
         - Cannot edit if any participant (other than payer) has settled
 
         Returns:
@@ -717,7 +751,7 @@ class ExpenseService:
         Check if a user can delete an expense.
 
         Authorization rules:
-        - Only creator or payer can delete
+        - Current member who is the creator, the payer, or a group owner/admin
         - Settlement status does not block deletion
 
         Returns:
@@ -797,7 +831,12 @@ class ExpenseService:
             UnauthorizedActionException - If user cannot delete this expense.
         """
         logger.info(f"User {requesting_user_id} attempting to delete expense {expense_id}")
-        expense = await ExpenseService._assert_authorized(db, expense_id, requesting_user_id)
+        # Unlocked first, to find the group and to turn strangers away before any lock.
+        found = await ExpenseService._assert_authorized(db, expense_id, requesting_user_id)
+        await GroupService.lock_group(db, found.group_id, share=True)
+        expense = await ExpenseService._assert_authorized(
+            db, expense_id, requesting_user_id, lock=True
+        )
         await db.delete(expense)
         await db.commit()
         logger.info(f"Expense {expense_id} deleted successfully by user {requesting_user_id}")
@@ -846,25 +885,35 @@ class ExpenseService:
             GroupMemberNotFoundException - If payer or participant is not a group member.
         """
         logger.info(f"User {requesting_user_id} attempting to update expense {expense_id}")
-        await ExpenseService._assert_modifiable(db, expense_id, requesting_user_id)
+        ExpenseService._assert_known_category(update_data.get("category"))
+        # Unlocked first: strangers are turned away before any rate lookup or lock.
+        found = await ExpenseService._assert_authorized(db, expense_id, requesting_user_id)
+        group_id = found.group_id
+
+        # Warm the rate cache before locking, so no lock is held during the HTTP call.
+        if "currency" in update_data and update_data["currency"] != found.currency:
+            group_currency = await db.scalar(
+                select(Group.default_currency).where(Group.id == group_id)
+            )
+            await CurrencyService.get_rate(update_data["currency"], group_currency)
+
+        group = await GroupService.lock_group(db, group_id, share=True)
+        await ExpenseService._assert_modifiable(db, expense_id, requesting_user_id, lock=True)
 
         result = await db.execute(
             select(Expense)
             .options(selectinload(Expense.participants))
             .where(Expense.id == expense_id)
+            .execution_options(populate_existing=True)
         )
         expense = result.scalar_one_or_none()
 
         # Look up the new rate before any mutation so a failure leaves everything untouched.
-        # (Group isn't returned by _assert_modifiable; one small query beats restructuring it.)
         new_rate = None
         if "currency" in update_data and update_data["currency"] != expense.currency:
-            group_currency = await db.scalar(
-                select(Group.default_currency)
-                .where(Group.id == expense.group_id)
-                .with_for_update(read=True)  # see create_expense
+            new_rate = await CurrencyService.get_rate(
+                update_data["currency"], group.default_currency
             )
-            new_rate = await CurrencyService.get_rate(update_data["currency"], group_currency)
 
         # Track what's changing for recalculation logic
         amount_changed = "amount" in update_data and update_data["amount"] != expense.amount
