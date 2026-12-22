@@ -28,17 +28,25 @@ CONVERSATION_TIMEOUT = 300  # 5 minutes
 EXPIRED_MSG = "This settle session has expired. Please start again from /balances."
 
 # Flow modes
-MODE_USER = "user"    # "Settle My Debts": presser pays their own debts
+MODE_USER = "user"  # "Settle My Debts": presser pays their own debts
 MODE_GROUP = "group"  # "Settle Up": record a payment for any debt in the group
 
 
 # ─── Helpers ─────────────────────────────────────────────────────────────────
 
+
 def _cleanup(context: ContextTypes.DEFAULT_TYPE) -> None:
     for key in [
-        'settle_mode', 'settle_group_id', 'settle_currency', 'settle_debts',
-        'settle_member_names', 'settle_from_user_id', 'settle_from_name',
-        'settle_to_user_id', 'settle_to_name', 'settle_amount'
+        "settle_mode",
+        "settle_group_id",
+        "settle_currency",
+        "settle_debts",
+        "settle_member_names",
+        "settle_from_user_id",
+        "settle_from_name",
+        "settle_to_user_id",
+        "settle_to_name",
+        "settle_amount",
     ]:
         context.user_data.pop(key, None)
 
@@ -48,14 +56,11 @@ def _display_name(user_dict: dict) -> str:
     Plain (unescaped) display name for inline-keyboard button labels.
     Any use inside a parse_mode="HTML" message body must be wrapped in h().
     """
-    first = user_dict.get('first_name')
+    first = user_dict.get("first_name")
     if first:
-        last = user_dict.get('last_name')
+        last = user_dict.get("last_name")
         return f"{first} {last}" if last else first
-    return (
-        user_dict.get('username')
-        or f"User {user_dict.get('user_id', '?')}"
-    )
+    return user_dict.get("username") or f"User {user_dict.get('user_id', '?')}"
 
 
 async def _answer_quietly(query) -> None:
@@ -71,8 +76,8 @@ def _parse_settle_entry(data: str) -> tuple:
     Parse settle entry callback data into (mode, group_id).
     Formats: 'group:{gid}', 'user:{gid}', or legacy '{gid}' (treated as user mode).
     """
-    if ':' in data:
-        mode, gid = data.split(':', 1)
+    if ":" in data:
+        mode, gid = data.split(":", 1)
         if mode not in (MODE_USER, MODE_GROUP):
             raise ValueError(f"Unknown settle mode: {mode}")
         return mode, int(gid)
@@ -81,12 +86,12 @@ def _parse_settle_entry(data: str) -> tuple:
 
 def _recipient_prompt(context: ContextTypes.DEFAULT_TYPE) -> tuple:
     """Build (message, keyboard) for the selection step of the current mode."""
-    currency = context.user_data.get('settle_currency', 'SGD')
-    debts = context.user_data.get('settle_debts', [])
-    if context.user_data.get('settle_mode') == MODE_GROUP:
+    currency = context.user_data.get("settle_currency", "SGD")
+    debts = context.user_data.get("settle_debts", [])
+    if context.user_data.get("settle_mode") == MODE_GROUP:
         message = "<b>Settle Up</b>\n\nSelect a debt to record as paid:"
         keyboard = SettleKeyboard.get_debt_selection_keyboard(
-            debts, context.user_data.get('settle_member_names', {}), currency
+            debts, context.user_data.get("settle_member_names", {}), currency
         )
     else:
         message = "<b>Settle Up</b>\n\nSelect who you want to pay:"
@@ -95,21 +100,18 @@ def _recipient_prompt(context: ContextTypes.DEFAULT_TYPE) -> tuple:
 
 
 def _confirm_text(context: ContextTypes.DEFAULT_TYPE, amount: Decimal) -> str:
-    currency = context.user_data.get('settle_currency', 'SGD')
-    to_name = h(context.user_data.get('settle_to_name', 'recipient'))
-    if context.user_data.get('settle_mode') == MODE_GROUP:
-        from_name = h(context.user_data.get('settle_from_name', 'payer'))
+    currency = context.user_data.get("settle_currency", "SGD")
+    to_name = h(context.user_data.get("settle_to_name", "recipient"))
+    if context.user_data.get("settle_mode") == MODE_GROUP:
+        from_name = h(context.user_data.get("settle_from_name", "payer"))
         action = f"Record <b>{currency} {amount:,.2f}</b> paid by {from_name} to {to_name}?"
     else:
         action = f"Pay <b>{currency} {amount:,.2f}</b> to {to_name}?"
-    return (
-        f"<b>Confirm Payment</b>\n\n"
-        f"{action}\n\n"
-        "This will be recorded as a payment."
-    )
+    return f"<b>Confirm Payment</b>\n\n{action}\n\nThis will be recorded as a payment."
 
 
 # ─── Entry point ─────────────────────────────────────────────────────────────
+
 
 async def start_settle(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     """
@@ -128,7 +130,7 @@ async def start_settle(update: Update, context: ContextTypes.DEFAULT_TYPE) -> in
     # keyboard — same anti-hijack guard as handle_balance_callback.
     chat = update.effective_chat
     if chat and chat.type != "private":
-        owner_id = context.chat_data.get(f'kbd_owner_{query.message.message_id}')
+        owner_id = context.chat_data.get(f"kbd_owner_{query.message.message_id}")
         if owner_id is not None and owner_id != user_id:
             await query.answer("This is not your interaction.", show_alert=True)
             return ConversationHandler.END
@@ -155,22 +157,21 @@ async def start_settle(update: Update, context: ContextTypes.DEFAULT_TYPE) -> in
                 balances = await BalanceService.get_group_balances(
                     db, group_id, user_id, simplify=simplify
                 )
-                currency = balances['currency']
-                member_names = {
-                    m['user_id']: _display_name(m) for m in balances['members']
-                }
+                currency = balances["currency"]
+                member_names = {m["user_id"]: _display_name(m) for m in balances["members"]}
                 # Payments can only be recorded between current members, so
                 # drop debts involving users who have left the group.
                 debts = [
-                    d for d in balances['debts']
-                    if d['from_user_id'] in member_names and d['to_user_id'] in member_names
+                    d
+                    for d in balances["debts"]
+                    if d["from_user_id"] in member_names and d["to_user_id"] in member_names
                 ]
             else:
                 balance = await BalanceService.get_user_balance_in_group(
                     db, group_id, user_id, simplify=simplify
                 )
-                debts = balance['owes_to']
-                currency = balance['currency']
+                debts = balance["owes_to"]
+                currency = balance["currency"]
                 member_names = {}
 
         if not debts:
@@ -184,24 +185,27 @@ async def start_settle(update: Update, context: ContextTypes.DEFAULT_TYPE) -> in
 
         await query.answer()
 
-        context.user_data['settle_mode'] = mode
-        context.user_data['settle_group_id'] = group_id
-        context.user_data['settle_currency'] = currency
-        context.user_data['settle_debts'] = debts
-        context.user_data['settle_member_names'] = member_names
+        context.user_data["settle_mode"] = mode
+        context.user_data["settle_group_id"] = group_id
+        context.user_data["settle_currency"] = currency
+        context.user_data["settle_debts"] = debts
+        context.user_data["settle_member_names"] = member_names
 
         message, keyboard = _recipient_prompt(context)
         await query.edit_message_text(message, parse_mode="HTML", reply_markup=keyboard)
         return SettleStates.SELECT_RECIPIENT
 
     except Exception as e:
-        logger.error(f"Error starting settle for user {user_id}, group {group_id}: {e}", exc_info=True)
+        logger.error(
+            f"Error starting settle for user {user_id}, group {group_id}: {e}", exc_info=True
+        )
         await _answer_quietly(query)
         await query.edit_message_text(ERROR_MSG)
         return ConversationHandler.END
 
 
 # ─── State: SELECT_RECIPIENT ─────────────────────────────────────────────────
+
 
 async def handle_recipient(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     """User selected a recipient (user mode) or a debt pair (group mode)."""
@@ -218,27 +222,30 @@ async def handle_recipient(update: Update, context: ContextTypes.DEFAULT_TYPE) -
     if action != SettleKeyboard.ACTION_SELECT or not data:
         return SettleStates.SELECT_RECIPIENT
 
-    mode = context.user_data.get('settle_mode', MODE_USER)
-    debts = context.user_data.get('settle_debts', [])
-    currency = context.user_data.get('settle_currency', 'SGD')
+    mode = context.user_data.get("settle_mode", MODE_USER)
+    debts = context.user_data.get("settle_debts", [])
+    currency = context.user_data.get("settle_currency", "SGD")
 
     try:
         if mode == MODE_GROUP:
             # data: "{from_user_id}:{to_user_id}"
-            from_str, to_str = data.split(':', 1)
+            from_str, to_str = data.split(":", 1)
             from_user_id, to_user_id = int(from_str), int(to_str)
             debt = next(
-                (d for d in debts
-                 if d['from_user_id'] == from_user_id and d['to_user_id'] == to_user_id),
-                None
+                (
+                    d
+                    for d in debts
+                    if d["from_user_id"] == from_user_id and d["to_user_id"] == to_user_id
+                ),
+                None,
             )
-            member_names = context.user_data.get('settle_member_names', {})
+            member_names = context.user_data.get("settle_member_names", {})
             from_name = member_names.get(from_user_id, f"User {from_user_id}")
             to_name = member_names.get(to_user_id, f"User {to_user_id}")
         else:
             to_user_id = int(data)
             from_user_id = update.effective_user.id
-            debt = next((d for d in debts if d['user_id'] == to_user_id), None)
+            debt = next((d for d in debts if d["user_id"] == to_user_id), None)
             from_name = "You"
             to_name = _display_name(debt) if debt else None
     except ValueError:
@@ -253,12 +260,12 @@ async def handle_recipient(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         _cleanup(context)
         return ConversationHandler.END
 
-    amount = debt['amount']
-    context.user_data['settle_from_user_id'] = from_user_id
-    context.user_data['settle_from_name'] = from_name
-    context.user_data['settle_to_user_id'] = to_user_id
-    context.user_data['settle_to_name'] = to_name
-    context.user_data['settle_amount'] = amount
+    amount = debt["amount"]
+    context.user_data["settle_from_user_id"] = from_user_id
+    context.user_data["settle_from_name"] = from_name
+    context.user_data["settle_to_user_id"] = to_user_id
+    context.user_data["settle_to_name"] = to_name
+    context.user_data["settle_amount"] = amount
 
     if mode == MODE_GROUP:
         header = f"<b>{h(from_name)} pays {h(to_name)}</b>"
@@ -275,6 +282,7 @@ async def handle_recipient(update: Update, context: ContextTypes.DEFAULT_TYPE) -
 
 
 # ─── State: ENTER_AMOUNT ─────────────────────────────────────────────────────
+
 
 async def handle_amount_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     """Handle pay_full / back / cancel buttons in the amount step."""
@@ -294,7 +302,7 @@ async def handle_amount_callback(update: Update, context: ContextTypes.DEFAULT_T
         return SettleStates.SELECT_RECIPIENT
 
     if action == SettleKeyboard.ACTION_PAY_FULL:
-        amount = context.user_data.get('settle_amount')
+        amount = context.user_data.get("settle_amount")
         if amount is None:
             # State lost (timeout cleanup or a parallel flow overwrote it)
             await query.edit_message_text(EXPIRED_MSG)
@@ -309,15 +317,15 @@ async def handle_amount_callback(update: Update, context: ContextTypes.DEFAULT_T
 
 async def handle_amount_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     """Handle free-text custom amount entry."""
-    currency = context.user_data.get('settle_currency', 'SGD')
-    full_amount = context.user_data.get('settle_amount')
+    currency = context.user_data.get("settle_currency", "SGD")
+    full_amount = context.user_data.get("settle_amount")
     if full_amount is None:
         await update.message.reply_text(EXPIRED_MSG)
         return ConversationHandler.END
 
     text = update.message.text.strip()
     try:
-        amount = Decimal(text.replace(',', '')).quantize(Decimal('0.01'))
+        amount = Decimal(text.replace(",", "")).quantize(Decimal("0.01"))
         if amount <= 0:
             raise ValueError()
     except (ValueError, InvalidOperation):
@@ -338,7 +346,7 @@ async def handle_amount_text(update: Update, context: ContextTypes.DEFAULT_TYPE)
         return SettleStates.ENTER_AMOUNT
 
     # Store the custom amount and show confirmation
-    context.user_data['settle_amount'] = amount
+    context.user_data["settle_amount"] = amount
 
     message = _confirm_text(context, amount)
     keyboard = SettleKeyboard.get_confirm_keyboard()
@@ -347,6 +355,7 @@ async def handle_amount_text(update: Update, context: ContextTypes.DEFAULT_TYPE)
 
 
 # ─── State: CONFIRM ───────────────────────────────────────────────────────────
+
 
 async def handle_confirmation(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     """User confirmed or cancelled the payment."""
@@ -363,19 +372,19 @@ async def handle_confirmation(update: Update, context: ContextTypes.DEFAULT_TYPE
     if action != SettleKeyboard.ACTION_CONFIRM:
         return SettleStates.CONFIRM
 
-    mode = context.user_data.get('settle_mode')
-    group_id = context.user_data.get('settle_group_id')
-    from_user_id = context.user_data.get('settle_from_user_id')
-    from_name = context.user_data.get('settle_from_name')
-    to_user_id = context.user_data.get('settle_to_user_id')
-    to_name = context.user_data.get('settle_to_name')
-    amount = context.user_data.get('settle_amount')
-    currency = context.user_data.get('settle_currency')
+    mode = context.user_data.get("settle_mode")
+    group_id = context.user_data.get("settle_group_id")
+    from_user_id = context.user_data.get("settle_from_user_id")
+    from_name = context.user_data.get("settle_from_name")
+    to_user_id = context.user_data.get("settle_to_user_id")
+    to_name = context.user_data.get("settle_to_name")
+    amount = context.user_data.get("settle_amount")
+    currency = context.user_data.get("settle_currency")
 
     # Fail fast on lost or clobbered state — recording a payment with silently
     # defaulted values would create a wrong financial record.
     state_incomplete = None in (mode, group_id, from_user_id, to_user_id, amount, currency)
-    presser_mismatch = (mode == MODE_USER and from_user_id != update.effective_user.id)
+    presser_mismatch = mode == MODE_USER and from_user_id != update.effective_user.id
     if state_incomplete or presser_mismatch:
         await query.edit_message_text(EXPIRED_MSG)
         return ConversationHandler.END
@@ -388,14 +397,14 @@ async def handle_confirmation(update: Update, context: ContextTypes.DEFAULT_TYPE
 
         _cleanup(context)
         if mode == MODE_GROUP:
-            summary = f"Recorded <b>{currency} {amount:,.2f}</b> paid by {h(from_name)} to {h(to_name)}."
+            summary = (
+                f"Recorded <b>{currency} {amount:,.2f}</b> paid by {h(from_name)} to {h(to_name)}."
+            )
         else:
             summary = f"Paid <b>{currency} {amount:,.2f}</b> to {h(to_name)}."
         await query.edit_message_text(
-            f"<b>Payment Recorded!</b>\n\n"
-            f"{summary}\n\n"
-            "Use /balances to see updated balances.",
-            parse_mode="HTML"
+            f"<b>Payment Recorded!</b>\n\n{summary}\n\nUse /balances to see updated balances.",
+            parse_mode="HTML",
         )
         return ConversationHandler.END
 
@@ -411,6 +420,7 @@ async def handle_confirmation(update: Update, context: ContextTypes.DEFAULT_TYPE
 
 
 # ─── Timeout ─────────────────────────────────────────────────────────────────
+
 
 async def handle_timeout(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     """
@@ -431,6 +441,7 @@ async def handle_timeout(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
 
 # ─── Fallback ────────────────────────────────────────────────────────────────
 
+
 async def cancel_settle(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     _cleanup(context)
     if update.callback_query:
@@ -443,6 +454,7 @@ async def cancel_settle(update: Update, context: ContextTypes.DEFAULT_TYPE) -> i
 
 # ─── Factory ─────────────────────────────────────────────────────────────────
 
+
 def create_settle_conversation_handler() -> ConversationHandler:
     """
     Factory for the settle conversation handler.
@@ -450,39 +462,25 @@ def create_settle_conversation_handler() -> ConversationHandler:
     balance keyboards.
     Must be registered BEFORE the balance callback handler in bot.py.
     """
-    settle_cancel_pattern = (
-        f"^{SettleKeyboard.PREFIX}{SettleKeyboard.ACTION_CANCEL}$"
-    )
+    settle_cancel_pattern = f"^{SettleKeyboard.PREFIX}{SettleKeyboard.ACTION_CANCEL}$"
 
     return ConversationHandler(
         entry_points=[
             CallbackQueryHandler(
                 start_settle,
-                pattern=f"^{BalanceKeyboard.PREFIX}{BalanceKeyboard.ACTION_SETTLE_UP}:"
+                pattern=f"^{BalanceKeyboard.PREFIX}{BalanceKeyboard.ACTION_SETTLE_UP}:",
             )
         ],
         states={
             SettleStates.SELECT_RECIPIENT: [
-                CallbackQueryHandler(
-                    handle_recipient,
-                    pattern=f"^{SettleKeyboard.PREFIX}"
-                )
+                CallbackQueryHandler(handle_recipient, pattern=f"^{SettleKeyboard.PREFIX}")
             ],
             SettleStates.ENTER_AMOUNT: [
-                CallbackQueryHandler(
-                    handle_amount_callback,
-                    pattern=f"^{SettleKeyboard.PREFIX}"
-                ),
-                MessageHandler(
-                    filters.TEXT & ~filters.COMMAND,
-                    handle_amount_text
-                )
+                CallbackQueryHandler(handle_amount_callback, pattern=f"^{SettleKeyboard.PREFIX}"),
+                MessageHandler(filters.TEXT & ~filters.COMMAND, handle_amount_text),
             ],
             SettleStates.CONFIRM: [
-                CallbackQueryHandler(
-                    handle_confirmation,
-                    pattern=f"^{SettleKeyboard.PREFIX}"
-                )
+                CallbackQueryHandler(handle_confirmation, pattern=f"^{SettleKeyboard.PREFIX}")
             ],
             ConversationHandler.TIMEOUT: [
                 CallbackQueryHandler(handle_timeout),

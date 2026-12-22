@@ -4,6 +4,7 @@ Simple per-user in-memory rate limiter for Telegram command handlers.
 Limits each user to MAX_REQUESTS commands within WINDOW_SECONDS.
 State is process-local — sufficient for single-instance free-tier deployment.
 """
+
 import logging
 from collections import defaultdict, deque
 from datetime import datetime, timezone
@@ -41,6 +42,7 @@ def rate_limit(func):
     Decorator that rejects commands from users who exceed the rate limit.
     Apply to command handler coroutines.
     """
+
     @wraps(func)
     async def wrapper(update, context):
         user = update.effective_user
@@ -52,4 +54,5 @@ def rate_limit(func):
                 )
             return
         return await func(update, context)
+
     return wrapper

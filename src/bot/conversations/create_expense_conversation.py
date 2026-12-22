@@ -335,7 +335,9 @@ async def handle_amount(update: Update, context: ContextTypes.DEFAULT_TYPE) -> i
 async def _take_amount(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str) -> int:
     """Validate a typed (or comma-button) amount and move on to the description."""
     is_valid, error_msg, amount = validate_expense_amount(text)
-    if is_valid and (err := sub_unit_error(amount, context.user_data["expense_data"].get("currency"))):
+    if is_valid and (
+        err := sub_unit_error(amount, context.user_data["expense_data"].get("currency"))
+    ):
         is_valid, error_msg = False, err
 
     if not is_valid:
@@ -408,7 +410,9 @@ async def handle_description(update: Update, context: ContextTypes.DEFAULT_TYPE)
             context.user_data["expense_data"]["description"] = None
             return await _prompt_category(update, context)
         if action in (ExpenseKeyboard.ACTION_SVC_GST, ExpenseKeyboard.ACTION_SVC_GST_UNDO):
-            return await _toggle_svc_gst(update, context, undo=action != ExpenseKeyboard.ACTION_SVC_GST)
+            return await _toggle_svc_gst(
+                update, context, undo=action != ExpenseKeyboard.ACTION_SVC_GST
+            )
 
         return CreateExpenseStates.DESCRIPTION
 
@@ -942,15 +946,21 @@ async def _show_summary(update: Update, context: ContextTypes.DEFAULT_TYPE) -> i
     # Calculate the split amounts based on split type
     try:
         if split_type == ExpenseSplitType.EQUAL:
-            share_amounts = SplitCalculator.calculate_equal_split(amount, len(participants), currency, participant_ids)
+            share_amounts = SplitCalculator.calculate_equal_split(
+                amount, len(participants), currency, participant_ids
+            )
         elif split_type == ExpenseSplitType.EXACT:
             share_amounts = split_data.get("amounts", [])
         elif split_type == ExpenseSplitType.PERCENTAGE:
             percentages = split_data.get("percentages", [])
-            share_amounts = SplitCalculator.calculate_percentage_split(amount, percentages, currency, participant_ids)
+            share_amounts = SplitCalculator.calculate_percentage_split(
+                amount, percentages, currency, participant_ids
+            )
         elif split_type == ExpenseSplitType.CUSTOM:
             shares = split_data.get("shares", [])
-            share_amounts = SplitCalculator.calculate_custom_split(amount, shares, currency, participant_ids)
+            share_amounts = SplitCalculator.calculate_custom_split(
+                amount, shares, currency, participant_ids
+            )
         else:
             share_amounts = [amount / len(participants)] * len(participants)
     except Exception as e:

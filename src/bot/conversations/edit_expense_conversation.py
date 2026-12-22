@@ -441,7 +441,9 @@ async def _prompt_edit_amount(update: Update, context: ContextTypes.DEFAULT_TYPE
     current = _get_effective_value(context, "amount")
     currency = _get_effective_value(context, "currency")
 
-    message = f"<b>Edit Amount</b>\n\nCurrent: {currency} {current}\n\nEnter new amount:{SVC_TAX_TIP}"
+    message = (
+        f"<b>Edit Amount</b>\n\nCurrent: {currency} {current}\n\nEnter new amount:{SVC_TAX_TIP}"
+    )
     keyboard = ExpenseKeyboard.get_field_navigation_keyboard(
         ExpenseKeyboard.FIELD_AMOUNT, back_action=ExpenseKeyboard.ACTION_BACK_TO_EDIT
     )
@@ -887,7 +889,9 @@ def _exact_amounts_check_completion(context, values_list):
 
 def _exact_amounts_mismatch_keyboard(context, values_list):
     amount = Decimal(str(_get_effective_value(context, "amount")))
-    return exact_mismatch_keyboard(sum(values_list), amount, _get_effective_value(context, "currency"))
+    return exact_mismatch_keyboard(
+        sum(values_list), amount, _get_effective_value(context, "currency")
+    )
 
 
 async def _exact_amounts_on_complete(update, context, values_list):
@@ -898,7 +902,9 @@ async def _exact_amounts_on_complete(update, context, values_list):
 
 async def _exact_amounts_on_spread(update, context, values_list):
     spread = spread_values(
-        values_list, _get_effective_value(context, "amount"), _get_effective_value(context, "currency")
+        values_list,
+        _get_effective_value(context, "amount"),
+        _get_effective_value(context, "currency"),
     )
     if spread is None:
         return EditExpenseStates.ENTER_EXACT_AMOUNTS

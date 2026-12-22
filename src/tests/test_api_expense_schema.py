@@ -42,7 +42,9 @@ def _body(split_type="equal", amount="30.00", values=(None, None, None), **over)
 
 def _service_shares(case):
     body = ExpenseIn.model_validate(
-        _body(case["split_type"], case["amount"], case["values"], currency=case.get("currency", "SGD"))
+        _body(
+            case["split_type"], case["amount"], case["values"], currency=case.get("currency", "SGD")
+        )
     )
     data = body.to_service()
     return ExpenseService._calculate_shares(
@@ -55,7 +57,9 @@ def test_service_shares_match_shared_table(case):
     assert [f"{s:.2f}" for s in _service_shares(case)] == case["shares"]
 
 
-@pytest.mark.parametrize("case", [c for c in CASES if c.get("service_invalid")], ids=lambda c: c["name"])
+@pytest.mark.parametrize(
+    "case", [c for c in CASES if c.get("service_invalid")], ids=lambda c: c["name"]
+)
 def test_service_refuses_sub_unit_amounts_from_shared_table(case):
     with pytest.raises((InvalidSplitException, ExpenseValidationException)):
         _service_shares(case)

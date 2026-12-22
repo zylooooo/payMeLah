@@ -950,7 +950,9 @@ class ExpenseService:
             ):
                 # currency-only edit (bot): keep everyone's proportion, in whole units
                 shares = scale_to_total(
-                    [Decimal(p.share_amount) for p in expense.participants], new_amount, money_unit(new_currency)
+                    [Decimal(p.share_amount) for p in expense.participants],
+                    new_amount,
+                    money_unit(new_currency),
                 )
             else:
                 shares = ExpenseService._calculate_shares(

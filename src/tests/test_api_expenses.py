@@ -111,9 +111,7 @@ def participant_row(user: dict, share: str, settled: bool = False) -> dict:
     }
 
 
-def detail_patches(
-    expense: dict, can_edit=True, can_delete=True, settlements=False
-):
+def detail_patches(expense: dict, can_edit=True, can_delete=True, settlements=False):
     return (
         patch(f"{SVC}.get_expense_by_id", AsyncMock(return_value=expense)),
         patch(
@@ -208,7 +206,9 @@ async def test_get_expense_non_member_404():
 
     assert r.status_code == 404
     assert r.json()["error"]["code"] == "not_found"
-    assert r.json()["error"]["message"] == "Expense not found"  # same text either way: no id probing
+    assert (
+        r.json()["error"]["message"] == "Expense not found"
+    )  # same text either way: no id probing
 
 
 async def test_get_expense_missing_404():
@@ -219,7 +219,9 @@ async def test_get_expense_missing_404():
 
     assert r.status_code == 404
     assert r.json()["error"]["code"] == "not_found"
-    assert r.json()["error"]["message"] == "Expense not found"  # same text either way: no id probing
+    assert (
+        r.json()["error"]["message"] == "Expense not found"
+    )  # same text either way: no id probing
 
 
 async def test_get_expense_out_of_range_id_is_422():

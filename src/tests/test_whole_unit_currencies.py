@@ -21,10 +21,22 @@ TOL = D("0.005")  # a new group's settle_tolerance
 
 
 def test_list_matches_the_mini_app():
-    ts = (Path(__file__).resolve().parents[2] / "web" / "src" / "lib" / "money.ts").read_text(encoding="utf-8")
-    web = set(re.search(r"WHOLE_UNIT = new Set\(\[(.*?)\]\)", ts, re.S).group(1).replace("'", "").replace(",", " ").split())
+    ts = (Path(__file__).resolve().parents[2] / "web" / "src" / "lib" / "money.ts").read_text(
+        encoding="utf-8"
+    )
+    web = set(
+        re.search(r"WHOLE_UNIT = new Set\(\[(.*?)\]\)", ts, re.S)
+        .group(1)
+        .replace("'", "")
+        .replace(",", " ")
+        .split()
+    )
     assert web == WHOLE_UNIT
-    assert money_unit("JPY") == D("1") and money_unit("IDR") == D("1") and money_unit("SGD") == D("0.01")
+    assert (
+        money_unit("JPY") == D("1")
+        and money_unit("IDR") == D("1")
+        and money_unit("SGD") == D("0.01")
+    )
 
 
 def test_paying_the_shown_yen_clears_the_debt():
@@ -40,7 +52,9 @@ def test_converted_debt_rounds_to_whole_yen_and_paying_it_does_not_flip():
 
 
 def test_cents_currencies_unchanged():
-    assert BalanceService._combine_debts_and_payments({(1, 2): D("0.34")}, {}, TOL, D("0.01")) == {(1, 2): D("0.34")}
+    assert BalanceService._combine_debts_and_payments({(1, 2): D("0.34")}, {}, TOL, D("0.01")) == {
+        (1, 2): D("0.34")
+    }
 
 
 def test_spread_in_whole_units():
@@ -56,7 +70,11 @@ async def test_payment_with_sen_refused():
 def test_rounding_difference_never_makes_a_share_negative():
     from services.split_calculator import SplitCalculator as S
 
-    assert S.calculate_percentage_split(D("3"), [D("0"), D("50"), D("50")], "JPY") == [D("0"), D("1"), D("2")]
+    assert S.calculate_percentage_split(D("3"), [D("0"), D("50"), D("50")], "JPY") == [
+        D("0"),
+        D("1"),
+        D("2"),
+    ]
     assert S.calculate_custom_split(D("3"), [0, 1, 1], "JPY") == [D("0"), D("1"), D("2")]
 
 

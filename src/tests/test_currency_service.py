@@ -128,7 +128,9 @@ class TestDescribeConversion:
         assert out["rate"] == Decimal("0.000085")
 
     def test_non_positive_rate_returns_none(self):
-        assert CurrencyService.describe_conversion(Decimal("5.00"), Decimal("0"), "IDR", "SGD") is None
+        assert (
+            CurrencyService.describe_conversion(Decimal("5.00"), Decimal("0"), "IDR", "SGD") is None
+        )
 
 
 class TestErrors:
@@ -145,6 +147,5 @@ class TestErrors:
             await CurrencyService.get_rate("sgd", "usd")
 
         assert str(exc.value) == (
-            "Couldn't get the SGD → USD exchange rate right now. "
-            "Please try again in a few minutes."
+            "Couldn't get the SGD → USD exchange rate right now. Please try again in a few minutes."
         )

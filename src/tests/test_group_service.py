@@ -336,7 +336,10 @@ class TestUpdateGroup:
         group.default_currency = "MYR"
         db = _make_db(group)
         order = []
-        db.execute.side_effect = lambda stmt, *a, **k: (order.append(("x", stmt)), db.execute.return_value)[1]
+        db.execute.side_effect = lambda stmt, *a, **k: (
+            order.append(("x", stmt)),
+            db.execute.return_value,
+        )[1]
         db.commit.side_effect = lambda: order.append(("commit", None))
 
         with patch(
@@ -376,7 +379,9 @@ class TestUpdateGroup:
         group = self._group()
         db = _make_db(group)
         with pytest.raises(UnauthorizedActionException):
-            await GroupService.update_group(db, GROUP_ID, ADMIN_ID, name="X", default_currency="MYR")
+            await GroupService.update_group(
+                db, GROUP_ID, ADMIN_ID, name="X", default_currency="MYR"
+            )
         assert group.default_currency == "SGD"
         assert group.name == "Old"
         db.commit.assert_not_awaited()
