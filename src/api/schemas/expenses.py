@@ -4,7 +4,15 @@ from typing import Annotated
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from api.schemas.common import AmountIn, CurrencyCode, Description, Money, StrictModel, UserRef
+from api.schemas.common import (
+    AmountIn,
+    CurrencyCode,
+    Description,
+    Money,
+    StrictModel,
+    UserId,
+    UserRef,
+)
 from models import ExpenseCategory, ExpenseSplitType
 
 
@@ -77,7 +85,7 @@ def _utc_today() -> date:
 
 
 class SplitParticipantIn(StrictModel):
-    user_id: int
+    user_id: UserId
     # exact: amount owed · percentage: percent · custom: whole shares · equal: omitted
     value: SplitValue | None = None
 
@@ -90,7 +98,7 @@ class ExpenseIn(StrictModel):
     currency: CurrencyCode
     category: ExpenseCategory
     expense_date: date = Field(default_factory=_utc_today)
-    payer_id: int
+    payer_id: UserId
     split_type: ExpenseSplitType
     # ponytail: 100-person cap per expense; raise it if a group ever outgrows it.
     participants: list[SplitParticipantIn] = Field(min_length=1, max_length=100)

@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from api.schemas.common import Money, StrictModel, UserRef
+from api.schemas.common import Money, StrictModel, UserId, UserRef
 from bot.utils.nudge_limiter import cooldown_remaining
 from models import ExpenseCategory
 
@@ -69,7 +69,7 @@ class PairBreakdownOut(BaseModel):
 
 
 class NudgeIn(StrictModel):
-    user_id: int
+    user_id: UserId
     simplified: bool | None = None  # the view the caller is looking at; None = default
 
 

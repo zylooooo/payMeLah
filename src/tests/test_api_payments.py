@@ -323,3 +323,12 @@ def test_merge_newest_first():
 
     a, b, c, d = at(9), at(8), at(7), at(6)
     assert merge_newest_first([a, c], [b, d], limit=3) == [a, b, c]
+
+
+@pytest.mark.parametrize("field", ["from_user_id", "to_user_id"])
+async def test_giant_user_id_is_422(svc, field):
+    with as_member(GroupMemberRole.MEMBER):
+        async with api_client(USER) as c:
+            r = await c.post("/api/groups/12/payments", json={**BODY, field: 10**30})
+    assert r.status_code == 422
+    svc.record.assert_not_awaited()

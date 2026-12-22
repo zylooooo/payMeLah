@@ -28,6 +28,12 @@ def check_currency(code: str) -> str:
     return code
 
 
+def reject_nul(text: str) -> str:
+    if "\x00" in text:  # Postgres text can't store it: a 500 otherwise
+        raise ValueError("text can't contain a NUL byte")
+    return text
+
+
 Money = Annotated[Decimal, PlainSerializer(lambda d: f"{d:.2f}", return_type=str, when_used="json")]
 AmountIn = Annotated[Decimal, Field(gt=0, le=Decimal("1000000"), decimal_places=2)]
 CurrencyCode = Annotated[
@@ -35,10 +41,16 @@ CurrencyCode = Annotated[
     StringConstraints(strip_whitespace=True, to_upper=True, min_length=3, max_length=3),
     AfterValidator(check_currency),
 ]
-Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
-Description = Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)]
+Name = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=255),
+    AfterValidator(reject_nul),
+]
+Description = Annotated[
+    str, StringConstraints(strip_whitespace=True, max_length=1000), AfterValidator(reject_nul)
+]
 Limit = Annotated[int, Query(ge=1, le=100)]
-Offset = Annotated[int, Query(ge=0)]
+Offset = Annotated[int, Query(ge=0, le=1_000_000)]
 PathId = Annotated[int, Path(ge=1, le=2_147_483_647)]  # Postgres INTEGER; bigger ids would 500
 # users.id is BIGINT: Telegram ids exceed 2^31, so user ids in paths must not use PathId.
 UserIdPath = Annotated[int, Path(ge=1, le=2**63 - 1)]

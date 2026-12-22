@@ -6,6 +6,7 @@ from httpx import ASGITransport, AsyncClient
 
 import api.app as app_module
 from api.app import create_app
+from shared import GroupNotFoundException
 
 
 @pytest.fixture(autouse=True)
@@ -220,3 +221,71 @@ async def test_lifespan_with_bot_disabled_leaves_bot_none(monkeypatch):
     async with app.router.lifespan_context(app):
         assert app.state.bot is None
     assert closed == [True]
+
+
+@pytest.mark.parametrize("env", [None, "", "production", "prod", "Production"])
+async def test_docs_hidden_when_env_unset(monkeypatch, env):
+    monkeypatch.setattr(app_module, "ENV", env)
+    async with await _client(create_app()) as c:
+        assert (await c.get("/docs")).status_code == 404
+        assert (await c.get("/openapi.json")).status_code == 404
+
+
+@pytest.mark.parametrize("env", ["dev", "test"])
+async def test_docs_shown_in_dev(monkeypatch, env):
+    monkeypatch.setattr(app_module, "ENV", env)
+    async with await _client(create_app()) as c:
+        assert (await c.get("/docs")).status_code == 200
+        assert (await c.get("/openapi.json")).status_code == 200
+
+
+async def test_api_responses_are_no_store():
+    app = create_app()
+
+    @app.get("/api/ok")
+    async def ok():
+        return {}
+
+    @app.get("/api/boom")
+    async def boom():
+        raise RuntimeError("boom")
+
+    @app.get("/api/domain")
+    async def domain():
+        raise GroupNotFoundException("gone")
+
+    @app.get("/api/int/{n}")
+    async def typed(n: int):
+        return {}
+
+    expected = {
+        "/api/ok": 200,
+        "/api/boom": 500,
+        "/api/domain": 404,
+        "/api/int/x": 422,
+        "/api/me": 401,
+        "/api/nope": 404,
+    }
+    async with await _client(app) as c:
+        for path, status in expected.items():
+            r = await c.get(path)
+            assert r.status_code == status, path
+            assert r.headers["cache-control"] == "no-store", path
+            _assert_security_headers(r)
+        assert "cache-control" not in (await c.get("/health")).headers
+
+
+@pytest.mark.parametrize("env, deployed", [("dev", False), ("test", False), (None, True)])
+async def test_hsts_only_when_deployed(monkeypatch, env, deployed):
+    monkeypatch.setattr(app_module, "ENV", env)
+    app = create_app()
+
+    @app.get("/api/boom")
+    async def boom():
+        raise RuntimeError("boom")
+
+    async with await _client(app) as c:
+        for path in ("/health", "/api/nope", "/api/boom"):
+            r = await c.get(path)
+            expected = "max-age=31536000" if deployed else None
+            assert r.headers.get("strict-transport-security") == expected, path

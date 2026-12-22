@@ -269,7 +269,7 @@ async def test_delete_expense_forbidden_sends_nothing():
     sent, notify_patch = capture_notifications()
     refuse = AsyncMock(
         side_effect=UnauthorizedActionException(
-            "You can only modify expenses you created or paid for."
+            "Only the person who added or paid for this, or a group admin, can change it."
         )
     )
     with (
@@ -316,3 +316,10 @@ async def test_delete_expense_missing_404():
     assert r.status_code == 404
     assert r.json()["error"]["code"] == "not_found"
     assert sent == []
+
+
+async def test_list_group_expenses_rejects_giant_offset():
+    with as_member(GroupMemberRole.MEMBER):
+        async with api_client(USER) as c:
+            r = await c.get("/api/groups/12/expenses", params={"offset": 1_000_001})
+    assert r.status_code == 422

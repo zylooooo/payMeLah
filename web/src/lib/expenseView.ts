@@ -84,16 +84,16 @@ const SPLIT: Record<Detail['split_type'], string> = {
 }
 export const splitHeading = (t: Detail['split_type'], n: number) => `${SPLIT[t]} · ${people(n)}`
 
-/** Why Edit/Delete are missing. Mirrors ExpenseService: only the creator or the payer may modify. */
+/** Why Edit/Delete are missing. Mirrors ExpenseService: a current member who added or paid, or a group owner/admin. */
 export function permissionNote(e: Detail): string | null {
   if (e.can_edit) return null
   if (e.can_delete) return 'This can’t be edited any more: someone’s settled up or left the group. You can still delete it.'
   const adder = e.created_by ? firstName(e.created_by) : null
   const payer = e.payer && e.payer.id !== e.created_by?.id ? firstName(e.payer) : null
-  if (adder && payer) return `Only ${adder} (who added this) or ${payer} (who paid) can edit or delete it.`
-  if (adder) return `Only ${adder} (who added this) can edit or delete it.`
-  if (payer) return `Only ${payer} (who paid) can edit or delete it.`
-  return 'Only the person who added or paid for this can edit or delete it.'
+  if (adder && payer) return `Only ${adder} (who added this), ${payer} (who paid) or a group admin can edit or delete it.`
+  if (adder) return `Only ${adder} (who added this) or a group admin can edit or delete it.`
+  if (payer) return `Only ${payer} (who paid) or a group admin can edit or delete it.`
+  return 'Only the person who added or paid for this, or a group admin, can edit or delete it.'
 }
 
 export function metaLine(e: Detail, meId: number, now: Date): string {

@@ -9,8 +9,11 @@ import pytest
 from pydantic import ValidationError
 
 from api.schemas.expenses import ExpenseIn, _utc_today
+from api.schemas.groups import GroupPatchIn, PendingGroupIn
+from models import GroupMemberRole
 from services.expense_service import ExpenseService
 from shared import ExpenseValidationException, InvalidSplitException
+from tests.api_helpers import api_client, as_member
 
 CASES = json.loads(
     (
@@ -128,3 +131,37 @@ def test_tomorrow_is_allowed_for_timezones_ahead_of_utc():
     assert (
         ExpenseIn.model_validate(_body(expense_date=tomorrow)).expense_date.isoformat() == tomorrow
     )
+
+
+@pytest.mark.parametrize(
+    "over",
+    [{"payer_id": 10**30}, {"participants": [{"user_id": 10**30}]}],
+    ids=["payer", "participant"],
+)
+async def test_giant_user_id_is_422(over):
+    with as_member(GroupMemberRole.MEMBER):
+        async with api_client() as c:
+            r = await c.post("/api/groups/12/expenses", json=_body(**over))
+    assert r.status_code == 422
+
+
+@pytest.mark.parametrize(
+    "model, body",
+    [
+        (ExpenseIn, _body(description="a\x00b")),
+        (GroupPatchIn, {"name": "a\x00b"}),
+        (GroupPatchIn, {"description": "a\x00b"}),
+        (PendingGroupIn, {"name": "a\x00", "default_currency": "SGD"}),
+    ],
+    ids=["expense-description", "group-name", "group-description", "pending-name"],
+)
+def test_nul_byte_is_422(model, body):
+    with pytest.raises(ValidationError):
+        model.model_validate(body)
+
+
+async def test_nul_byte_in_request_is_422():
+    with as_member(GroupMemberRole.MEMBER):
+        async with api_client() as c:
+            r = await c.post("/api/groups/12/expenses", json=_body(description="a\x00b"))
+    assert r.status_code == 422

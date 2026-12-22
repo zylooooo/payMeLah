@@ -93,26 +93,27 @@ async def lifespan(app: FastAPI):
         await close_db()
 
 
-def _add_security_headers(response: Response) -> Response:
+def _add_security_headers(request: Request, response: Response, *, hsts: bool) -> Response:
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"  # per-user money data
+    if hsts:
+        response.headers["Strict-Transport-Security"] = "max-age=31536000"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     response.headers["Content-Security-Policy"] = CSP
     return response
 
 
-async def _security_headers(request: Request, call_next):
-    return _add_security_headers(await call_next(request))
-
-
 def create_app() -> FastAPI:
-    prod = ENV == "production"
+    # Fail closed: an unset or misspelt ENV counts as deployed.
+    local = ENV in ("dev", "test")
     app = FastAPI(
         title="PayMeLah",
         version="1.0.0",
         lifespan=lifespan,
-        docs_url=None if prod else "/docs",
+        docs_url="/docs" if local else None,
         redoc_url=None,
-        openapi_url=None if prod else "/openapi.json",
+        openapi_url="/openapi.json" if local else None,
         generate_unique_id_function=lambda route: route.name,  # operationId = function name
     )
     app.state.bot = None
@@ -122,10 +123,13 @@ def create_app() -> FastAPI:
     internal = app.exception_handlers[Exception]
 
     async def _internal_with_headers(request: Request, e: Exception) -> Response:
-        return _add_security_headers(await internal(request, e))
+        return _add_security_headers(request, await internal(request, e), hsts=not local)
 
     app.add_exception_handler(Exception, _internal_with_headers)
-    app.middleware("http")(_security_headers)
+
+    @app.middleware("http")
+    async def _security_headers(request: Request, call_next):
+        return _add_security_headers(request, await call_next(request), hsts=not local)
 
     @app.api_route("/health", methods=["GET", "HEAD"], include_in_schema=False)
     async def health() -> PlainTextResponse:
