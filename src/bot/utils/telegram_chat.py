@@ -30,7 +30,10 @@ async def get_telegram_group_member_ids(
         except Exception as e:
             logger.warning(f"Could not verify user {user_id} membership: {e}")
             return None
-        if member_info.status in ["left", "kicked"]:
+        # "restricted" also covers people who left while restricted.
+        if member_info.status in ["left", "kicked"] or (
+            member_info.status == "restricted" and not member_info.is_member
+        ):
             logger.warning(f"User {user_id} is not a member of Telegram group {telegram_chat_id}")
             return None
         if user_id not in member_ids:

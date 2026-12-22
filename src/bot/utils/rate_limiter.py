@@ -15,6 +15,7 @@ logger = logging.getLogger(__name__)
 # Allow up to 5 commands per 10 seconds per user
 MAX_REQUESTS = 5
 WINDOW_SECONDS = 10
+MAX_KEYS = 1000  # above this, expired entries are dropped
 
 # {user_id: deque of UTC timestamps}
 _request_log: dict = defaultdict(lambda: deque())
@@ -24,6 +25,9 @@ def _is_rate_limited(user_id: int) -> bool:
     """Return True if the user has exceeded the rate limit."""
     now = datetime.now(timezone.utc).timestamp()
     cutoff = now - WINDOW_SECONDS
+    if len(_request_log) > MAX_KEYS:
+        for key in [k for k, v in _request_log.items() if not v or v[-1] < cutoff]:
+            del _request_log[key]
     bucket = _request_log[user_id]
 
     # Drop timestamps outside the window

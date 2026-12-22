@@ -6,7 +6,8 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import CallbackQueryHandler, ContextTypes
 
 from bot.keyboards import ExpenseKeyboard
-from bot.utils import ERROR_MSG, get_display_name, h, validate_chat_type
+from bot.utils import ERROR_MSG, get_display_name, h, rate_limit, validate_chat_type
+from bot.utils.keyboard_owner import reject_non_owner, remember_owner
 from infrastructure import get_db
 from models import CATEGORY_DISPLAY, ExpenseCategory
 from services import ExpenseService, GroupService, UserService
@@ -134,7 +135,7 @@ def _format_expense_list_message(
                 cat = ExpenseCategory(active_filter)
                 filter_label = CATEGORY_DISPLAY[cat]
             except ValueError:
-                filter_label = active_filter
+                filter_label = h(active_filter)
             return (
                 f"<b>💰 {group_name}</b>\n\n"
                 f"No expenses found for <i>{filter_label}</i>.\n\n"
@@ -164,7 +165,7 @@ def _format_expense_list_message(
             cat = ExpenseCategory(active_filter)
             filter_label = CATEGORY_DISPLAY[cat]
         except ValueError:
-            filter_label = active_filter
+            filter_label = h(active_filter)
         header = (
             f"<b>💰 {group_name}</b>\n"
             f"<i>Showing: {filter_label} · {total_count} expense{'s' if total_count != 1 else ''}</i>\n\n"
@@ -252,6 +253,7 @@ def _cleanup_expense_view_data(context: ContextTypes.DEFAULT_TYPE, is_group_chat
 # ===================================================================================
 # Entry Point - /expenses command
 # ===================================================================================
+@rate_limit
 @validate_chat_type("private", "group", "supergroup")
 async def expenses_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """
@@ -307,9 +309,10 @@ async def expenses_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
             ctx["expense_view_groups"] = groups
 
             keyboard = ExpenseKeyboard.get_group_selection_keyboard(groups)
-            await update.message.reply_text(
+            sent = await update.message.reply_text(
                 "<b>Select a group to view expenses:</b>", parse_mode="HTML", reply_markup=keyboard
             )
+            remember_owner(context, sent.message_id, telegram_user.id)
     except Exception as e:
         logger.error(f"Error in expenses_command: {e}", exc_info=True)
         await update.message.reply_text(ERROR_MSG)
@@ -388,7 +391,10 @@ async def _show_expense_list(
         if query:
             await query.edit_message_text(message, parse_mode="HTML", reply_markup=keyboard)
         else:
-            await update.message.reply_text(message, parse_mode="HTML", reply_markup=keyboard)
+            sent = await update.message.reply_text(
+                message, parse_mode="HTML", reply_markup=keyboard
+            )
+            remember_owner(context, sent.message_id, telegram_user.id)
     except UnauthorizedActionException as e:
         logger.warning(f"Unauthorized access attempt: {e}")
         error_text = "You don't have permission to view expenses in this group."
@@ -476,6 +482,9 @@ async def handle_expense_view_callback(update: Update, context: ContextTypes.DEF
     # Determine chat context
     chat_type = update.effective_chat.type if update.effective_chat else "private"
     is_group_chat = chat_type in ["group", "supergroup"]
+
+    if await reject_non_owner(update, context):
+        return
 
     action, data = ExpenseKeyboard.extract_callback_info(query.data)
 
@@ -762,6 +771,8 @@ async def handle_expense_view_callback(update: Update, context: ContextTypes.DEF
 
     if action == ExpenseKeyboard.ACTION_FILTER_CATEGORY:
         await query.answer()
+        if data not in [c.value for c in ExpenseCategory]:
+            return
         ctx["expense_view_category_filter"] = data
         ctx["expense_view_current_page"] = 0
         group_id = ctx.get("expense_view_group_id")

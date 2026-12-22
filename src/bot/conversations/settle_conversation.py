@@ -14,6 +14,7 @@ from bot.handlers.balance_handler import _get_effective_simplify
 from bot.keyboards.balance_keyboard import BalanceKeyboard
 from bot.keyboards.settle_keyboard import SettleKeyboard
 from bot.utils import ERROR_MSG, h
+from bot.utils.keyboard_owner import reject_non_owner, remember_owner
 from infrastructure import get_db
 from services.balance_service import BalanceService
 from services.payment_service import PaymentService
@@ -29,7 +30,7 @@ EXPIRED_MSG = "This settle session has expired. Please start again from /balance
 
 # Flow modes
 MODE_USER = "user"  # "Settle My Debts": presser pays their own debts
-MODE_GROUP = "group"  # "Settle Up": record a payment for any debt in the group
+MODE_GROUP = "group"  # "Settle Up": record a payment the presser made or received
 
 
 # ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -47,6 +48,7 @@ def _cleanup(context: ContextTypes.DEFAULT_TYPE) -> None:
         "settle_to_user_id",
         "settle_to_name",
         "settle_amount",
+        "settle_message_id",
     ]:
         context.user_data.pop(key, None)
 
@@ -69,6 +71,26 @@ async def _answer_quietly(query) -> None:
         await query.answer()
     except Exception:
         pass
+
+
+async def _is_other_menu(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:
+    """
+    True if the pressed button is not on the menu the state belongs to: acting on it
+    could record against another menu's debt. Answers the press itself.
+    """
+    query = update.callback_query
+    if query.message.message_id == context.user_data.get("settle_message_id"):
+        return False
+    # Someone with their own settle flow must not wipe another member's menu.
+    if not await reject_non_owner(update, context):
+        await query.answer()
+        await query.edit_message_text(EXPIRED_MSG)
+    return True
+
+
+def _keep_or_end(context: ContextTypes.DEFAULT_TYPE):
+    """After a stale press: None keeps the newer menu's state; END if there is none."""
+    return None if "settle_message_id" in context.user_data else ConversationHandler.END
 
 
 def _parse_settle_entry(data: str) -> tuple:
@@ -126,14 +148,9 @@ async def start_settle(update: Update, context: ContextTypes.DEFAULT_TYPE) -> in
     query = update.callback_query
     user_id = update.effective_user.id
 
-    # In group chats, only the user who triggered the balance view may use its
-    # keyboard — same anti-hijack guard as handle_balance_callback.
-    chat = update.effective_chat
-    if chat and chat.type != "private":
-        owner_id = context.chat_data.get(f"kbd_owner_{query.message.message_id}")
-        if owner_id is not None and owner_id != user_id:
-            await query.answer("This is not your interaction.", show_alert=True)
-            return ConversationHandler.END
+    # In group chats, only the user who triggered the balance view may use its keyboard.
+    if await reject_non_owner(update, context):
+        return _keep_or_end(context)
 
     _, data = BalanceKeyboard.extract_callback_info(query.data)
     if not data:
@@ -164,7 +181,9 @@ async def start_settle(update: Update, context: ContextTypes.DEFAULT_TYPE) -> in
                 debts = [
                     d
                     for d in balances["debts"]
-                    if d["from_user_id"] in member_names and d["to_user_id"] in member_names
+                    if d["from_user_id"] in member_names
+                    and d["to_user_id"] in member_names
+                    and user_id in (d["from_user_id"], d["to_user_id"])
                 ]
             else:
                 balance = await BalanceService.get_user_balance_in_group(
@@ -176,15 +195,17 @@ async def start_settle(update: Update, context: ContextTypes.DEFAULT_TYPE) -> in
 
         if not debts:
             no_debt_msg = (
-                "No outstanding debts in this group!"
+                "You have no debts to settle in this group."
                 if mode == MODE_GROUP
                 else "You have no outstanding debts in this group!"
             )
             await query.answer(no_debt_msg, show_alert=True)
-            return ConversationHandler.END
+            return _keep_or_end(context)
 
         await query.answer()
 
+        _cleanup(context)  # nothing from an earlier menu may carry over
+        context.user_data["settle_message_id"] = query.message.message_id
         context.user_data["settle_mode"] = mode
         context.user_data["settle_group_id"] = group_id
         context.user_data["settle_currency"] = currency
@@ -210,6 +231,8 @@ async def start_settle(update: Update, context: ContextTypes.DEFAULT_TYPE) -> in
 async def handle_recipient(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     """User selected a recipient (user mode) or a debt pair (group mode)."""
     query = update.callback_query
+    if await _is_other_menu(update, context):
+        return _keep_or_end(context)
     await query.answer()
 
     action, data = SettleKeyboard.extract_callback_info(query.data)
@@ -287,6 +310,8 @@ async def handle_recipient(update: Update, context: ContextTypes.DEFAULT_TYPE) -
 async def handle_amount_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     """Handle pay_full / back / cancel buttons in the amount step."""
     query = update.callback_query
+    if await _is_other_menu(update, context):
+        return _keep_or_end(context)
     await query.answer()
 
     action, _ = SettleKeyboard.extract_callback_info(query.data)
@@ -350,7 +375,10 @@ async def handle_amount_text(update: Update, context: ContextTypes.DEFAULT_TYPE)
 
     message = _confirm_text(context, amount)
     keyboard = SettleKeyboard.get_confirm_keyboard()
-    await update.message.reply_text(message, parse_mode="HTML", reply_markup=keyboard)
+    sent = await update.message.reply_text(message, parse_mode="HTML", reply_markup=keyboard)
+    # The confirm buttons live on this new message, so the state moves to it.
+    context.user_data["settle_message_id"] = sent.message_id
+    remember_owner(context, sent.message_id, update.effective_user.id)
     return SettleStates.CONFIRM
 
 
@@ -360,6 +388,8 @@ async def handle_amount_text(update: Update, context: ContextTypes.DEFAULT_TYPE)
 async def handle_confirmation(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     """User confirmed or cancelled the payment."""
     query = update.callback_query
+    if await _is_other_menu(update, context):
+        return _keep_or_end(context)
     await query.answer()
 
     action, _ = SettleKeyboard.extract_callback_info(query.data)
@@ -392,7 +422,13 @@ async def handle_confirmation(update: Update, context: ContextTypes.DEFAULT_TYPE
     try:
         async with get_db() as db:
             await PaymentService.record_payment(
-                db, group_id, from_user_id, to_user_id, amount, currency
+                db,
+                group_id,
+                from_user_id,
+                to_user_id,
+                amount,
+                currency,
+                recorded_by=update.effective_user.id,
             )
 
         _cleanup(context)
@@ -427,14 +463,18 @@ async def handle_timeout(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
     Conversation timed out: clear state and disable the stale keyboard so
     later presses don't spin forever with no handler to answer them.
     """
+    # Not update.effective_message: the last press may have been on someone else's menu.
+    message_id = context.user_data.get("settle_message_id")
     _cleanup(context)
-    message = update.effective_message
-    if message is not None:
+    if message_id is not None:
         try:
-            await message.edit_text("Settle up timed out. Please start again from /balances.")
+            await context.bot.edit_message_text(
+                "Settle up timed out. Please start again from /balances.",
+                chat_id=update.effective_chat.id,
+                message_id=message_id,
+            )
         except Exception:
-            # Last update may be the user's own text message (not editable by
-            # the bot) or the message may be gone — nothing to disable then.
+            # The message may be gone — nothing to disable then.
             pass
     return ConversationHandler.END
 

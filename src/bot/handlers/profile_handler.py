@@ -3,7 +3,7 @@ import logging
 from telegram import Update
 from telegram.ext import ContextTypes
 
-from bot.utils import h, validate_chat_type
+from bot.utils import h, rate_limit, validate_chat_type
 from infrastructure import get_db
 from services import UserService
 
@@ -37,6 +37,7 @@ def _format_profile_message(user: dict) -> str:
     )
 
 
+@rate_limit
 @validate_chat_type("private")
 async def profile_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """/profile command handler. Shows the user's current profile settings."""

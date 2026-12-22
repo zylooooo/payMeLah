@@ -12,7 +12,7 @@ from telegram.ext import (
 )
 
 from bot.keyboards import ExpenseKeyboard
-from bot.utils import get_display_name, h, validate_chat_type
+from bot.utils import get_display_name, h, rate_limit, validate_chat_type
 from infrastructure import get_db
 from models import CATEGORY_DISPLAY, ExpenseCategory, ExpenseSplitType
 from services import ExpenseService, GroupService, SplitCalculator
@@ -109,6 +109,7 @@ async def _send_validation_error(
 # ===================================================================================
 # Entry point
 # ===================================================================================
+@rate_limit
 @validate_chat_type("private", "group", "supergroup")
 async def start_add_expense(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     """Start the add expense conversation. Entry point for the /addexpense command."""
@@ -217,6 +218,10 @@ async def handle_select_group(update: Update, context: ContextTypes.DEFAULT_TYPE
             group_id = int(data)
             async with get_db() as db:
                 group = await GroupService.get_group_by_id(db, group_id)
+                if group and not await GroupService.is_member(
+                    db, group_id, update.effective_user.id
+                ):
+                    group = None  # same reply as a missing group
 
             if not group:
                 logger.warning(f"Invalid group selection, group with ID {group_id} not found.")
@@ -485,7 +490,9 @@ async def handle_category(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     if action == ExpenseKeyboard.ACTION_SKIP:
         context.user_data["expense_data"]["category"] = None
         return await _prompt_payer_selection(update, context)
-    if action == ExpenseKeyboard.ACTION_SELECT_CATEGORY:
+    if action == ExpenseKeyboard.ACTION_SELECT_CATEGORY and data in [
+        c.value for c in ExpenseCategory
+    ]:
         context.user_data["expense_data"]["category"] = data  # e.g. 'food_and_drink'
         return await _prompt_payer_selection(update, context)
 

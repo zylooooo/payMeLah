@@ -14,6 +14,7 @@ from telegram.ext import (
 
 from bot.keyboards import ExpenseKeyboard
 from bot.utils import get_display_name, h
+from bot.utils.keyboard_owner import reject_non_owner, remember_owner
 from infrastructure import get_db
 from models import CATEGORY_DISPLAY, ExpenseCategory, ExpenseSplitType
 from services import ExpenseService, GroupService, SplitCalculator
@@ -91,7 +92,7 @@ def _format_category_label(v) -> str:
     try:
         return CATEGORY_DISPLAY[ExpenseCategory(v)]
     except (ValueError, KeyError):
-        return str(v)
+        return h(str(v))
 
 
 # ===================================================================================
@@ -159,6 +160,8 @@ async def start_edit_expense(update: Update, context: ContextTypes.DEFAULT_TYPE)
     Called from expense details view when user clicks Edit button.
     """
     query = update.callback_query
+    if await reject_non_owner(update, context):
+        return ConversationHandler.END
     await query.answer()
 
     telegram_user = update.effective_user
@@ -789,7 +792,7 @@ async def _prompt_edit_category(update: Update, context: ContextTypes.DEFAULT_TY
         try:
             current_label = CATEGORY_DISPLAY[ExpenseCategory(current_val)]
         except (ValueError, KeyError):
-            current_label = current_val
+            current_label = h(current_val)
     else:
         current_label = "None"
 
@@ -817,7 +820,10 @@ async def handle_edit_category(update: Update, context: ContextTypes.DEFAULT_TYP
         return await _show_edit_menu(update, context)
     if action == ExpenseKeyboard.ACTION_SKIP:
         return await _show_edit_menu(update, context)
-    if action == ExpenseKeyboard.ACTION_SELECT_CATEGORY:
+    if action == ExpenseKeyboard.ACTION_SELECT_CATEGORY and data in [
+        "none",
+        *(c.value for c in ExpenseCategory),
+    ]:
         if data == "none":
             context.user_data["edit_changes"]["category"] = None
         else:
@@ -1286,6 +1292,7 @@ async def _save_expense(update: Update, context: ContextTypes.DEFAULT_TYPE) -> i
                 ]
             ]
         )
+        remember_owner(context, query.message.message_id, telegram_user.id)
         await query.edit_message_text(
             "<b>Expense updated!</b>\n\nYour changes have been saved.",
             parse_mode="HTML",
@@ -1339,9 +1346,11 @@ async def cancel_edit(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int
     message = "Edit cancelled. No changes were saved."
     if update.callback_query:
         await update.callback_query.edit_message_text(message, reply_markup=keyboard)
+        message_id = update.callback_query.message.message_id
     else:
         await _cleanup_previous_keyboard(update, context)
-        await update.message.reply_text(message, reply_markup=keyboard)
+        message_id = (await update.message.reply_text(message, reply_markup=keyboard)).message_id
+    remember_owner(context, message_id, update.effective_user.id)
 
     return ConversationHandler.END
 

@@ -1,5 +1,6 @@
 import logging
 
+from telegram import Update
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes
 
 from bot.conversations import (
@@ -20,7 +21,9 @@ from bot.handlers import (
     profile_command,
     start_command,
 )
+from bot.handlers.migrate_handler import create_migrate_handler
 from bot.handlers.pending_group_handler import create_chat_shared_handler
+from bot.utils.chat_context import ChatScopedContext
 from config import BOT_API_TOKEN
 
 logger = logging.getLogger(__name__)
@@ -28,7 +31,11 @@ logger = logging.getLogger(__name__)
 
 def build_application(use_webhook: bool) -> Application:
     """PTB app with every handler registered. Lifecycle (start/stop/webhook) is owned by api.app."""
-    builder = Application.builder().token(BOT_API_TOKEN)
+    builder = (
+        Application.builder()
+        .token(BOT_API_TOKEN)
+        .context_types(ContextTypes(context=ChatScopedContext))
+    )
     if use_webhook:
         builder = builder.updater(None)  # FastAPI's /webhook feeds update_queue
     app = builder.build()
@@ -50,20 +57,28 @@ def build_application(use_webhook: bool) -> Application:
 
     app.add_handler(create_group_callback_handler())
     app.add_handler(create_expense_view_callback_handler())
-    # Calculator buttons tapped after their conversation ended: stop the spinner, change nothing.
-    app.add_handler(
-        CallbackQueryHandler(
-            lambda update, _context: update.callback_query.answer(),
-            pattern="^expense_(svcgst|svcgst_undo|spread|reenter|comma(:.*)?)$",
-        )
-    )
     app.add_handler(create_balance_callback_handler())
-    # Mini App chat picker result (requestChat); no other handler matches service messages.
+    # Labels that only look like buttons (page number, "Select at least 1 participant").
+    app.add_handler(CallbackQueryHandler(_ignore_press, pattern="^noop$"))
+    # Last callback handler: buttons whose conversation is gone (ended, timed out, bot restarted).
+    app.add_handler(CallbackQueryHandler(_expired_menu))
+    # Mini App chat picker result (requestChat) and supergroup upgrades: service messages.
     app.add_handler(create_chat_shared_handler())
+    app.add_handler(create_migrate_handler())
 
     app.add_error_handler(_error_handler)
     logger.info("Bot handlers registered")
     return app
+
+
+async def _ignore_press(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    await update.callback_query.answer()
+
+
+async def _expired_menu(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    await update.callback_query.answer(
+        "This menu has expired. Please run the command again.", show_alert=True
+    )
 
 
 async def _error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:

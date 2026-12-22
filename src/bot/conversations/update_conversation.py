@@ -12,7 +12,7 @@ from telegram.ext import (
 )
 
 from bot.keyboards import UpdateKeyboard
-from bot.utils import h, validate_chat_type
+from bot.utils import h, rate_limit, validate_chat_type
 from infrastructure import get_db
 from services import UserService
 from shared import UserNotFoundException
@@ -287,6 +287,7 @@ async def _navigate_to_prev(
 # ============================================================================
 
 
+@rate_limit
 @validate_chat_type("private")
 async def start_update(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     """Start the update profile conversation."""

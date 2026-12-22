@@ -18,6 +18,7 @@ from shared import (
 from shared.currency_units import sub_unit_error
 
 from .currency_service import CurrencyService
+from .group_service import GroupService
 
 logger = logging.getLogger(__name__)
 
@@ -34,13 +35,13 @@ class PaymentService:
         amount: Decimal,
         currency: str,
         description: Optional[str] = None,
-        recorded_by: Optional[int] = None,
+        *,
+        recorded_by: int,
     ) -> dict:
         """
         Record a payment from one group member to another.
 
-        recorded_by: the user doing the recording (Mini App). When given, they must be the
-        payer or the recipient. The bot's group-mode settle flow passes None.
+        recorded_by: the user doing the recording; they must be the payer or the recipient.
 
         Args:
             db: Database session.
@@ -50,7 +51,7 @@ class PaymentService:
             amount: The payment amount (must be > 0).
             currency: The currency code (e.g. "SGD").
             description: Optional note about the payment.
-            recorded_by: The user doing the recording; must be the payer or recipient when given.
+            recorded_by: The user doing the recording; must be the payer or recipient.
 
         Returns:
             The created Payment as a dict.
@@ -60,13 +61,14 @@ class PaymentService:
             PaymentValidationException: payer == recipient, or amount <= 0.
             DuplicatePaymentException: the same payment was recorded in the last 30 seconds.
             GroupMemberNotFoundException: either user is not in the group.
+            GroupNotFoundException: the group does not exist.
         """
         logger.info(
             f"Recording payment: user {from_user_id} pays {to_user_id} "
             f"{currency} {amount} in group {group_id}"
         )
 
-        if recorded_by is not None and recorded_by not in (from_user_id, to_user_id):
+        if recorded_by not in (from_user_id, to_user_id):
             raise UnauthorizedActionException("You can only record a payment you made or received.")
 
         if from_user_id == to_user_id:
@@ -76,6 +78,15 @@ class PaymentService:
             raise PaymentValidationException("Payment amount must be greater than zero.")
         if err := sub_unit_error(amount, currency):
             raise PaymentValidationException(err)
+
+        # Warm the rate cache first: no lock may be held during the HTTP call.
+        group_currency = await db.scalar(select(Group.default_currency).where(Group.id == group_id))
+        if group_currency:
+            await CurrencyService.get_rate(currency, group_currency)
+
+        # Exclusive: two identical simultaneous payments queue up here, so the second one
+        # sees the first in the duplicate check. Also serialises with a currency change.
+        group = await GroupService.lock_group(db, group_id)
 
         # Deduplication: reject identical payment within the last 30 seconds
         dedup_cutoff = datetime.now(timezone.utc) - timedelta(seconds=30)
@@ -91,7 +102,7 @@ class PaymentService:
                 )
             )
         )
-        if dup_result.scalar_one_or_none():
+        if dup_result.scalars().first():
             raise DuplicatePaymentException(
                 "An identical payment was just recorded. "
                 "Please wait a moment before recording another."
@@ -118,11 +129,8 @@ class PaymentService:
                 f"Recipient {to_user_id} is not a member of group {group_id}."
             )
 
-        # FOR SHARE: serialises with a group currency change (see ExpenseService.create_expense).
-        group_currency = await db.scalar(
-            select(Group.default_currency).where(Group.id == group_id).with_for_update(read=True)
-        )
-        exchange_rate = await CurrencyService.get_rate(currency, group_currency)
+        # A cache hit unless the currency changed since the unlocked read.
+        exchange_rate = await CurrencyService.get_rate(currency, group.default_currency)
 
         payment = Payment(
             group_id=group_id,

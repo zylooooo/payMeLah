@@ -7,6 +7,7 @@ from telegram.ext import CallbackQueryHandler, ContextTypes
 
 from bot.keyboards import GroupKeyboard
 from bot.utils import ERROR_MSG, get_display_name, h, rate_limit, validate_chat_type
+from bot.utils.keyboard_owner import reject_non_owner, remember_owner
 from bot.utils.telegram_chat import dm_or_group, new_owner_dm, removed_dm
 from infrastructure import get_db
 from models import GroupMemberRole
@@ -102,7 +103,7 @@ async def groups_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 sent = await update.message.reply_text(
                     message, parse_mode="HTML", reply_markup=keyboard
                 )
-                context.chat_data[f"kbd_owner_{sent.message_id}"] = telegram_user.id
+                remember_owner(context, sent.message_id, telegram_user.id)
         except Exception as e:
             logger.error(
                 f"An unexpected error occurred while listing groups for chat {telegram_chat_id}: {e}",
@@ -164,11 +165,8 @@ async def handle_group_callback(update: Update, context: ContextTypes.DEFAULT_TY
     is_group_chat = chat_type in ["group", "supergroup"]
 
     # In group chats, only the user who triggered the command can interact with the keyboard
-    if is_group_chat:
-        owner_id = context.chat_data.get(f"kbd_owner_{query.message.message_id}")
-        if owner_id is not None and owner_id != telegram_user.id:
-            await query.answer("This is not your interaction.", show_alert=True)
-            return
+    if await reject_non_owner(update, context):
+        return
 
     action, data = GroupKeyboard.extract_callback_info(query.data)
 
@@ -352,7 +350,8 @@ async def _show_group_details(
     try:
         async with get_db() as db:
             group = await GroupService.get_group_by_id(db, group_id)
-            if not group:
+            # In a group chat, other chats' groups don't exist.
+            if not group or (is_group_chat and group["telegram_chat_id"] != query.message.chat_id):
                 await query.edit_message_text(
                     "<b>Group not found.</b>\n\nThe group may have been deleted.", parse_mode="HTML"
                 )
@@ -775,7 +774,7 @@ async def _show_leave_confirmation(
     try:
         async with get_db() as db:
             group = await GroupService.get_group_by_id(db, group_id)
-            if not group:
+            if not group or not await GroupService.is_member(db, group_id, user_id):
                 await query.edit_message_text("Group not found.")
                 return
             balance, currency = await GroupService.get_member_balance(db, group_id, user_id)

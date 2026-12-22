@@ -64,7 +64,7 @@ def test_spread_in_whole_units():
 @pytest.mark.asyncio
 async def test_payment_with_sen_refused():
     with pytest.raises(PaymentValidationException, match="whole"):
-        await PaymentService.record_payment(None, 1, 1, 2, D("333.34"), "JPY")
+        await PaymentService.record_payment(None, 1, 1, 2, D("333.34"), "JPY", recorded_by=1)
 
 
 def test_rounding_difference_never_makes_a_share_negative():

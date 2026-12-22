@@ -7,6 +7,7 @@ from telegram.ext import ContextTypes
 
 # Module import: api.notify imports bot.utils, which loads the bot handlers (see pending_group_handler).
 import api.notify as notify
+from bot.utils import rate_limit
 from infrastructure import get_db
 from services import GroupService
 
@@ -26,6 +27,7 @@ def app_message(groups: list[dict]) -> tuple[str, InlineKeyboardMarkup]:
     return "Tap to open this chat's group in PayMeLah.", InlineKeyboardMarkup(rows)
 
 
+@rate_limit
 async def app_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     groups: list[dict] = []
     if update.effective_chat.type in ("group", "supergroup"):

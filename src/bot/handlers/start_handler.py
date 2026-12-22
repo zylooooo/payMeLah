@@ -5,7 +5,7 @@ from telegram.ext import ContextTypes
 
 from bot.handlers.join_handler import handle_join_group
 from bot.handlers.pending_group_handler import handle_pending_group_create
-from bot.utils import ERROR_MSG, validate_chat_type
+from bot.utils import ERROR_MSG, rate_limit, validate_chat_type
 from config import BOT_NAME
 from infrastructure import get_db
 from services import UserService
@@ -20,6 +20,7 @@ NEW_USER_WELCOME_MSG: str = (
 )
 
 
+@rate_limit
 @validate_chat_type("private", "group", "supergroup")
 async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """

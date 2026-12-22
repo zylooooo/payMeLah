@@ -72,3 +72,15 @@ def test_texts_match_the_bot_wording():
     assert new_owner_dm("Mei", "Bali", "Ash") == (
         "Mei, Ash made you the owner of the expense group <b>Bali</b>."
     )
+
+
+async def test_restricted_non_member_rejected():
+    bot = _bot("restricted")
+    bot.get_chat_member.return_value.is_member = False
+    assert await get_telegram_group_member_ids(bot, CHAT, USER_ID) is None
+
+
+async def test_restricted_member_allowed():
+    bot = _bot("restricted")
+    bot.get_chat_member.return_value.is_member = True
+    assert await get_telegram_group_member_ids(bot, CHAT, USER_ID) == [ADMIN_ID, USER_ID]

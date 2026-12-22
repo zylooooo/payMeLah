@@ -12,7 +12,7 @@ from telegram.ext import (
 )
 
 from bot.keyboards import GroupKeyboard
-from bot.utils import h, validate_chat_type
+from bot.utils import h, rate_limit, validate_chat_type
 from infrastructure import get_db
 from services import GroupService, UserService
 from shared import UserAlreadyExistsException
@@ -210,6 +210,7 @@ async def _navigate_to_next(
 # ============================================================================
 # Conversation Handlers
 # ============================================================================
+@rate_limit
 @validate_chat_type("group", "supergroup")
 async def start_create_group(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     """Start the create group conversation."""
