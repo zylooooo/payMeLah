@@ -10,6 +10,13 @@ const axe = (page: Page, exclude: string[]) => exclude.reduce((b, sel) => b.excl
 
 /** Serious/critical axe violations as "rule: selector". */
 export async function a11yViolations(page: Page): Promise<string[]> {
+  // Text still fading in reads as low contrast, so let entrances finish (endless ones, like skeletons, never do).
+  await page.evaluate(async () => {
+    const entrances = document
+      .getAnimations()
+      .filter((a) => a.playState === 'running' && a.effect?.getComputedTiming().endTime !== Infinity)
+    await Promise.allSettled(entrances.map((a) => a.finished))
+  })
   // Base UI focus guards are aria-hidden tab sentinels that bounce focus back into a sheet; axe catches them when it scans mid-close.
   const all = await axe(page, [...STAND_INS, '[data-base-ui-focus-guard]']).withTags(TAGS).disableRules(['color-contrast']).analyze()
   // Hint/subtitle/destructive/link colours are the user's Telegram theme (§5.2), not ours to change; everything we colour is checked.
