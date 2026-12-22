@@ -14,7 +14,7 @@ import { ApiError } from '../../lib/api'
 import { type Balances, type Debt, bannerText, countLabel, nudgedLabel, simplifyHint, splitDebts } from '../../lib/balances'
 import { formatMoney } from '../../lib/money'
 import { rise } from '../../lib/motion'
-import { isNotFound } from '../../lib/notFound'
+import { isNotFound, loadError } from '../../lib/notFound'
 import { haptic, useBackButton, useMainButton } from '../../lib/telegram'
 import { useMe } from '../home/queries'
 import { CategoryDonut } from './CategoryDonut'
@@ -40,7 +40,7 @@ export function BalancesScreen() {
   )
 
   if (!valid || isNotFound(q.error)) return <NotFoundView subject="group" />
-  const error = q.error ?? me.error
+  const error = loadError(q, me)
   if (error) {
     return (
       <QueryErrorView

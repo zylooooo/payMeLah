@@ -5,6 +5,7 @@ import { QueryErrorView } from '../../components/QueryErrorView'
 import { Screen } from '../../components/Screen'
 import { StateView } from '../../components/StateView'
 import { ApiError, client, unwrap, type Schemas } from '../../lib/api'
+import { loadError } from '../../lib/notFound'
 import { invalidateGroup } from '../../lib/queryKeys'
 import { haptic, useBackButton } from '../../lib/telegram'
 import { archivedMonth } from '../../lib/time'
@@ -25,8 +26,9 @@ export function Archived() {
     onError: () => haptic.notify('error'),
   })
 
-  if (list.isPending) return <LoadingView />
-  if (list.isError) return <QueryErrorView error={list.error} onRetry={() => void list.refetch()} subject="archived groups" />
+  const failed = loadError(list)
+  if (failed) return <QueryErrorView error={failed} onRetry={() => void list.refetch()} subject="archived groups" />
+  if (!list.data) return <LoadingView />
   if (list.data.groups.length === 0) {
     return <StateView image="card_file_box" title="Nothing archived" body="When an owner archives a group, it lands here. No clutter lah." />
   }

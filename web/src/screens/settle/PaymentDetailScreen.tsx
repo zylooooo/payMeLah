@@ -11,7 +11,7 @@ import { Screen } from '../../components/Screen'
 import { TransferGraphic } from '../../components/TransferGraphic'
 import { type Person, paymentTitle } from '../../lib/balances'
 import { formatMoney } from '../../lib/money'
-import { isNotFound } from '../../lib/notFound'
+import { isNotFound, loadError } from '../../lib/notFound'
 import { qk } from '../../lib/queryKeys'
 import { confirmPopup, haptic, useBackButton } from '../../lib/telegram'
 import { timeAgo } from '../../lib/time'
@@ -29,7 +29,7 @@ export function PaymentDetailScreen() {
   useBackButton(q.data ? `/groups/${q.data.group_id}` : '/')
 
   if (!valid || isNotFound(q.error)) return <NotFoundView subject="payment" />
-  const error = q.error ?? me.error
+  const error = loadError(q, me)
   if (error) {
     return (
       <QueryErrorView

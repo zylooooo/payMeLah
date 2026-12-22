@@ -1,3 +1,4 @@
+import logging
 import time
 
 import pytest
@@ -109,3 +110,11 @@ def test_signed_but_non_numeric_auth_date_rejected():
 def test_signed_but_user_without_id_rejected():
     with pytest.raises(InitDataError):
         validate_init_data(sign_init_data({"first_name": "Ash"}, TOKEN), TOKEN, DAY)
+
+
+async def test_expired_log_has_age_not_raw_value(caplog):
+    caplog.set_level(logging.INFO, logger="api.auth")
+    old = sign_init_data(USER, BOT_API_TOKEN, auth_date=int(time.time()) - 34 * 3600 - 5)
+    assert await _code(old) == (401, "session_expired")
+    assert "Rejected initData: expired (34h old)" in caplog.text
+    assert "hash=" not in caplog.text and str(USER["id"]) not in caplog.text

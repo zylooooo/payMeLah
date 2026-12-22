@@ -27,7 +27,7 @@ import { Sheet } from '../../components/Sheet'
 import { IconTile, Row } from '../../components/SettingsRow'
 import { Toggle } from '../../components/Toggle'
 import { ApiError, client, unwrap } from '../../lib/api'
-import { isNotFound } from '../../lib/notFound'
+import { isNotFound, loadError } from '../../lib/notFound'
 import { invalidateGroup, qk } from '../../lib/queryKeys'
 import { haptic, openLink, useBackButton } from '../../lib/telegram'
 import { dayMonth, localDate } from '../../lib/time'
@@ -111,8 +111,8 @@ export function SettingsScreen() {
     },
   })
 
-  const failed = group.error ?? members.error
-  if (!valid || isNotFound(failed)) return <NotFoundView subject="group" />
+  const failed = loadError(group, members)
+  if (!valid || isNotFound(group.error) || isNotFound(members.error)) return <NotFoundView subject="group" />
   if (failed)
     return (
       <QueryErrorView

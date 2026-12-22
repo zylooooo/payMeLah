@@ -7,7 +7,7 @@ import { MemberRow } from '../../components/MemberRow'
 import { NotFoundView } from '../../components/NotFoundView'
 import { QueryErrorView } from '../../components/QueryErrorView'
 import { Screen } from '../../components/Screen'
-import { isNotFound } from '../../lib/notFound'
+import { isNotFound, loadError } from '../../lib/notFound'
 import { openLink, useBackButton } from '../../lib/telegram'
 import { useMembers } from '../group/queries'
 import { MemberActionsSheet } from './MemberActionsSheet'
@@ -21,7 +21,8 @@ export function MembersScreen() {
   const [selected, setSelected] = useState<number | null>(null)
   const members = useMembers(valid ? id : undefined) // invalidateGroup refreshes it after every action
   if (!valid || isNotFound(members.error)) return <NotFoundView subject="group" />
-  if (members.error) return <QueryErrorView error={members.error} subject="the members" onRetry={() => void members.refetch()} />
+  const failed = loadError(members)
+  if (failed) return <QueryErrorView error={failed} subject="the members" onRetry={() => void members.refetch()} />
   if (!members.data) return <LoadingView />
 
   const { currency, invite_link, members: list } = members.data

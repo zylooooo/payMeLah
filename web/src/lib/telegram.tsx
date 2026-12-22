@@ -155,6 +155,7 @@ export function initTelegram(): 'telegram' | 'mock' | 'outside' {
   // Telegram Web's set_custom_style would inject an inline <style> that our CSP
   // (style-src 'self', spec §6.7) blocks; opt out instead of loosening the CSP.
   init({ acceptCustomStyles: false })
+  getRawInitData() // keep this launch's login before navigation drops it from the URL
   themeParams.mount()
   miniApp.mount() // after themeParams
   themeParams.bindCssVars() // --tg-theme-*-color
@@ -191,9 +192,15 @@ export function initTelegram(): 'telegram' | 'mock' | 'outside' {
   return mock ? 'mock' : 'telegram'
 }
 
+let rawInitData: string | undefined
+
+/**
+ * The first login read is kept for the life of the page. Once the URL loses it, the SDK falls back
+ * to the browser's navigation record, which can hold an old, expired login.
+ */
 export function getRawInitData(): string | undefined {
   try {
-    return retrieveRawInitData() || undefined
+    return (rawInitData ||= retrieveRawInitData() || undefined)
   } catch {
     return undefined
   }

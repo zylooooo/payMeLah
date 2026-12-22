@@ -5,6 +5,7 @@ import { GroupPickerSheet } from '../../components/GroupPickerSheet'
 import { PaymentRow } from '../../components/PaymentRow'
 import { QueryErrorView } from '../../components/QueryErrorView'
 import { Screen } from '../../components/Screen'
+import { loadError } from '../../lib/notFound'
 import { haptic, useBackButton } from '../../lib/telegram'
 import { byDay, shortDate, timeAgo } from '../../lib/time'
 import { ActivityRow } from '../home/ActivityRow'
@@ -31,7 +32,8 @@ export function ActivityScreen() {
     return () => io.disconnect()
   }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage])
 
-  if (me.error) return <QueryErrorView error={me.error} subject="your activity" onRetry={() => void me.refetch()} />
+  const failed = loadError(me)
+  if (failed) return <QueryErrorView error={failed} subject="your activity" onRetry={() => void me.refetch()} />
   const items = feed.data?.pages.flat() ?? []
   const pick = (id?: number) => {
     haptic.selection()

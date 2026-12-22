@@ -8,7 +8,7 @@ import { QueryErrorView } from '../../components/QueryErrorView'
 import { StateView } from '../../components/StateView'
 import { ApiError, client, type Schemas, unwrap } from '../../lib/api'
 import { formatMoney } from '../../lib/money'
-import { isNotFound } from '../../lib/notFound'
+import { isNotFound, loadError } from '../../lib/notFound'
 import { invalidateGroup, qk } from '../../lib/queryKeys'
 import { haptic, useBackButton, useMainButton, useSecondaryButton } from '../../lib/telegram'
 
@@ -24,7 +24,8 @@ export function JoinScreen() {
     enabled: valid,
   })
   if (!valid || isNotFound(invite.error)) return <InviteGone />
-  if (invite.error) return <QueryErrorView error={invite.error} subject="this invite" onRetry={() => void invite.refetch()} />
+  const failed = loadError(invite)
+  if (failed) return <QueryErrorView error={failed} subject="this invite" onRetry={() => void invite.refetch()} />
   if (!invite.data) return <LoadingView />
   if (invite.data.already_member) return <Redirect to={`/groups/${id}`} replace />
   return <Invite invite={invite.data} />
