@@ -1,5 +1,7 @@
 import { useEffect } from 'react'
 import { useLocation } from 'wouter'
+import { Snow } from './components/Snow'
+import { SNOW_ENABLED } from './lib/features'
 import { BottomBarStandIn, getStartParam } from './lib/telegram'
 import { startParamToPath } from './lib/startParam'
 import { AppRoutes } from './routes'
@@ -14,6 +16,7 @@ export default function App() {
   }, [])
   return (
     <>
+      {SNOW_ENABLED && <Snow />}
       <AppRoutes />
       <BottomBarStandIn />
     </>

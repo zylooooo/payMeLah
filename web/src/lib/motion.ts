@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom'
 import type { BaseLocationHook } from 'wouter'
 import { useBrowserLocation } from 'wouter/use-browser-location'
 
-const reducedMotion = () =>
+export const reducedMotion = () =>
   typeof matchMedia !== 'function' || matchMedia('(prefers-reduced-motion: reduce)').matches
 
 let goingBack = false
