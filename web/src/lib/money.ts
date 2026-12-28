@@ -52,17 +52,20 @@ export function fromCents(c: number): string {
   return `${c < 0 ? '-' : ''}${Math.floor(a / 100)}.${String(a % 100).padStart(2, '0')}`
 }
 
-/** API decimal string → signed integer cents. Amounts are ≤ 1e6 with 2 dp (spec §6), so this is exact. */
+/** The largest bill or payment, 1,000,000,000.00 (the API's AmountIn). */
+export const MAX_CENTS = 100_000_000_000
+
+/** API decimal string → signed integer cents. Amounts are ≤ 1e9 with 2 dp, so this is exact. */
 export const centsOf = (amount: string): number => Math.round(Number(amount) * 100)
 export const sumMoney = (amounts: string[]): string => fromCents(amounts.reduce((t, a) => t + centsOf(a), 0))
 
-/** "1,234.5" → "1234.50". null unless 0 < value ≤ 1,000,000 with ≤ 2 decimals (the API's AmountIn), whole for ¥. */
+/** "1,234.5" → "1234.50". null unless 0 < value ≤ MAX_CENTS with ≤ 2 decimals (the API's AmountIn), whole for ¥. */
 export function parseAmountInput(raw: string, currency = ''): string | null {
   const t = raw.trim()
-  if (!/^(\d{1,7}|\d{1,3}(,\d{3})+)(\.\d{1,2})?$/.test(t)) return null
+  if (!/^(\d{1,10}|\d{1,3}(,\d{3})+)(\.\d{1,2})?$/.test(t)) return null
   const s = t.replaceAll(',', '')
   const cents = centsOf(s)
-  return cents > 0 && cents <= 100_000_000 && cents % unitCents(currency) === 0 ? fromCents(cents) : null
+  return cents > 0 && cents <= MAX_CENTS && cents % unitCents(currency) === 0 ? fromCents(cents) : null
 }
 
 export type MoneyTone = 'owed' | 'owe' | 'settled'

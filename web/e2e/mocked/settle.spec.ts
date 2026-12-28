@@ -174,7 +174,7 @@ for (const theme of ['light', 'dark'] as const) {
       })
       await openApp(page, { path: '/groups/12/settle', theme, api: api() })
       const amount = page.getByRole('textbox', { name: 'Amount' })
-      for (const bad of ['1.234', '0', '2000000', 'abc', '18,50']) {
+      for (const bad of ['1.234', '0', '2000000000', 'abc', '18,50']) {
         await amount.fill(bad)
         await expect(main(page)).toBeDisabled()
         await main(page).click({ force: true })

@@ -66,7 +66,10 @@ def test_no_echo_for_plain_or_prefixed_numbers():
 
 def test_sums_share_the_plain_cap_and_messages():
     assert validate_expense_amount("2000000+1") == (True, None, Decimal("2000001.00"))
-    assert validate_expense_amount("99999999.99+1")[1] == "Amount cannot be greater than 99999999.99"
+    assert validate_expense_amount("1000000000") == (True, None, Decimal("1000000000.00"))
+    assert (
+        validate_expense_amount("1000000000+0.01")[1] == "Amount cannot be greater than 1000000000"
+    )
     assert validate_expense_amount("10-20")[1] == "Amount cannot be less than 0.01"
     assert validate_expense_amount("-5")[1] == "Amount cannot be less than 0.01"
 
@@ -74,13 +77,19 @@ def test_sums_share_the_plain_cap_and_messages():
 def test_plain_numbers_are_digits_only():
     assert validate_expense_amount("1e3")[0] is False
     assert validate_expense_amount("NaN")[0] is False
-    assert validate_expense_amount("12.999")[1] == "Amounts can have at most 2 decimal places (e.g., 12.99)"
+    assert (
+        validate_expense_amount("12.999")[1]
+        == "Amounts can have at most 2 decimal places (e.g., 12.99)"
+    )
     assert validate_expense_amount("12.990") == (True, None, Decimal("12.99"))
 
 
 def test_leading_plus_and_huge_sums():
     assert validate_expense_amount("+5") == (True, None, Decimal("5.00"))
-    assert validate_expense_amount("9" * 20 + "*" + "9" * 20)[1] == "Amount cannot be greater than 99999999.99"
+    assert (
+        validate_expense_amount("9" * 20 + "*" + "9" * 20)[1]
+        == "Amount cannot be greater than 1000000000"
+    )
 
 
 def test_dollar_only_as_a_leading_symbol():
@@ -90,5 +99,5 @@ def test_dollar_only_as_a_leading_symbol():
     assert validate_expense_amount("S$ 12") == (True, None, Decimal("12.00"))
 
 
-def test_comma_question_uses_the_bot_cap():
+def test_comma_question_offers_readings_above_a_million():
     assert validate_expense_amount("1234567,5")[1] == "Did you mean 1234567.50 or 12345675.00?"

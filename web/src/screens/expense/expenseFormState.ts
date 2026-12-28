@@ -1,6 +1,6 @@
 import { ApiError, type Schemas } from '../../lib/api'
 import type { Category } from '../../lib/categories'
-import { formatMoney, fromCents, unitCents } from '../../lib/money'
+import { formatMoney, fromCents, MAX_CENTS, unitCents } from '../../lib/money'
 import type { Item } from './itemsMath'
 import { recoverShares, toCents, type SplitResult, type SplitType } from './splitMath'
 
@@ -35,7 +35,7 @@ export const localToday = (): string => new Date().toLocaleDateString('en-CA')
 
 export function amountIsValid(amount: string, currency = ''): boolean {
   const c = toCents(amount)
-  return c !== null && c > 0 && c <= 100_000_000 && c % unitCents(currency) === 0
+  return c !== null && c > 0 && c <= MAX_CENTS && c % unitCents(currency) === 0
 }
 
 export function newExpenseForm(memberIds: number[], payerId: number, currency: string, today = localToday()): ExpenseFormValues {

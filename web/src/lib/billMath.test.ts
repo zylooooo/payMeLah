@@ -5,6 +5,11 @@ import { fromCents } from './money'
 
 const c = (s: string) => toCents(s)!
 
+test('unbounded evaluate returns sums over the limit', () => {
+  expect(evaluate('999999999+2')).toBeNull()
+  expect(evaluate('999999999+2', false)).toBe(100_000_000_100)
+})
+
 describe('parity with the Python twin (calcCases.json, also run by pytest)', () => {
   test.each(cases.evaluate)('evaluate($in) = $out', ({ in: expr, out }) => {
     const r = evaluate(expr)

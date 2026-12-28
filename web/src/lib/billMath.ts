@@ -4,9 +4,9 @@
  * Mirrored by the Python twin via src/screens/expense/calcCases.json.
  */
 import { halfUp } from '../screens/expense/splitMath'
+import { MAX_CENTS } from './money'
 
 const MAX_LEN = 100
-const MAX_CENTS = 100_000_000 // amountIsValid's ceiling: 1,000,000.00
 
 /** "1,234" / "1,234.50": commas as thousands groups only. */
 export const THOUSANDS = /^\d{1,3}(,\d{3})+(\.\d*)?$/
@@ -61,8 +61,8 @@ function tokenize(s: string): Tok[] | null {
   return out
 }
 
-/** Cents, or null if incomplete/invalid/negative/over the limit. */
-export function evaluate(expr: string): number | null {
+/** Cents, or null if incomplete/invalid/negative/over the limit. bounded=false skips only the limit. */
+export function evaluate(expr: string, bounded = true): number | null {
   if (expr.length > MAX_LEN) return null
   const toks = tokenize(expr.replace(/^\s*S?\$/, '')) // "S$12+3", like the bot
   if (!toks?.length) return null
@@ -132,7 +132,7 @@ export function evaluate(expr: string): number | null {
     const r = expr_()
     if (p !== toks.length || r.n < 0n) return null
     const cents = Number((2n * r.n * 100n + r.d) / (2n * r.d)) // half-up, r ≥ 0
-    return cents > MAX_CENTS ? null : cents
+    return bounded && cents > MAX_CENTS ? null : cents
   } catch {
     return null
   }

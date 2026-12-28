@@ -5,6 +5,7 @@ from typing import Annotated
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from api.schemas.common import (
+    MAX_AMOUNT,
     AmountIn,
     CurrencyCode,
     Description,
@@ -72,7 +73,7 @@ class ExpenseDetail(BaseModel):
     may_be_settled: bool  # delete warning: a payment may already cover this debt
 
 
-SplitValue = Annotated[Decimal, Field(gt=0, le=Decimal("1000000"), decimal_places=2)]
+SplitValue = Annotated[Decimal, Field(gt=0, le=MAX_AMOUNT, decimal_places=2)]
 _SPLIT_KEYS = {
     ExpenseSplitType.EXACT: "amounts",
     ExpenseSplitType.PERCENTAGE: "percentages",
