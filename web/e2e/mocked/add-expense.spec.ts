@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test'
 import { a11yViolations } from '../support/a11y'
 import { addExpenseApi, apiError, me } from '../support/fixtures'
 import { expect, openApp, test } from '../support/test'
@@ -56,6 +57,51 @@ for (const [mode, field] of [['Exact','Amount for Mei Ling'], ['Items', 'Price o
     expect(box.x + box.width).toBeLessThanOrEqual(label.x + label.width + 0.5)
     expect(await message.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1)
   })
+
+// Sheets cover the mock header, so press the stand-in Back with a synthetic click.
+const pressBack = (page: Page) => page.getByTestId('back-button').dispatchEvent('click')
+
+test('Back with a sheet open closes the sheet and keeps the form', async ({ page }) => {
+  await openApp(page, { path: PATH, api: addExpenseApi() })
+  await page.getByLabel('Amount').fill('84')
+  await page.getByLabel('What was it for?').fill('Kopi')
+  await page.getByRole('button', { name: 'Paid by you, change' }).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await pressBack(page)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page).toHaveURL(/\/expenses\/new$/)
+  await expect(page.getByLabel('Amount')).toHaveValue('84')
+})
+
+test('Back on a changed form asks; Cancel keeps it, OK leaves', async ({ page }) => {
+  await openApp(page, { path: PATH, api: addExpenseApi() })
+  await page.getByLabel('Amount').fill('84')
+  const asked: string[] = []
+  page.once('dialog', (d) => {
+    asked.push(d.message())
+    void d.dismiss()
+  })
+  await pressBack(page)
+  await expect.poll(() => asked).toEqual(['Discard this expense?\n\nWhat you’ve typed will be lost.'])
+  await expect(page).toHaveURL(/\/expenses\/new$/)
+  await expect(page.getByLabel('Amount')).toHaveValue('84')
+  page.once('dialog', (d) => void d.accept())
+  await pressBack(page)
+  await expect(page).toHaveURL(/\/groups\/12$/)
+})
+
+test('Back on an untouched form leaves without asking', async ({ page }) => {
+  await openApp(page, { path: PATH, api: addExpenseApi() })
+  let asked = 0
+  page.on('dialog', (d) => {
+    asked += 1
+    void d.dismiss()
+  })
+  await expect(page.getByRole('heading', { name: 'Add expense' })).toBeVisible()
+  await pressBack(page)
+  await expect(page).toHaveURL(/\/groups\/12$/)
+  expect(asked).toBe(0)
+})
 
 for (const theme of ['light', 'dark'] as const) {
   test.describe(`Add expense (${theme})`, () => {

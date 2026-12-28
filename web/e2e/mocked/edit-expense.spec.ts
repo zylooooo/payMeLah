@@ -18,6 +18,61 @@ const api = (o: Record<string, unknown> = {}) => ({
   ...o,
 })
 
+test('Back on a changed edit asks; Cancel keeps it, OK leaves', async ({ page }) => {
+  await openApp(page, { path: '/expenses/7/edit', api: api() })
+  await page.getByLabel('Amount').fill('90')
+  const asked: string[] = []
+  page.once('dialog', (d) => {
+    asked.push(d.message())
+    void d.dismiss()
+  })
+  await page.getByTestId('back-button').click()
+  await expect.poll(() => asked).toEqual(['Discard your changes?\n\nThis expense will stay as it was.'])
+  await expect(page).toHaveURL(/\/expenses\/7\/edit$/)
+  await expect(page.getByLabel('Amount')).toHaveValue('90')
+  page.once('dialog', (d) => void d.accept())
+  await page.getByTestId('back-button').click()
+  await expect(page).toHaveURL(/\/expenses\/7$/)
+})
+
+test('Back on an untouched edit leaves without asking', async ({ page }) => {
+  await openApp(page, { path: '/expenses/7/edit', api: api() })
+  let asked = 0
+  page.on('dialog', (d) => {
+    asked += 1
+    void d.dismiss()
+  })
+  await expect(page.getByLabel('Amount')).toHaveValue('84.00')
+  await page.getByTestId('back-button').click()
+  await expect(page).toHaveURL(/\/expenses\/7$/)
+  expect(asked).toBe(0)
+})
+
+test('Back while a save is running is ignored', async ({ page }) => {
+  await openApp(page, { path: '/expenses/7/edit', api: api() })
+  let release!: () => void
+  const held = new Promise<void>((r) => (release = r))
+  await page.route('**/api/expenses/7', async (route) => {
+    if (route.request().method() !== 'PATCH') return route.fallback()
+    await held
+    return route.fulfill({ json: { id: 7, group_id: 12 } })
+  })
+  let asked = 0
+  page.on('dialog', (d) => {
+    asked += 1
+    void d.accept()
+  })
+  await page.getByLabel('Amount').fill('90')
+  await page.getByTestId('main-button').click()
+  await expect(page.getByTestId('main-button')).toHaveAttribute('aria-busy', 'true')
+  await page.getByTestId('back-button').click()
+  await page.waitForTimeout(500) // give a wrong navigation time to happen
+  await expect(page).toHaveURL(/\/expenses\/7\/edit$/)
+  expect(asked).toBe(0)
+  release()
+  await expect(page).toHaveURL(/\/expenses\/7$/)
+})
+
 for (const theme of ['light', 'dark'] as const) {
   test.describe(`Edit expense (${theme})`, () => {
     test('prefills a shares split and saves the whole expense', async ({ page }) => {

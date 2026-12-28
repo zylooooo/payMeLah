@@ -15,7 +15,7 @@ import { CATEGORY_LABELS, CATEGORY_ORDER } from '../../lib/categories'
 import { loadRates, ratesLabel, saveRates, taxWord, type Rates } from '../../lib/svcTax'
 import { formatMoney, unitCents } from '../../lib/money'
 import { shortDate } from '../../lib/time'
-import { useBackButton, useClosingConfirmation, useMainButton } from '../../lib/telegram'
+import { confirmPopup, useBackButton, useClosingConfirmation, useMainButton } from '../../lib/telegram'
 import { resolveItems } from './itemsMath'
 import { SPLIT_WORD, amountIsValid, localToday, splitPhrase, toExpenseIn, type ExpenseFormValues } from './expenseFormState'
 import { SplitEditor } from './SplitEditor'
@@ -63,7 +63,8 @@ const markItemsTried = () => {
 
 /** Figma 03, with 04–07 as the `?step=split` sub-step of the same route (so state survives). */
 export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, members, meId, initial, saveLabel, saving, error, onSave, nudgeItems: nudgeAllowed = false }: Props) {
-  const [form, setForm] = useState(initial)
+  const [first] = useState(initial) // the parent builds a new `initial` on every render
+  const [form, setForm] = useState(first)
   const [sheet, setSheet] = useState<'currency' | 'payer' | 'calc' | 'svc' | null>(null)
   // the fill's subtotal (shown) and the amount before it (Undo restores that); cleared on any later edit
   const [fillFrom, setFillFrom] = useState<{ base: string; prev: string } | null>(null)
@@ -109,8 +110,19 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
     if (!open) setSheet(null)
   }
 
-  useClosingConfirmation(JSON.stringify(form) !== JSON.stringify(initial))
-  useBackButton(splitStep ? basePath : parentPath)
+  const changed = JSON.stringify(form) !== JSON.stringify(first)
+  useClosingConfirmation(changed)
+  const editing = basePath.endsWith('/edit')
+  const mayDiscard = () =>
+    confirmPopup({
+      title: editing ? 'Discard your changes?' : 'Discard this expense?',
+      message: editing ? 'This expense will stay as it was.' : 'What you’ve typed will be lost.',
+      confirm: 'Discard',
+      destructive: true,
+    })
+  // While saving, Back stays: the request is already sent, and leaving would lose the draft if it fails.
+  const mayLeave = saving ? async () => false : changed ? mayDiscard : undefined
+  useBackButton(splitStep ? basePath : parentPath, splitStep ? undefined : mayLeave)
   // The calculator and service sheets own the screen while open: no Save button to mis-tap under them
   // (Telegram's native Save sits outside the WebView, so the sheet can't cover it).
   useMainButton(

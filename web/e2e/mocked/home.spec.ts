@@ -217,6 +217,16 @@ for (const theme of ['light', 'dark'] as const) {
   })
 }
 
+test('Back shows while the group picker is open, closes it, then hides', async ({ page }) => {
+  await openApp(page, { api: homeApi() })
+  await page.getByTestId('main-button').click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.getByTestId('back-button').dispatchEvent('click') // the sheet covers the mock header
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByTestId('back-button')).toHaveCount(0)
+  await expect(page.getByText('Hey Ash,')).toBeVisible()
+})
+
 test('tapping a group card opens Group home', async ({ page }) => {
   await openApp(page, {
     api: {

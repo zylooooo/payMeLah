@@ -22,6 +22,15 @@ const api = (myRole: 'owner' | 'admin' | 'member', group = bali) => ({
 })
 const noContent = { status: 204, body: null }
 
+test('Back with the Currency sheet open closes it and stays on Settings', async ({ page }) => {
+  await openApp(page, { path: '/groups/12/settings', api: { ...api('owner'), 'GET /api/currencies': currenciesOut() } })
+  await page.getByRole('button', { name: 'Default currency SGD' }).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.getByTestId('back-button').dispatchEvent('click') // the sheet covers the mock header
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page).toHaveURL(/\/groups\/12\/settings$/)
+})
+
 for (const theme of ['light', 'dark'] as const) {
   test.describe(`settings (${theme})`, () => {
     test.describe('in Singapore', () => {
