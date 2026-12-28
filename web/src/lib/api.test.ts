@@ -1,5 +1,6 @@
+import { onlineManager } from '@tanstack/react-query'
 import { vi } from 'vitest'
-import { ApiError, client, unwrap } from './api'
+import { ApiError, OfflineError, TimeoutError, client, timedFetch, unwrap } from './api'
 import { getRawInitData } from './telegram'
 
 // ES module exports can't be spied on; mock the module instead.
@@ -36,4 +37,63 @@ test('unwrap throws ApiError with the envelope fields', async () => {
 test('unwrap tolerates a non-envelope error body (e.g. proxy 502 HTML)', async () => {
   const p = unwrap(Promise.resolve({ error: 'Bad Gateway', response: new Response('x', { status: 502, statusText: 'Bad Gateway' }) }))
   await expect(p).rejects.toMatchObject({ status: 502, code: 'internal' })
+})
+
+describe('timedFetch', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    onlineManager.setOnline(true)
+  })
+  const URL_ = 'http://localhost/api/me'
+  const aborted = () => new DOMException('aborted', 'AbortError')
+  /** A request the server never answers: settles only when its signal aborts. */
+  const stallHeaders = () =>
+    vi.stubGlobal('fetch', vi.fn((_req: Request, init: RequestInit) =>
+      new Promise<Response>((_, reject) => {
+        if (init.signal!.aborted) reject(aborted())
+        init.signal!.addEventListener('abort', () => reject(aborted()))
+      })))
+
+  test('timedFetch gives up on a stalled request', async () => {
+    stallHeaders()
+    await expect(timedFetch(20)(new Request(URL_))).rejects.toBeInstanceOf(TimeoutError)
+  }, 1000)
+
+  test('gives up when the headers arrive but the body stalls', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (_req: Request, init: RequestInit) =>
+      new Response(new ReadableStream({
+        start(c) {
+          init.signal!.addEventListener('abort', () => c.error(aborted()))
+        },
+      }))))
+    await expect(timedFetch(20)(new Request(URL_))).rejects.toBeInstanceOf(TimeoutError)
+  }, 1000)
+
+  test('the reply body is still readable afterwards', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json(200, { id: 1 })))
+    const res = await timedFetch()(new Request(URL_))
+    await expect(res.json()).resolves.toEqual({ id: 1 })
+  })
+
+  test('a caller’s cancel is not a timeout, even if it came first', async () => {
+    stallHeaders()
+    for (const early of [true, false]) {
+      const ctl = new AbortController()
+      if (early) ctl.abort()
+      const p = timedFetch(5000)(new Request(URL_, { signal: ctl.signal }))
+      ctl.abort()
+      await expect(p).rejects.toMatchObject({ name: 'AbortError' })
+    }
+  }, 1000)
+
+  test('offline: a save fails at once without being sent, a read still goes', async () => {
+    const fetch = vi.fn(async () => json(200, {}))
+    vi.stubGlobal('fetch', fetch)
+    onlineManager.setOnline(false)
+    await expect(client.PATCH('/api/expenses/{expense_id}', { params: { path: { expense_id: 7 } }, body: {} as never }))
+      .rejects.toBeInstanceOf(OfflineError)
+    expect(fetch).not.toHaveBeenCalled()
+    await client.GET('/api/me')
+    expect(fetch).toHaveBeenCalledOnce()
+  })
 })

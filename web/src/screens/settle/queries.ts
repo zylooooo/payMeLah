@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { type ApiError, type Schemas, client, unwrap } from '../../lib/api'
+import { type Schemas, client, unwrap } from '../../lib/api'
+import { UnconfirmedError, matchPayment, sendOnce } from '../../lib/confirmSave'
 import { isNotFound, retryUnlessNotFound } from '../../lib/notFound'
 import { invalidateGroup, qk } from '../../lib/queryKeys'
 import { haptic } from '../../lib/telegram'
@@ -18,21 +19,33 @@ export function usePayment(id: number, enabled = true) {
 
 export function useRecordPayment(groupId: number) {
   const qc = useQueryClient()
-  return useMutation<PaymentOut, ApiError, PaymentIn>({
+  return useMutation<PaymentOut, Error, PaymentIn>({
     mutationFn: (body) =>
-      unwrap(client.POST('/api/groups/{group_id}/payments', { params: { path: { group_id: groupId } }, body })),
+      sendOnce<PaymentOut>(
+        () => unwrap(client.POST('/api/groups/{group_id}/payments', { params: { path: { group_id: groupId } }, body })),
+        async (since) => {
+          const page = await unwrap(
+            client.GET('/api/groups/{group_id}/payments', { params: { path: { group_id: groupId }, query: { limit: 20 } } }),
+          )
+          return matchPayment(page.items, body, since)
+        },
+      ),
     // Awaited, so callers' onSuccess sees refetched balances (Figma 14's "all square" line).
     onSuccess: async () => {
       haptic.notify('success')
       await invalidateGroup(qc, groupId)
     },
-    onError: () => haptic.notify('error'),
+    onError: (e) => {
+      haptic.notify('error')
+      // It may still land: don't leave a cached group that hides it.
+      if (e instanceof UnconfirmedError) void invalidateGroup(qc, groupId)
+    },
   })
 }
 
 export function useUndoPayment() {
   const qc = useQueryClient()
-  return useMutation<void, ApiError, { id: number; groupId: number }>({
+  return useMutation<void, Error, { id: number; groupId: number }>({
     mutationFn: async ({ id }) => {
       try {
         await unwrap(client.DELETE('/api/payments/{payment_id}', { params: { path: { payment_id: id } } }))

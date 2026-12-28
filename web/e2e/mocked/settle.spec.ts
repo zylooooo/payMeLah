@@ -1,6 +1,6 @@
 import { expect, openApp, test } from '../support/test'
 import { compareShot, expectToneColours, mangoOnWhite } from '../support/theme'
-import { ASH, MEI, SAM, TONE_RGB, WEN, apiError, balances, debt, me, memberBalance, payment } from '../support/fixtures'
+import { ASH, MEI, SAM, TONE_RGB, WEN, apiError, balances, debt, me, memberBalance, payment, paymentPage } from '../support/fixtures'
 
 // Figma 13: in "Flat 12-34" Ash owes Wen 18.20 and is square with Sam.
 const FLAT = balances({
@@ -51,6 +51,33 @@ test('a failed Record payment scrolls its message into view', async ({ page }) =
   await expect(alert).toBeInViewport({ ratio: 1 })
   const box = (await alert.boundingBox())!
   expect(box.y + box.height).toBeLessThanOrEqual((await main(page).boundingBox())!.y)
+})
+
+const dropPayment = (page: import('@playwright/test').Page) =>
+  page.route('**/api/groups/12/payments', (route) =>
+    route.request().method() === 'POST' ? route.abort() : route.fallback(),
+  )
+
+test('a dropped payment that did land shows the recorded screen', async ({ page }) => {
+  await openApp(page, { path: '/groups/12/settle', api: api() })
+  await dropPayment(page)
+  await page.route('**/api/groups/12/payments?limit=20', (route) =>
+    route.fulfill({ json: paymentPage([payment({ created_at: new Date().toISOString() })]) }),
+  )
+  await main(page).click()
+  await expect(page.getByRole('heading', { name: 'Payment recorded' })).toBeVisible()
+  await expect(page.getByText('You paid Wen S$18.20.')).toBeVisible()
+})
+
+test('a dropped payment that did not land says so and keeps the amount', async ({ page }) => {
+  // The listed payment is identical but two hours old: not this one.
+  await openApp(page, { path: '/groups/12/settle', api: api({ 'GET /api/groups/12/payments*': paymentPage([payment()]) }) })
+  await dropPayment(page)
+  await page.getByRole('textbox', { name: 'Amount' }).fill('18.20')
+  await main(page).click()
+  await expect(page.getByRole('alert')).toHaveText('We couldn’t confirm that saved. Check the group before trying again.')
+  await expect(page.getByRole('textbox', { name: 'Amount' })).toHaveValue('18.20')
+  await expect(main(page)).toHaveText('Record S$18.20 payment')
 })
 
 for (const theme of ['light', 'dark'] as const) {
