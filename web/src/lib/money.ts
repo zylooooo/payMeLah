@@ -54,6 +54,9 @@ export function fromCents(c: number): string {
 
 /** The largest bill or payment, 1,000,000,000.00 (the API's AmountIn). */
 export const MAX_CENTS = 100_000_000_000
+export const overLimitText = (currency: string): string => `Max ${formatMoney(fromCents(MAX_CENTS), currency)} a bill`
+/** Font size for a big amount field, so the largest amount still fits. Goes by the raw text. */
+export const amountSize = (raw: string): string => (raw.length <= 7 ? 'text-[44px]' : raw.length <= 9 ? 'text-[32px]' : 'text-[24px]')
 
 /** API decimal string → signed integer cents. Amounts are ≤ 1e9 with 2 dp, so this is exact. */
 export const centsOf = (amount: string): number => Math.round(Number(amount) * 100)

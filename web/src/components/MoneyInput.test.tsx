@@ -155,6 +155,47 @@ describe('MoneyInput', () => {
     expect(input.style.maxWidth).toBe('100%')
   })
 
+  it('takes the limit typed with spaces, with no message', () => {
+    const { onChange, input } = setup()
+    fireEvent.change(input, { target: { value: '1 000 000 000' } })
+    expect(onChange).toHaveBeenLastCalledWith('1000000000')
+    expect(screen.queryByText(/^Max /)).toBeNull()
+  })
+
+  it.each(['1000000001', '999999999+2', '10000000000', '1,000,000,000.01', '10 000 000 000', '1 000 000 001'])(
+    '%s says it is over the limit at once and keeps it as typed',
+    (typed) => {
+      const { onChange, input } = setup()
+      fireEvent.change(input, { target: { value: typed } })
+      expect(input).toHaveValue(typed)
+      expect(onChange).toHaveBeenLastCalledWith('')
+      const message = screen.getByText('Max S$1,000,000,000.00 a bill') // no typing pause
+      expect(input).toHaveAttribute('aria-invalid', 'true')
+      expect(input.getAttribute('aria-describedby')).toBe(message.parentElement!.id)
+      fireEvent.blur(input)
+      expect(input).toHaveValue(typed)
+      expect(screen.queryByText(/^=|Did you mean|No decimals/)).toBeNull()
+    },
+  )
+
+  it('the over-limit message wins over "Did you mean" and "No decimals in"', () => {
+    const { input } = setup('', 'JPY')
+    for (const t of ['1000000000.5', '12,5+999999999']) {
+      fireEvent.change(input, { target: { value: t } })
+      fireEvent.blur(input)
+      expect(screen.getByText('Max ¥1,000,000,000 a bill')).toBeInTheDocument()
+      expect(screen.queryByText(/Did you mean|No decimals/)).toBeNull()
+    }
+  })
+
+  it('accepts the limit itself with no message', () => {
+    const { onChange, input } = setup()
+    fireEvent.change(input, { target: { value: '1000000000.00' } })
+    expect(onChange).toHaveBeenLastCalledWith('1000000000.00')
+    expect(screen.queryByText(/^Max /)).toBeNull()
+    expect(input).not.toHaveAttribute('aria-invalid')
+  })
+
   it('adopts an external value change', () => {
     const { input } = setup()
     fireEvent.change(input, { target: { value: '12+3' } })

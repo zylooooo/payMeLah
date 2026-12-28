@@ -1,7 +1,7 @@
 /** View logic and copy for Balances (11/12/16), Settle up (13), Payment recorded (14) and feed rows. */
 import type { Schemas } from './api'
 import type { Category } from './categories'
-import { centsOf, formatMoney, fromCents, parseAmountInput, sumMoney, unitCents } from './money'
+import { centsOf, formatMoney, fromCents, MAX_CENTS, overLimitText, parseAmountInput, sumMoney, unitCents } from './money'
 import { localDate } from './time'
 
 export type Balances = Schemas['BalancesOut']
@@ -126,8 +126,14 @@ export function settleCandidates(b: Balances, meId: number, direction: Direction
 export const relevantDebt = (c: Candidate, d: Direction) => (d === 'paid' ? c.youOwe : c.owesYou)
 
 export function amountHint(c: Candidate | null, d: Direction, raw: string, currency = ''): string | null {
-  if (raw.trim() && !parseAmountInput(raw, currency))
-    return unitCents(currency) > 1 ? `${currency} has no decimals. Use a whole number like 1820.` : 'Use a number like 18.20.'
+  if (raw.trim() && !parseAmountInput(raw, currency)) {
+    const t = raw.trim()
+    // same shape as parseAmountInput without its length and range limits, to name the real reason
+    const n = /^(\d+|\d{1,3}(,\d{3})+)(\.\d+)?$/.test(t) ? Number(t.replaceAll(',', '')) : 0
+    if (Math.round(n * 100) > MAX_CENTS) return overLimitText(currency)
+    if (unitCents(currency) === 1) return 'Use a number like 18.20.'
+    return n % 1 ? `${currency} has no decimals. Use a whole number like 1820.` : 'Use a whole number like 1820.'
+  }
   if (!c) return null
   const debt = relevantDebt(c, d)
   const name = c.user.display_name

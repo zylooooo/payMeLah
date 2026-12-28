@@ -27,7 +27,7 @@ function Receipt({ currency, subtotal: initialSubtotal, rates: initialRates, onU
   const noteId = useId()
   const money = (c: number) => formatMoney(fromCents(c), currency)
   const base = amountIsValid(subtotal, currency) ? toCents(subtotal)! : null
-  const subtotalBad = subtotal !== '' && base === null // over the limit; MoneyInput itself keeps unfinished sums out of subtotal
+  const subtotalBad = subtotal !== '' && base === null // e.g. "0"; over-limit text arrives as '' and MoneyInput says why itself
   const ratesOk = rateValid(rates.svc) && rateValid(rates.tax)
   const parts = base !== null && ratesOk ? svcTaxParts(base, pctMilli(rates.svc), pctMilli(rates.tax), unitCents(currency)) : null
   const ok = parts !== null && parts.total > base! && parts.total <= MAX_CENTS

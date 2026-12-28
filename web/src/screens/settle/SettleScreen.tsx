@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { useLocation, useParams, useSearch } from 'wouter'
 import { Avatar } from '../../components/Avatar'
 import { Card } from '../../components/Card'
@@ -17,7 +17,7 @@ import {
   settleCandidates,
   settleFooter,
 } from '../../lib/balances'
-import { formatMoney, parseAmountInput } from '../../lib/money'
+import { amountSize, formatMoney, parseAmountInput } from '../../lib/money'
 import { isNotFound, loadError } from '../../lib/notFound'
 import { haptic, useBackButton, useMainButton, useSecondaryButton } from '../../lib/telegram'
 import { useGuardedRun } from '../../lib/useGuardedRun'
@@ -39,6 +39,7 @@ export function SettleScreen() {
   const [amountText, setAmountText] = useState<string | null>(null) // null = prefill from the debt
   const [recorded, setRecorded] = useState<Payment | null>(null)
   const run = useGuardedRun()
+  const hintId = useId()
   const q = useBalances(groupId, search.get('view') === 'all' ? false : null, valid)
   const me = useMe()
   const record = useRecordPayment(groupId)
@@ -197,7 +198,7 @@ export function SettleScreen() {
           <SectionHeader>Amount</SectionHeader>
           <Card>
             <div className="flex flex-col items-center gap-3 p-5">
-              <div className="flex items-center gap-3">
+              <div className="flex w-full items-center gap-3">
                 <span className="rounded-full bg-sunken px-3 py-1.5 text-callout">{currency}</span>
                 <input
                   aria-label="Amount"
@@ -209,10 +210,12 @@ export function SettleScreen() {
                     setAmountText(e.target.value)
                     record.reset()
                   }}
-                  className="w-44 bg-transparent font-display text-[40px] leading-[48px] font-bold tabular-nums outline-none"
+                  aria-describedby={hint ? hintId : undefined}
+                  aria-invalid={(raw.trim() !== '' && !amount) || undefined}
+                  className={`min-w-0 flex-1 bg-transparent font-display leading-[48px] font-bold tabular-nums outline-none ${amountSize(raw)}`}
                 />
               </div>
-              {hint && <p className="text-center text-footnote text-subtitle">{hint}</p>}
+              {hint && <p id={hintId} className="text-center text-footnote text-subtitle">{hint}</p>}
               {record.error && (
                 <p role="alert" className="text-center text-footnote text-owe">
                   {record.error.message}

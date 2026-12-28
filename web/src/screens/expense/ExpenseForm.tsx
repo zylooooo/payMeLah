@@ -188,7 +188,7 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
               currency={form.currency}
               onChange={(amount) => set({ amount })}
               autoWidth
-              className="bg-transparent font-display text-[44px] leading-none font-extrabold tabular-nums outline-none placeholder:text-hint"
+              className="bg-transparent font-display leading-none font-extrabold tabular-nums outline-none placeholder:text-hint"
             />
           </div>
           <button

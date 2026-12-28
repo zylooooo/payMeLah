@@ -30,6 +30,16 @@ const api = (o: Record<string, unknown> = {}) => ({
 })
 const row = (page: import('@playwright/test').Page, name: string) => page.getByRole('listitem').filter({ hasText: name })
 
+test('the largest group total fits inside the donut', async ({ page }) => {
+  const categories = [{ category: 'transport', total: '1000000000.00', my_share: '12.00' }]
+  await openApp(page, { path: '/groups/12/balances', api: api({ 'GET /api/groups/12/balances': { ...SIMPLIFIED, categories } }) })
+  const label = page.getByTestId('donut-centre').getByText('S$1,000,000,000.00')
+  await label.scrollIntoViewIfNeeded()
+  await expect(label).toBeVisible() // after the count-up
+  await page.evaluate(() => document.fonts.ready)
+  expect((await label.boundingBox())!.width).toBeLessThanOrEqual(106)
+})
+
 for (const theme of ['light', 'dark'] as const) {
   test.describe(`Balances (${theme})`, () => {
     test('simplified view (11)', async ({ page }) => {

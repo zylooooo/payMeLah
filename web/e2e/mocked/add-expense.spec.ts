@@ -1,3 +1,4 @@
+import { a11yViolations } from '../support/a11y'
 import { addExpenseApi, apiError, me } from '../support/fixtures'
 import { expect, openApp, test } from '../support/test'
 import { compareShot, mangoOnWhite } from '../support/theme'
@@ -5,6 +6,56 @@ import { compareShot, mangoOnWhite } from '../support/theme'
 const PATH = '/groups/12/expenses/new'
 const CREATED = { 'POST /api/groups/12/expenses': { status: 201, body: { id: 99, group_id: 12 } } }
 const isPost = (r: { method(): string; url(): string }) => r.method() === 'POST' && r.url().endsWith('/api/groups/12/expenses')
+
+for (const [width, value] of [[390, '1000000000.00'], [320, '1000000000']] as const)
+  test(`the largest amount is fully visible at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 700 })
+    await openApp(page, { path: PATH, api: addExpenseApi() })
+    const amount = page.getByLabel('Amount')
+    await amount.fill(value)
+    await page.evaluate(() => document.fonts.ready)
+    expect(await amount.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1)
+  })
+
+test('the over-limit message fits under the amount at 320px', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 })
+  await openApp(page, { path: PATH, api: addExpenseApi() })
+  await page.getByLabel('Amount').fill('1000000001')
+  await page.evaluate(() => document.fonts.ready)
+  const message = (await page.getByText('Max S$1,000,000,000.00 a bill').boundingBox())!
+  const phrase = (await page.getByText(/^Split /).first().boundingBox())!
+  expect(message.y + message.height).toBeLessThanOrEqual(phrase.y)
+  expect(message.x).toBeGreaterThanOrEqual(0)
+  expect(message.x + message.width).toBeLessThanOrEqual(320)
+  await expect(page.getByTestId('main-button')).toBeDisabled()
+})
+
+for (const theme of ['light', 'dark'] as const)
+  test(`the over-limit message passes the contrast check (${theme})`, async ({ page }) => {
+    await openApp(page, { path: PATH, theme, api: addExpenseApi() })
+    await page.getByLabel('Amount').fill('1000000001')
+    await expect(page.getByText('Max S$1,000,000,000.00 a bill')).toBeVisible()
+    expect(await a11yViolations(page)).toEqual([])
+  })
+
+for (const [mode, field] of [['Exact','Amount for Mei Ling'], ['Items', 'Price of Item 1']] as const)
+  test(`the over-limit message is fully visible in a narrow ${mode} field`, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 700 })
+    await openApp(page, { path: PATH, api: addExpenseApi() })
+    await page.getByLabel('Amount').fill('84')
+    await page.getByRole('button', { name: 'Split equally, change' }).click()
+    await page.getByRole('radio', { name: mode }).check({ force: true })
+    if (mode === 'Items') await page.getByRole('button', { name: '+ Add item' }).click()
+    const input = page.getByLabel(field)
+    await input.fill('1000000001')
+    const message = page.getByText('Max S$1,000,000,000.00 a bill')
+    await expect(message).toBeVisible()
+    const box = (await message.boundingBox())!
+    const label = (await input.locator('xpath=..').boundingBox())!
+    expect(box.x).toBeGreaterThanOrEqual(label.x)
+    expect(box.x + box.width).toBeLessThanOrEqual(label.x + label.width + 0.5)
+    expect(await message.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1)
+  })
 
 for (const theme of ['light', 'dark'] as const) {
   test.describe(`Add expense (${theme})`, () => {

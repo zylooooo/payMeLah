@@ -1,4 +1,14 @@
-import { centsOf, currencySymbol, formatMoney, formatRate, fromCents, moneyTone, parseAmountInput, sumMoney } from './money'
+import { amountSize, centsOf, currencySymbol, formatMoney, formatRate, fromCents, moneyTone, overLimitText, parseAmountInput, sumMoney } from './money'
+
+test('overLimitText names the limit in the currency', () => {
+  expect(overLimitText('SGD')).toBe('Max S$1,000,000,000.00 a bill')
+  expect(overLimitText('IDR')).toBe('Max Rp1,000,000,000 a bill')
+})
+
+test.each([
+  ['', 'text-[44px]'], ['1234.50', 'text-[44px]'], ['12345.50', 'text-[32px]'], ['123456.50', 'text-[32px]'],
+  ['1000000000', 'text-[24px]'], ['1000000000.00', 'text-[24px]'],
+])('amountSize(%j) = %s', (raw, size) => expect(amountSize(raw)).toBe(size))
 
 test('currencySymbol matches formatMoney’s prefix', () => {
   expect(currencySymbol('SGD')).toBe('S$')

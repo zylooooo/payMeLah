@@ -28,6 +28,17 @@ const api = (o: Record<string, unknown> = {}) => ({
 })
 const main = (page: import('@playwright/test').Page) => page.getByTestId('main-button')
 
+for (const [width, value] of [[390, '1000000000.00'], [320, '1000000000']] as const)
+  test(`the largest amount is fully visible at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 700 })
+    await openApp(page, { path: '/groups/12/settle', api: api() })
+    const amount = page.getByRole('textbox', { name: 'Amount' })
+    await expect(amount).toHaveValue('18.20')
+    await amount.fill(value)
+    await page.evaluate(() => document.fonts.ready)
+    expect(await amount.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1)
+  })
+
 for (const theme of ['light', 'dark'] as const) {
   test.describe(`Settle up (${theme})`, () => {
     test('Balances "Record a payment" lands here', async ({ page }) => {
@@ -180,6 +191,10 @@ for (const theme of ['light', 'dark'] as const) {
         await main(page).click({ force: true })
       }
       await expect(page.getByText('Use a number like 18.20.')).toBeVisible()
+      await expect(amount).toHaveAttribute('aria-invalid', 'true')
+      await expect(amount).toHaveAccessibleDescription('Use a number like 18.20.')
+      await amount.fill('2000000000')
+      await expect(amount).toHaveAccessibleDescription('Max S$1,000,000,000.00 a bill')
       await amount.fill('1,234.5')
       await expect(main(page)).toHaveText('Record S$1,234.50 payment')
       expect(posts).toBe(0)

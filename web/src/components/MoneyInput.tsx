@@ -1,6 +1,6 @@
 import { useEffect, useId, useState, type CSSProperties } from 'react'
 import { commaChoice, evaluate, isExpression, THOUSANDS } from '../lib/billMath'
-import { formatMoney, fromCents, unitCents } from '../lib/money'
+import { amountSize, formatMoney, fromCents, MAX_CENTS, overLimitText, unitCents } from '../lib/money'
 import { sanitizeMoney, toCents } from '../screens/expense/splitMath'
 
 type Props = {
@@ -15,11 +15,16 @@ type Props = {
   invalid?: boolean
   /** classes for the "= S$15.00" preview line */
   previewClassName?: string
-  /** size the input to its raw text (big amount field) */
+  /** size the input (width and font) to its raw text (big amount field) */
   autoWidth?: boolean
   /** true while the field shows text that isn't an amount yet ("12,5" unanswered, "5+"); false again on unmount */
   onPendingChange?: (pending: boolean) => void
 }
+
+// unbounded and before sanitizeMoney, which would cut 11 digits to a different, valid amount.
+// Compare only, never show: the result can pass 2^53.
+// Spaces go first: evaluate rejects "10 000 000 000", and sanitizeMoney would cut it to a tenth.
+const overLimit = (text: string) => (evaluate(text.replace(/\s/g, ''), false) ?? 0) > MAX_CENTS
 
 /** Money field that also takes typed sums ("12+3"); `value`/`onChange` are always plain money strings or ''. */
 export function MoneyInput({ value, currency, onChange, className, style, placeholder, onFocus, invalid, autoWidth, previewClassName = 'block text-center', onPendingChange, ...rest }: Props) {
@@ -55,6 +60,7 @@ export function MoneyInput({ value, currency, onChange, className, style, placeh
   const typed = ambiguous ? null : (cents ?? toCents(raw))
   const wholeChoice = unit > 1 && typed !== null && typed % unit ? [Math.floor(typed / unit) * unit, Math.ceil(typed / unit) * unit].filter((c) => c > 0) : null
   const choice = paused ? (ambiguous ?? wholeChoice) : null
+  const over = overLimit(raw) // said at once, no typing pause
   const commit = () => {
     setPaused(true)
     if (cents !== null) setRaw(fromCents(cents))
@@ -72,8 +78,8 @@ export function MoneyInput({ value, currency, onChange, className, style, placeh
     let money: string
     const plain = text.trim().replace(/^S?\$\s*/, '')
     const notMoney = /[^\d.,\s]/.test(plain) // "1e3", "12 sgd": letters would be dropped into a different amount
-    if (commaChoice(text) || (!isExpression(text) && (notMoney || (plain.includes(',') && !THOUSANDS.test(plain))))) {
-      setRaw(text) // asked about, a comma the bot rejects too ("12,", "1,234,5"), or letters: not an amount yet
+    if (overLimit(text) || commaChoice(text) || (!isExpression(text) && (notMoney || (plain.includes(',') && !THOUSANDS.test(plain))))) {
+      setRaw(text) // over the limit, asked about, a comma the bot rejects too ("12,", "1,234,5"), or letters: not an amount yet
       money = ''
     } else if (isExpression(text)) {
       setRaw(text)
@@ -92,8 +98,8 @@ export function MoneyInput({ value, currency, onChange, className, style, placeh
     <>
       <input
         aria-label={rest['aria-label']}
-        aria-describedby={cents !== null || choice ? previewId : undefined}
-        aria-invalid={invalid || undefined}
+        aria-describedby={over || cents !== null || choice ? previewId : undefined}
+        aria-invalid={invalid || over || undefined}
         inputMode="decimal"
         autoComplete="off"
         placeholder={placeholder}
@@ -104,12 +110,16 @@ export function MoneyInput({ value, currency, onChange, className, style, placeh
         onKeyDown={(e) => e.key === 'Enter' && commit()}
         // maxWidth: a long typed sum must shrink with the row and scroll inside the field, not run off screen
         style={autoWidth ? { ...style, width: `${Math.max(4, raw.length) + 0.5}ch`, maxWidth: '100%' } : style}
-        className={className}
+        className={autoWidth ? `${className} ${amountSize(raw)}` : className}
       />
       {/* always mounted so aria-live announces; empty = zero height (and absolutely placed by the big-amount caller) */}
-      <span id={previewId} aria-live="polite" className={`${previewClassName} text-footnote text-subtitle tabular-nums`}>
-        {cents !== null && !wholeChoice && `= ${formatMoney(fromCents(cents), currency)}`}
-        {choice && (
+      {/* no text-subtitle while over: the a11y check skips theme classes and everything inside them */}
+      <span id={previewId} aria-live="polite" className={`${previewClassName} text-footnote tabular-nums ${over ? '' : 'text-subtitle'}`}>
+        {/* backing: red on the page or field grey is under 4.5:1. Narrow fields wrap it; the big amount's
+            preview is absolute and would wrap onto the line below */}
+        {over && <span data-over className={`rounded-md bg-section px-1 text-owe ${autoWidth ? '' : '-mx-1 whitespace-normal'}`}>{overLimitText(currency)}</span>}
+        {!over && cents !== null && !wholeChoice && `= ${formatMoney(fromCents(cents), currency)}`}
+        {!over && choice && (
           <span className="inline-flex items-center gap-1">
             {wholeChoice && !ambiguous ? `No decimals in ${currency}:` : 'Did you mean'}
             {choice.map((c, i) => (

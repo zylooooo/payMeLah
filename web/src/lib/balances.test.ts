@@ -200,6 +200,20 @@ describe('settle up (13)', () => {
     expect(amountHint(mei, 'received', '5')).toBe('You’re square with Mei Ling. Recording this means you owe Mei Ling.')
   })
 
+  it.each([
+    ['1000000001', 'IDR', 'Max Rp1,000,000,000 a bill'],
+    ['10,000,000,000.5', 'IDR', 'Max Rp1,000,000,000 a bill'],
+    ['2000000000', 'SGD', 'Max S$1,000,000,000.00 a bill'],
+    ['18.5', 'IDR', 'IDR has no decimals. Use a whole number like 1820.'],
+    ['1000000000.001', 'IDR', 'IDR has no decimals. Use a whole number like 1820.'],
+    ['abc', 'IDR', 'Use a whole number like 1820.'],
+    ['0', 'IDR', 'Use a whole number like 1820.'],
+    ['abc', 'SGD', 'Use a number like 18.20.'],
+    ['1.234', 'SGD', 'Use a number like 18.20.'],
+  ])('amountHint names the real reason: %s %s', (raw, currency, hint) => {
+    expect(amountHint(null, 'paid', raw, currency)).toBe(hint)
+  })
+
   it('reminds that PayMeLah only keeps score', () => {
     expect(settleFooter('Wen', 'paid')).toBe('PayMeLah only keeps score. Pay Wen via PayNow, cash, whatever works.')
     expect(settleFooter('Wen', 'received')).toBe('PayMeLah only keeps score. Record it once the money’s with you.')
