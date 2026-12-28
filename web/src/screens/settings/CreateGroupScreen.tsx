@@ -5,6 +5,7 @@ import { useLocation } from 'wouter'
 import { Avatar } from '../../components/Avatar'
 import { Card } from '../../components/Card'
 import { CurrencyPicker } from '../../components/CurrencyPicker'
+import { InlineAlert } from '../../components/InlineAlert'
 import { Screen } from '../../components/Screen'
 import { SectionHeader } from '../../components/SectionHeader'
 import { Sheet } from '../../components/Sheet'
@@ -189,11 +190,7 @@ export function CreateGroupScreen() {
         <LinkRoundIcon aria-hidden size={20} className="shrink-0" />
         Next, pick the Telegram group chat to link it to.
       </p>
-      {error && (
-        <p role="alert" className="mt-3 px-1 text-footnote text-destructive">
-          Couldn’t create the group: {error}
-        </p>
-      )}
+      {error && <InlineAlert className="mt-3">Couldn’t create the group: {error}</InlineAlert>}
       <Sheet open={picking} onOpenChange={setPicking} title="Currency">
         <CurrencyPicker
           value={chosenCurrency}

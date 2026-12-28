@@ -2,6 +2,7 @@ import { useId, useState } from 'react'
 import { useLocation, useParams, useSearch } from 'wouter'
 import { Avatar } from '../../components/Avatar'
 import { Card } from '../../components/Card'
+import { InlineAlert } from '../../components/InlineAlert'
 import { LoadingView } from '../../components/LoadingView'
 import { NotFoundView } from '../../components/NotFoundView'
 import { QueryErrorView } from '../../components/QueryErrorView'
@@ -216,11 +217,7 @@ export function SettleScreen() {
                 />
               </div>
               {hint && <p id={hintId} className="text-center text-footnote text-subtitle">{hint}</p>}
-              {record.error && (
-                <p role="alert" className="text-center text-footnote text-owe">
-                  {record.error.message}
-                </p>
-              )}
+              {record.error && <InlineAlert>{record.error.message}</InlineAlert>}
             </div>
           </Card>
         </section>

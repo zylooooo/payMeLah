@@ -8,6 +8,8 @@ type Props = {
   currency: string
   onChange: (money: string) => void
   'aria-label': string
+  /** extra description from the caller, listed after the field's own */
+  'aria-describedby'?: string
   className?: string
   style?: CSSProperties
   placeholder?: string
@@ -98,7 +100,7 @@ export function MoneyInput({ value, currency, onChange, className, style, placeh
     <>
       <input
         aria-label={rest['aria-label']}
-        aria-describedby={over || cents !== null || choice ? previewId : undefined}
+        aria-describedby={[over || cents !== null || choice ? previewId : '', rest['aria-describedby']].filter(Boolean).join(' ') || undefined}
         aria-invalid={invalid || over || undefined}
         inputMode="decimal"
         autoComplete="off"

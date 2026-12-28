@@ -39,6 +39,20 @@ for (const [width, value] of [[390, '1000000000.00'], [320, '1000000000']] as co
     expect(await amount.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1)
   })
 
+test('a failed Record payment scrolls its message into view', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 400 })
+  await openApp(page, { path: '/groups/12/settle', api: api({ 'POST /api/groups/12/payments': apiError(500, 'internal', 'Could not save') }) })
+  const amount = page.getByRole('textbox', { name: 'Amount' })
+  await expect(amount).toHaveValue('18.20')
+  expect(await page.evaluate(() => window.scrollY)).toBe(0)
+  expect((await amount.boundingBox())!.y).toBeGreaterThan(400) // the message goes under this field: off-screen
+  await main(page).click()
+  const alert = page.getByRole('alert')
+  await expect(alert).toBeInViewport({ ratio: 1 })
+  const box = (await alert.boundingBox())!
+  expect(box.y + box.height).toBeLessThanOrEqual((await main(page).boundingBox())!.y)
+})
+
 for (const theme of ['light', 'dark'] as const) {
   test.describe(`Settle up (${theme})`, () => {
     test('Balances "Record a payment" lands here', async ({ page }) => {

@@ -14,10 +14,12 @@ import {
 } from '@solar-icons/react/linear'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
+import { flushSync } from 'react-dom'
 import { useLocation, useParams } from 'wouter'
 import { Avatar } from '../../components/Avatar'
 import { Card } from '../../components/Card'
 import { CurrencyPicker } from '../../components/CurrencyPicker'
+import { InlineAlert } from '../../components/InlineAlert'
 import { LoadingView } from '../../components/LoadingView'
 import { NotFoundView } from '../../components/NotFoundView'
 import { QueryErrorView } from '../../components/QueryErrorView'
@@ -192,6 +194,9 @@ export function SettingsScreen() {
   }
 
   async function onCopy() {
+    // A repeat failure must be a new alert, so it scrolls and announces again. flushSync: with no
+    // clipboard (older WebViews) the catch runs in this same tick and React would batch the two away.
+    flushSync(() => setError(null))
     try {
       await navigator.clipboard.writeText(m.invite_link)
       setCopied(true)
@@ -314,11 +319,7 @@ export function SettingsScreen() {
         </Card>
       )}
 
-      {error && (
-        <p role="alert" className="mt-3 px-1 text-footnote text-destructive">
-          {error}
-        </p>
-      )}
+      {error && <InlineAlert className="mt-3">{error}</InlineAlert>}
       {editing && (
         <EditGroupSheet
           name={g.name}

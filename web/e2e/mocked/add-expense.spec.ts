@@ -237,3 +237,85 @@ for (const theme of ['light', 'dark'] as const) {
     })
   })
 }
+
+test.describe('a failed save on a short screen', () => {
+  test.use({ viewport: { width: 390, height: 600 } })
+
+  const failing = () => addExpenseApi({ 'POST /api/groups/12/expenses': apiError(500, 'internal') })
+  const scrollY = (page: Page) => page.evaluate(() => window.scrollY)
+
+  /** In view, and not under the fixed bottom bar. */
+  async function expectSeen(page: Page) {
+    const alert = page.getByRole('alert')
+    await expect(alert).toBeInViewport({ ratio: 1 })
+    const box = (await alert.boundingBox())!
+    expect(box.y + box.height).toBeLessThanOrEqual((await page.getByTestId('main-button').boundingBox())!.y)
+  }
+
+  async function failSave(page: Page) {
+    await openApp(page, { path: PATH, api: failing() })
+    await page.getByLabel('Amount').fill('84')
+    await page.evaluate(() => window.scrollTo(0, 0))
+    expect(await scrollY(page)).toBe(0) // the message goes last, below the fold from here
+    await page.getByTestId('main-button').click()
+    await expect(page.getByRole('alert')).toBeAttached()
+  }
+
+  test('scrolls its message into view and leaves focus alone', async ({ page }) => {
+    await failSave(page)
+    await expectSeen(page)
+    expect(await scrollY(page)).toBeGreaterThan(0)
+    await expect(page.getByRole('alert')).not.toBeFocused() // scrolling must not move focus there
+  })
+
+  test('the same failure again is a new message, scrolled to again', async ({ page }) => {
+    await failSave(page)
+    await expectSeen(page)
+    await page.getByRole('alert').evaluate((e) => e.setAttribute('data-first', ''))
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await page.getByTestId('main-button').click()
+    await expect(page.locator('[role=alert]:not([data-first])')).toHaveCount(1)
+    await expectSeen(page)
+  })
+
+  test('Split does not open while saving, so a failure is seen', async ({ page }) => {
+    await openApp(page, { path: PATH, api: failing() })
+    let release = () => {}
+    const held = new Promise<void>((done) => (release = done))
+    await page.route('**/api/groups/12/expenses', async (route) => {
+      if (route.request().method() === 'POST') await held
+      return route.fallback()
+    })
+    await page.getByLabel('Amount').fill('84')
+    await page.getByTestId('main-button').click()
+    await expect(page.getByTestId('main-button')).toBeDisabled() // saving
+
+    for (const name of ['Split equally, change', 'Between 4 people', 'Split by items']) {
+      await page.getByRole('button', { name }).click()
+      await expect(page.getByRole('heading', { name: 'Add expense' })).toBeVisible()
+      await expect(page).toHaveURL(/\/expenses\/new$/)
+    }
+    // the nudge must not have switched the split type either
+    await expect(page.getByRole('button', { name: 'Split equally, change' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Split by items' })).toBeVisible()
+
+    await page.evaluate(() => window.scrollTo(0, 0))
+    release()
+    await expectSeen(page)
+  })
+
+  test('back from Split returns to your place, not to the message', async ({ page }) => {
+    await failSave(page)
+    await expectSeen(page)
+    const errorY = await scrollY(page)
+    const split = page.getByRole('button', { name: 'Split equally, change' })
+    await split.evaluate((e) => window.scrollBy(0, e.getBoundingClientRect().top - 450))
+    const y = await scrollY(page)
+    expect(y).not.toBe(errorY)
+    await split.click()
+    await expect(page.getByRole('heading', { name: 'Split' })).toBeVisible()
+    await page.getByTestId('back-button').click()
+    await expect(page.getByRole('alert')).toBeAttached()
+    await expect.poll(() => scrollY(page)).toBe(y)
+  })
+})

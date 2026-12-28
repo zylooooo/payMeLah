@@ -1,5 +1,6 @@
 import { useId, useState } from 'react'
 import { Card } from '../../components/Card'
+import { InlineAlert } from '../../components/InlineAlert'
 import { Sheet } from '../../components/Sheet'
 import { isMockEnv, useMainButton, useSecondaryButton } from '../../lib/telegram'
 
@@ -12,7 +13,7 @@ export function EditGroupSheet(props: {
   onSave: (patch: { name: string; description: string }) => void
   onClose: () => void
 }) {
-  const ids = { name: useId(), description: useId() }
+  const ids = { name: useId(), description: useId(), nameError: useId() }
   const [name, setName] = useState(props.name)
   const [description, setDescription] = useState(props.description ?? '')
   const changed = name.trim() !== props.name || description.trim() !== (props.description ?? '')
@@ -47,7 +48,8 @@ export function EditGroupSheet(props: {
             maxLength={255}
             autoComplete="off"
             aria-invalid={!valid}
-            className="mt-1 w-full bg-transparent text-body outline-none"
+            aria-describedby={valid ? undefined : ids.nameError}
+            className="mt-1 min-h-6 w-full bg-transparent text-body outline-none"
           />
         </div>
         <div className="px-4 py-3">
@@ -64,12 +66,11 @@ export function EditGroupSheet(props: {
           />
         </div>
       </Card>
-      {!valid && <p className="mt-2 px-4 text-footnote text-destructive">Give the group a name.</p>}
-      {props.error && (
-        <p role="alert" className="mt-2 px-4 text-footnote text-destructive">
-          {props.error}
-        </p>
-      )}
+      {/* always mounted so aria-live announces; empty = no height */}
+      <p id={ids.nameError} aria-live="polite" className={valid ? undefined : 'mt-2 px-4 text-footnote text-destructive'}>
+        {valid ? '' : 'Give the group a name.'}
+      </p>
+      {props.error && <InlineAlert className="mt-2">{props.error}</InlineAlert>}
       {/* The mock bottom bar overlays the page; Telegram's real MainButton sits outside it. */}
       {isMockEnv() && <div aria-hidden className="h-16" />}
     </Sheet>

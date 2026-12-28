@@ -89,3 +89,21 @@ for (const theme of ['light', 'dark'] as const) {
     })
   })
 }
+
+test('a failed Join scrolls its message into view, again on a second try', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 500 })
+  await openApp(page, { path: '/join/12', api: api({ 'POST /api/groups/12/join': err(500, 'internal', 'Could not save') }) })
+  const main = page.getByTestId('main-button')
+  const alert = page.getByRole('alert')
+  async function joinFromTheTop() {
+    await expect(main).toBeEnabled()
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await main.click()
+    await expect(page.locator('[role=alert]:not([data-first])')).toBeInViewport({ ratio: 1 })
+    const box = (await alert.boundingBox())!
+    expect(box.y + box.height).toBeLessThanOrEqual((await main.boundingBox())!.y)
+  }
+  await joinFromTheTop()
+  await alert.evaluate((e) => e.setAttribute('data-first', ''))
+  await joinFromTheTop()
+})

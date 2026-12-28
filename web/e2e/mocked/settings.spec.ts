@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test'
 import { BALI_MEMBERS, currenciesOut, groupDetail, homeApi, memberOut, userRef } from '../support/fixtures'
 import { expect, openApp, test } from '../support/test'
 
@@ -223,3 +224,67 @@ for (const theme of ['light', 'dark'] as const) {
     })
   })
 }
+
+test.describe('errors on a short screen', () => {
+  test.use({ viewport: { width: 390, height: 600 } })
+  const refused = { status: 500, body: { error: { code: 'internal', message: 'Could not save', details: null } } }
+
+  async function expectSeen(page: Page) {
+    const alert = page.getByRole('alert')
+    await expect(alert).toBeInViewport({ ratio: 1 })
+    const box = (await alert.boundingBox())!
+    expect(box.y + box.height).toBeLessThanOrEqual(600 - 64) // where the bottom bar would be
+  }
+
+  test('a failed Simplify toggle scrolls its message into view', async ({ page }) => {
+    await openApp(page, { path: '/groups/12/settings', api: { ...api('owner'), 'PATCH /api/groups/12': refused } })
+    const toggle = page.getByRole('switch', { name: 'Simplify debts' })
+    await expect(toggle).toBeVisible()
+    expect(await page.evaluate(() => window.scrollY)).toBe(0)
+    await toggle.click()
+    await expectSeen(page)
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0)
+  })
+
+  test('copying twice with no clipboard scrolls to the message both times', async ({ page }) => {
+    // Older WebViews have no clipboard at all: it throws at once, in the same tick as the click.
+    await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }))
+    await openApp(page, { path: '/groups/12/settings', api: api('owner') })
+    const copy = page.getByRole('button', { name: 'Copy invite link' })
+    await copy.click()
+    await expectSeen(page)
+    await page.getByRole('alert').evaluate((e) => e.setAttribute('data-first', ''))
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await copy.click()
+    await expect(page.locator('[role=alert]:not([data-first])')).toHaveCount(1) // a new one, so it is announced again
+    await expectSeen(page)
+  })
+
+  test('an empty group name is described by its message, only while shown', async ({ page }) => {
+    await openApp(page, { path: '/groups/12/settings', api: api('owner') })
+    await page.getByRole('button', { name: 'Edit group name and description' }).click()
+    const name = page.getByLabel('Group name', { exact: true })
+    await expect(name).not.toHaveAttribute('aria-describedby')
+    const live = page.getByRole('dialog').locator('[aria-live="polite"]')
+    await expect(live).toHaveText('') // already there, so the message is announced when it arrives
+    expect((await live.boundingBox())?.height ?? 0).toBe(0)
+    await name.fill('')
+    await expect(name).toHaveAccessibleDescription('Give the group a name.')
+    await expect(live).toHaveText('Give the group a name.')
+    await name.fill('Bali')
+    await expect(name).not.toHaveAttribute('aria-describedby')
+    await expect(live).toHaveText('')
+  })
+
+  test('a failed rename shows its message inside the sheet', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 320 })
+    await openApp(page, { path: '/groups/12/settings', api: { ...api('owner'), 'PATCH /api/groups/12': refused } })
+    await page.getByRole('button', { name: 'Edit group name and description' }).click()
+    await page.getByLabel('Group name', { exact: true }).fill('Bali 2026')
+    await page.getByTestId('main-button').click()
+    const alert = page.getByRole('dialog').getByRole('alert')
+    await expect(alert).toBeInViewport({ ratio: 1 })
+    const box = (await alert.boundingBox())!
+    expect(box.y + box.height).toBeLessThanOrEqual((await page.getByTestId('main-button').boundingBox())!.y)
+  })
+})

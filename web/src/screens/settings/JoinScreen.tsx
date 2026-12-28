@@ -3,6 +3,7 @@ import { useRef, useState } from 'react'
 import { Redirect, useLocation, useParams } from 'wouter'
 import { Avatar } from '../../components/Avatar'
 import { Card } from '../../components/Card'
+import { InlineAlert } from '../../components/InlineAlert'
 import { LoadingView } from '../../components/LoadingView'
 import { QueryErrorView } from '../../components/QueryErrorView'
 import { StateView } from '../../components/StateView'
@@ -79,6 +80,7 @@ function Invite({ invite }: { invite: Schemas['InvitePreviewOut'] }) {
     onClick: () => {
       if (sent.current) return // a double tap lands before isPending re-renders
       sent.current = true
+      setError(null) // a repeat failure must be a new alert, so it scrolls and announces again
       join.mutate()
     },
     loading: join.isPending, // loading also disables the button: no double join
@@ -109,11 +111,7 @@ function Invite({ invite }: { invite: Schemas['InvitePreviewOut'] }) {
           <Avatar key={m.id} name={m.display_name} id={m.id} round size="sm" />
         ))}
       </div>
-      {error && (
-        <p role="alert" className="mt-4 text-footnote text-destructive">
-          {error}
-        </p>
-      )}
+      {error && <InlineAlert className="mt-4">{error}</InlineAlert>}
     </StateView>
   )
 }

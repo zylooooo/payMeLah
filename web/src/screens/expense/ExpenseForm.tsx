@@ -4,6 +4,7 @@ import { useLocation, useSearch } from 'wouter'
 import { Avatar } from '../../components/Avatar'
 import { CalculatorSheet } from '../../components/CalculatorSheet'
 import { Card } from '../../components/Card'
+import { InlineAlert } from '../../components/InlineAlert'
 import { MoneyInput } from '../../components/MoneyInput'
 import { CategoryIcon } from '../../components/CategoryIcon'
 import { CurrencyPicker } from '../../components/CurrencyPicker'
@@ -108,7 +109,9 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
   // Split opens at the top and leaving it returns here. Read scrollY before navigating: the shorter
   // Split screen would already have clamped it. Null (no scrolling) until Split has been opened.
   const formY = useRef<number | null>(null)
+  // While saving it stays shut, like Back: the Split step shows no error, so a failure would go unseen.
   const openSplit = () => {
+    if (saving) return
     formY.current = window.scrollY
     navigate(`${basePath}?step=split`, { replace: true })
   }
@@ -323,6 +326,7 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
           <button
             type="button"
             onClick={() => {
+              if (saving) return
               set({ splitType: 'items' })
               openSplit()
             }}
@@ -332,7 +336,7 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
           </button>
         </p>
       )}
-      {error && <p role="alert" className="mt-3 px-1 text-callout text-destructive">{error}</p>}
+      {error && <InlineAlert className="mt-3">{error}</InlineAlert>}
 
       <CalculatorSheet
         open={sheet === 'calc'}
