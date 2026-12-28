@@ -1,5 +1,5 @@
 import { AltArrowDownIcon, AltArrowRightIcon, CalculatorIcon, CheckCircleIcon } from '@solar-icons/react/linear'
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { useLocation, useSearch } from 'wouter'
 import { Avatar } from '../../components/Avatar'
 import { CalculatorSheet } from '../../components/CalculatorSheet'
@@ -105,7 +105,16 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
     status = splitStatus(mode, form.amount, form.currency, split)
   }
   const nameOf = (id: number) => (id === meId ? 'you' : (members.find((m) => m.id === id)?.display_name ?? 'someone'))
-  const openSplit = () => navigate(`${basePath}?step=split`, { replace: true })
+  // Split opens at the top and leaving it returns here. Read scrollY before navigating: the shorter
+  // Split screen would already have clamped it. Null (no scrolling) until Split has been opened.
+  const formY = useRef<number | null>(null)
+  const openSplit = () => {
+    formY.current = window.scrollY
+    navigate(`${basePath}?step=split`, { replace: true })
+  }
+  useLayoutEffect(() => {
+    if (formY.current !== null) window.scrollTo(0, splitStep ? 0 : formY.current)
+  }, [splitStep])
   const closeSheet = (open: boolean) => {
     if (!open) setSheet(null)
   }

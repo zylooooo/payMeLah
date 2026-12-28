@@ -66,6 +66,8 @@ export function useMembers(groupId: number | undefined) {
   return useQuery({
     queryKey: qk.members(groupId ?? 0),
     enabled: groupId !== undefined,
+    // The expense form is seeded once from this, so it must not come from an hour-old copy.
+    gcTime: 5 * 60_000,
     queryFn: () => unwrap(client.GET('/api/groups/{group_id}/members', { params: { path: { group_id: groupId! } } })),
   })
 }

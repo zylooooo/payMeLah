@@ -27,16 +27,24 @@ function nameMorph(id: string | undefined) {
   return el
 }
 
-/** Run a navigation inside a View Transition (tokens.css draws the slide). Instant where unsupported or reduced. */
-function withTransition(update: () => void, to: string) {
-  const dir = goingBack ? 'back' : 'forward'
-  goingBack = false
-  if (typeof document.startViewTransition !== 'function' || reducedMotion()) return update()
+/** Each path's query and scroll position as it was last left, so Back can return there. */
+const left = new Map<string, { search: string; y: number }>()
+
+/** Run a navigation inside a View Transition (tokens.css draws the slide), then scroll the new screen to `y`.
+ *  Instant where unsupported or reduced. */
+function withTransition(update: () => void, to: string, dir: 'back' | 'forward', y: number) {
+  if (typeof document.startViewTransition !== 'function' || reducedMotion()) {
+    update()
+    // Next frame, once React has drawn the new screen. No flushSync: App navigates from an effect at launch.
+    requestAnimationFrame(() => window.scrollTo(0, y))
+    return
+  }
   document.documentElement.dataset.nav = dir
   const id = morphId(window.location.pathname, to)
   const named = [nameMorph(id)]
   const t = document.startViewTransition(() => {
     flushSync(update)
+    window.scrollTo(0, y) // before the new snapshot is taken
     named.push(nameMorph(id))
   })
   // A navigation landing mid-slide skips this one; the DOM update still ran, so the rejection is noise.
@@ -51,9 +59,16 @@ export const useTransitionLocation: BaseLocationHook = (opts?: object) => {
     (to, o) => {
       // Same path, new ?query (the expense form's Split step) is a step within one screen: no slide.
       // Input is paused during a View Transition, so this also keeps in-screen steps tappable at once.
-      const path = String(to).split('?')[0]
-      if (path === window.location.pathname) return navigate(to, o)
-      withTransition(() => navigate(to, o), path)
+      const [path, query] = String(to).split('?')
+      const from = window.location.pathname
+      const back = goingBack
+      goingBack = false // also on a same-path step, or Back from Split would turn the next navigation into a Back
+      if (path === from) return navigate(to, o)
+      left.set(from, { search: window.location.search, y: window.scrollY })
+      // Only Back returns to the old place; everything else starts at the top.
+      const was = back ? left.get(path) : undefined
+      const target = was && !query ? path + was.search : to
+      withTransition(() => navigate(target, o), path, back ? 'back' : 'forward', was?.y ?? 0)
     },
     [navigate],
   )

@@ -1,12 +1,28 @@
 import type { Page } from '@playwright/test'
 import { a11yViolations } from '../support/a11y'
-import { addExpenseApi, apiError, me } from '../support/fixtures'
+import { BALI_MEMBERS, WEN, addExpenseApi, apiError, me, memberOut } from '../support/fixtures'
 import { expect, openApp, test } from '../support/test'
 import { compareShot, mangoOnWhite } from '../support/theme'
 
 const PATH = '/groups/12/expenses/new'
 const CREATED = { 'POST /api/groups/12/expenses': { status: 201, body: { id: 99, group_id: 12 } } }
 const isPost = (r: { method(): string; url(): string }) => r.method() === 'POST' && r.url().endsWith('/api/groups/12/expenses')
+
+test('a member who joined 6 minutes ago is in the split', async ({ page }) => {
+  await page.clock.install()
+  const app = await openApp(page, { path: '/groups/12', api: addExpenseApi() })
+  await page.getByTestId('main-button').click()
+  await expect(page.getByRole('button', { name: 'Between 4 people' })).toBeVisible()
+  await page.getByTestId('back-button').click()
+  await expect(page).toHaveURL(/\/groups\/12$/)
+
+  app.setApi('GET /api/groups/12/members', { ...BALI_MEMBERS, members: [...BALI_MEMBERS.members, memberOut(WEN)] })
+  await page.clock.fastForward('06:00')
+  await page.getByTestId('main-button').click()
+
+  await expect(page.getByRole('button', { name: 'Between 5 people' })).toBeVisible()
+  await expect(page.getByText('Split 5 ways')).toBeVisible()
+})
 
 for (const [width, value] of [[390, '1000000000.00'], [320, '1000000000']] as const)
   test(`the largest amount is fully visible at ${width}px`, async ({ page }) => {

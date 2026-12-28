@@ -102,3 +102,24 @@ for (const theme of ['light', 'dark'] as const) {
     })
   })
 }
+
+for (const leave of ['main-button', 'back-button'] as const) {
+  test(`Split opens at the top, and the form returns to where it was (${leave})`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 400 }) // both steps scroll
+    await openApp(page, { path: PATH, api: addExpenseApi(CREATED) })
+    await page.getByLabel('Amount').fill('84.00')
+    const y = () => page.evaluate(() => Math.round(window.scrollY))
+    await page.evaluate(() => window.scrollTo(0, 300))
+    await expect.poll(y).toBe(300)
+
+    await page.getByRole('button', { name: 'Split equally, change' }).dispatchEvent('click') // no scroll into view
+    await expect(page.getByRole('heading', { name: 'Split' })).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollHeight > window.innerHeight + 50)).toBe(true)
+    await expect.poll(y).toBe(0)
+
+    await page.getByTestId(leave).click()
+
+    await expect(page).toHaveURL(/\/expenses\/new$/)
+    await expect.poll(y).toBe(300)
+  })
+}

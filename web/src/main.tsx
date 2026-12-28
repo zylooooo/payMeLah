@@ -15,7 +15,8 @@ document.addEventListener('touchstart', () => {}, { passive: true })
 const env = initTelegram()
 // 401 (stale initData) and 404 (not a member) won't change on retry.
 const retry = (n: number, e: Error) => n < 1 && !(e instanceof ApiError && [401, 404].includes(e.status))
-const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 30_000, retry } } })
+// gcTime: keep lists for an hour so Back has one to scroll to; stale data still refetches.
+const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 30_000, gcTime: 60 * 60_000, retry } } })
 onActivated(() => void queryClient.invalidateQueries())
 
 createRoot(document.getElementById('root')!).render(

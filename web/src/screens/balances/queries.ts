@@ -26,6 +26,8 @@ export function usePairBreakdown(groupId: number, userId: number, enabled: boole
     enabled,
     // Stale only once invalidated, so the row's "N bills" label doesn't drop out on a timer.
     staleTime: Infinity,
+    // Never stale on a timer, so being dropped is one way it refreshes: not the app's hour.
+    gcTime: 5 * 60_000,
     retry: retryUnlessNotFound,
     queryFn: () =>
       unwrap(
