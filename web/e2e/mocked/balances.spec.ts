@@ -40,6 +40,87 @@ test('the largest group total fits inside the donut', async ({ page }) => {
   expect((await label.boundingBox())!.width).toBeLessThanOrEqual(106)
 })
 
+type Box = { x: number; y: number; width: number; height: number }
+const inside = (a: Box, b: Box) => a.x >= b.x && a.y >= b.y && a.x + a.width <= b.x + b.width + 0.5 && a.y + a.height <= b.y + b.height + 0.5
+// The drawn text, not the element's box: an amount that spills out of a squeezed column keeps a narrow box.
+const textBox = (el: import('@playwright/test').Locator) =>
+  el.evaluate((e) => {
+    const r = document.createRange()
+    r.selectNodeContents(e)
+    const { x, y, width, height } = r.getBoundingClientRect()
+    return { x, y, width, height }
+  })
+
+for (const width of [390, 320])
+  for (const name of ['Wei Ling Tan', 'Christopher Balasubramaniam', 'A'.repeat(40)])
+    test(`"${name.slice(0, 12)}" is not cut at ${width}px`, async ({ page }) => {
+      const them = { ...MEI, id: 2001, display_name: name }
+      const simplified = balances({
+        debts: [
+          debt(them, ASH, '1000000000.00', 64800), debt({ ...them, id: 2002 }, ASH, '30.00'),
+          debt(ASH, them, '1000.90'), debt(them, MEI, '1000000000.00'),
+        ],
+        simplified_count: 4,
+      })
+      await page.setViewportSize({ width, height: 844 })
+      const app = await openApp(page, { path: '/groups/12/balances', api: api({ 'GET /api/groups/12/balances': simplified }) })
+      app.setApi('GET /api/groups/12/balances?simplified=false', { ...simplified, simplified: false })
+      const rows = page.getByRole('listitem').filter({ hasText: name })
+      for (const view of ['Simplified', 'All debts']) {
+        await page.getByRole('radio', { name: view }).click()
+        await expect(rows).toHaveCount(4)
+        if (view === 'All debts') await expect(page.getByRole('button', { name: /^See bills with/ })).toHaveCount(3)
+        await page.evaluate(() => document.fonts.ready)
+        await page.waitForTimeout(800) // rows rise in
+
+        const named = rows.getByText(name)
+        for (const el of await named.all()) {
+          expect(await el.evaluate((e) => e.scrollWidth <= e.clientWidth && getComputedStyle(e).textOverflow !== 'ellipsis')).toBe(true)
+        }
+        await expect(named).toHaveCount(4) // once per row
+        let dropped = 0
+        for (const li of await rows.all()) {
+          const card = (await li.boundingBox())!
+          const amount = li.getByText(/^S\$[\d,]+\.\d\d$/)
+          const amountBox = await textBox(amount)
+          expect(inside(amountBox, card)).toBe(true)
+          expect(amountBox.height).toBeLessThan(32) // one line
+          const action = li.getByText('Nudged · 18h')
+            .or(li.getByRole('button', { name: /^Nudge / }))
+            .or(li.getByRole('link', { name: /^Settle up with/ }))
+          const betweenOthers = (await li.textContent())!.includes(`${name} owes Mei Ling`)
+          await expect(action).toHaveCount(betweenOthers ? 0 : 1)
+          if (betweenOthers) continue
+          const actionBox = (await action.boundingBox())!
+          expect(inside(actionBox, card)).toBe(true)
+          const column = (await amount.locator('..').boundingBox())!
+          if (actionBox.y >= column.y + column.height) {
+            dropped += 1 // second line: starts at the name's left edge
+            const nameBox = (await li.getByText(name, { exact: true }).boundingBox())!
+            expect(Math.abs(actionBox.x - nameBox.x)).toBeLessThanOrEqual(1)
+          } else {
+            // Beside: the amount ends before the action starts, even where their heights don't meet.
+            expect(amountBox.x + amountBox.width, 'amount runs into the action').toBeLessThanOrEqual(actionBox.x)
+          }
+        }
+        if (width === 320) expect(dropped).toBeGreaterThan(0) // S$1bn can't sit beside "Nudged · 18h"
+        // The words stay at narrow widths.
+        await expect(page.getByRole('button', { name: /^Nudge / })).toHaveText('Nudge', { useInnerText: true })
+        const settle = page.getByRole('link', { name: /^Settle up with/ })
+        await expect(settle).toHaveText('Settle up', { useInnerText: true })
+        // An ordinary amount keeps Settle up beside it.
+        const ordinary = await textBox(page.getByRole('listitem').getByText('S$1,000.90', { exact: true }))
+        expect((await settle.boundingBox())!.x).toBeGreaterThanOrEqual(ordinary.x + ordinary.width)
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+      }
+    })
+
+test('a row reads as one sentence to a screen reader', async ({ page }) => {
+  await openApp(page, { path: '/groups/12/balances', api: api() })
+  await expect(row(page, 'Mei Ling')).toContainText('Mei Ling, owes you S$30.00')
+  expect((await row(page, 'Mei Ling').getByText('owes you').boundingBox())!.width).toBe(1) // not drawn
+})
+
 for (const theme of ['light', 'dark'] as const) {
   test.describe(`Balances (${theme})`, () => {
     test('simplified view (11)', async ({ page }) => {
@@ -48,7 +129,6 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page.getByText('Fewest payments, same totals. On because this group simplifies debts.')).toBeVisible()
       await expect(page.getByText('You get back', { exact: true })).toBeVisible()
       await expect(page.getByTestId('to-me-total')).toHaveText('S$126.40')
-      await expect(row(page, 'Mei Ling').getByText('owes you')).toHaveCSS('color', TONE_RGB.owed[theme])
       await expect(row(page, 'Mei Ling').getByText('S$30.00', { exact: true })).toHaveCSS('color', TONE_RGB.owed[theme])
       await expect(row(page, 'Mei Ling').getByRole('button', { name: 'Nudge Mei Ling' })).toBeVisible()
       await expect(row(page, 'Jun Wei').getByText('Nudged · 18h')).toBeVisible()
@@ -82,7 +162,7 @@ for (const theme of ['light', 'dark'] as const) {
       await req
       await expect(page.getByText('Every debt as recorded, before simplifying. Totals are the same.')).toBeVisible()
       await expect(page.getByText('Between others', { exact: true })).toBeVisible()
-      await expect(row(page, 'Priya → Jun Wei')).toContainText('Priya owes Jun Wei')
+      await expect(row(page, 'Priya owes Jun Wei')).toContainText('S$12.00')
       await expect(page.getByText('Simplifying would cut this to 4 payments.')).toBeVisible()
       await expect(page.getByText('Everyone’s net')).toHaveCount(0)
       await page.screenshot({ path: `test-results/12-all-debts-${theme}.png`, fullPage: true })
@@ -111,7 +191,7 @@ for (const theme of ['light', 'dark'] as const) {
       await trigger.click()
       await expect(page.getByRole('button', { name: /Mei Ling/, expanded: true })).toBeVisible()
       await expect(page.getByTestId('pair-item')).toHaveCount(5)
-      await expect(row(page, 'Mei Ling').getByText('6 bills · 1 payment')).toBeVisible()
+      await expect(row(page, 'Mei Ling').getByText('See 6 bills · 1 payment')).toBeVisible()
       await page.getByRole('button', { name: 'Show 2 more' }).click()
       await expect(page.getByTestId('pair-item')).toHaveCount(7)
       const pay = page.getByTestId('pair-item').filter({ hasText: 'Payment' })
@@ -122,6 +202,19 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page.getByText('Rounding')).toHaveCount(0)
     })
 
+    test('all debts: See bills opens the bills', async ({ page }) => {
+      await allDebtsApp(page, theme, PAIR)
+      const see = page.getByRole('button', { name: 'See bills with Mei Ling' })
+      await expect(see).toHaveAttribute('aria-expanded', 'false')
+      await see.click()
+      await expect(page.getByTestId('pair-item')).toHaveCount(5)
+      const opened = page.getByRole('button', { name: 'See 6 bills · 1 payment with Mei Ling' })
+      await expect(opened).toHaveAttribute('aria-expanded', 'true')
+      await opened.click()
+      await expect(opened).toHaveAttribute('aria-expanded', 'false')
+      await expect(opened).toHaveText('See 6 bills · 1 payment')
+    })
+
     test('all debts: a Rounding line reconciles items with the total, even collapsed', async ({ page }) => {
       const pair = { currency: 'SGD', total: '10.00', items: [item(1, '2.00'), item(2, '2.00'), item(3, '2.00'), item(4, '2.00'), item(5, '2.00'), item(6, '0.01')] }
       const trigger = await allDebtsApp(page, theme, pair)
@@ -130,7 +223,7 @@ for (const theme of ['light', 'dark'] as const) {
       const rounding = page.getByTestId('pair-rounding')
       await expect(rounding).toHaveText(/Rounding\s*−S\$0\.01/)
       await expect(rounding.getByText('−S$0.01')).toHaveCSS('color', TONE_RGB.owe[theme])
-      await expect(row(page, 'Mei Ling').getByText('6 bills', { exact: true })).toBeVisible()
+      await expect(row(page, 'Mei Ling').getByText('See 6 bills', { exact: true })).toBeVisible()
       await page.getByRole('button', { name: 'Show 1 more' }).click()
       await expect(page.getByTestId('pair-item')).toHaveCount(6)
       await expect(rounding).toHaveText(/Rounding\s*−S\$0\.01/)
@@ -266,7 +359,7 @@ for (const theme of ['light', 'dark'] as const) {
       const owe = balances({ members: [memberBalance(ASH, '-18.20'), memberBalance(WEN, '18.20')], debts: [debt(ASH, WEN, '18.20')] })
       await openApp(page, { path: '/groups/12/balances', theme, api: api({ 'GET /api/groups/12/balances': owe }) })
       await expect(page.getByText('You owe', { exact: true })).toBeVisible()
-      await expect(row(page, 'Wen').getByText('you owe')).toHaveCSS('color', TONE_RGB.owe[theme])
+      await expect(row(page, 'Wen').getByText('S$18.20', { exact: true })).toHaveCSS('color', TONE_RGB.owe[theme])
       // Task 11 builds the settle screen; here we only pin the prefill link.
       await expect(row(page, 'Wen').getByRole('link', { name: 'Settle up with Wen' })).toHaveAttribute(
         'href', '/groups/12/settle?to=1005',

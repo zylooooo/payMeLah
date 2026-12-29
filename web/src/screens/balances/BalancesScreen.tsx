@@ -97,44 +97,52 @@ const ACTION =
 const isTooSoon = (e: unknown) => e instanceof ApiError && e.status === 429
 
 /**
- * Avatar, name, sub-label and amount. In the All debts view it is one button that opens the bills behind the debt
- * ("N bills" once they have loaded); in the simplified view, where a debt has no single set of bills, it is plain.
+ * Avatar, then the name with its amount under it, then the row's action. The action drops to a second line only when
+ * the amount can't fit beside it. In the All debts view a "See bills" button ("See N bills" once they have loaded)
+ * opens the bills behind the debt; a simplified debt has no single set of bills.
  */
-function Person({ b, user, label, tone, amount, panelId, open, onToggle }: {
+function Person({ b, user, label, tone, amount, panelId, open, onToggle, children }: {
   b: Balances; user: { id: number; display_name: string }; label: string; tone: 'owed' | 'owe'; amount: string
-  panelId: string; open: boolean; onToggle: () => void
+  panelId: string; open: boolean; onToggle: () => void; children: React.ReactNode
 }) {
   const expandable = !b.simplified
   // A closed row's query is inactive, so after an invalidation its data is stale: drop the count rather than show an old one.
   const pair = usePairBreakdown(b.group_id, user.id, false)
   const count = pair.data && !pair.isStale ? countLabel(pair.data.items) : null
   const cls = tone === 'owed' ? 'text-owed' : 'text-owe'
-  const body = (
-    <>
+  const see = count ? `See ${count}` : 'See bills'
+  return (
+    <div className="flex items-center gap-3">
       <Avatar name={user.display_name} id={user.id} round />
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-body font-medium">{user.display_name}</span>
-        <span className={`flex items-center gap-1 text-footnote ${cls}`}>
-          {expandable && count ? count : label}
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
+        {/* min-w-min: the unbroken amount sets the narrowest this column gets; the name wraps inside it. */}
+        <div className="min-w-min flex-1">
+          <span className="block text-body font-medium wrap-anywhere">{user.display_name}</span>
+          <span className="sr-only">, {label} </span>
+          <span className={`block whitespace-nowrap font-display text-amount-m tabular-nums ${cls}`}>
+            {formatMoney(amount, b.currency)}
+          </span>
           {expandable && (
-            <AltArrowDownIcon
-              size={14}
-              aria-hidden
-              className={`transition-transform duration-[260ms] ease-[var(--ease-out-expo)] ${open ? 'rotate-180' : ''}`}
-            />
+            <button
+              type="button"
+              aria-label={`${see} with ${user.display_name}`}
+              aria-expanded={open}
+              aria-controls={panelId}
+              onClick={onToggle}
+              className={`hover-row flex min-h-6 items-center gap-1 text-left text-footnote ${cls}`}
+            >
+              {see}
+              <AltArrowDownIcon
+                size={14}
+                aria-hidden
+                className={`shrink-0 transition-transform duration-[260ms] ease-[var(--ease-out-expo)] ${open ? 'rotate-180' : ''}`}
+              />
+            </button>
           )}
-        </span>
-      </span>
-      <span className={`font-display text-amount-m tabular-nums ${cls}`}>{formatMoney(amount, b.currency)}</span>
-    </>
-  )
-  const rowCls = 'flex min-w-0 flex-1 items-center gap-3 text-left'
-  return expandable ? (
-    <button type="button" aria-expanded={open} aria-controls={panelId} onClick={onToggle} className={`hover-row ${rowCls}`}>
-      {body}
-    </button>
-  ) : (
-    <div className={rowCls}>{body}</div>
+        </div>
+        {children}
+      </div>
+    </div>
   )
 }
 
@@ -163,10 +171,9 @@ function NudgeRow({ d, b, motion }: { d: Debt; b: Balances; motion: ReturnType<t
   const pair = usePair(b, uid)
   return (
     <li className={`px-4 py-3 ${motion.className ?? ''}`} style={motion.style}>
-      <div className="flex items-center gap-3">
-        <Person b={b} user={d.from_user} label="owes you" tone="owed" amount={d.amount} panelId={pair.panelId} open={pair.open} onToggle={pair.toggle} />
+      <Person b={b} user={d.from_user} label="owes you" tone="owed" amount={d.amount} panelId={pair.panelId} open={pair.open} onToggle={pair.toggle}>
         {d.nudge_retry_after_seconds ? (
-          <span className="px-3.5 text-center font-display text-amount-s text-brand-text max-[419px]:px-0 max-[379px]:max-w-16">
+          <span className="shrink-0 whitespace-nowrap font-display text-amount-s text-brand-text">
             {nudgedLabel(d.nudge_retry_after_seconds)}
           </span>
         ) : (
@@ -183,10 +190,10 @@ function NudgeRow({ d, b, motion }: { d: Debt; b: Balances; motion: ReturnType<t
             }
             className={`${ACTION} disabled:opacity-55`}
           >
-            <BellIcon aria-hidden className="size-[18px]" /> <span className="max-[379px]:hidden">Nudge</span>
+            <BellIcon aria-hidden className="size-[18px] max-[379px]:hidden" /> Nudge
           </button>
         )}
-      </div>
+      </Person>
       {pair.panel}
       {error && (
         <p role="alert" className="mt-1 pl-[52px] text-footnote text-owe">
@@ -202,16 +209,15 @@ function OweRow({ d, b, motion }: { d: Debt; b: Balances; motion: ReturnType<typ
   const pair = usePair(b, d.to_user.id)
   return (
     <li className={`px-4 py-3 ${motion.className ?? ''}`} style={motion.style}>
-      <div className="flex items-center gap-3">
-        <Person b={b} user={d.to_user} label="you owe" tone="owe" amount={d.amount} panelId={pair.panelId} open={pair.open} onToggle={pair.toggle} />
+      <Person b={b} user={d.to_user} label="you owe" tone="owe" amount={d.amount} panelId={pair.panelId} open={pair.open} onToggle={pair.toggle}>
         <Link
           href={`/groups/${b.group_id}/settle?to=${d.to_user.id}${b.simplified ? '' : '&view=all'}`}
           aria-label={`Settle up with ${d.to_user.display_name}`}
           className={ACTION}
         >
-          <HandMoneyIcon aria-hidden className="size-[18px]" /> <span className="max-[379px]:hidden">Settle up</span>
+          <HandMoneyIcon aria-hidden className="size-[18px] max-[379px]:hidden" /> Settle up
         </Link>
-      </div>
+      </Person>
       {pair.panel}
     </li>
   )
@@ -288,19 +294,14 @@ function Debts({ b, meId, animate }: { b: Balances; meId: number; animate: boole
                 return (
                   <li
                     key={`${d.from_user.id}-${d.to_user.id}`}
-                    className={`flex items-center gap-3 px-4 py-3 ${m.className ?? ''}`}
+                    className={`flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 ${m.className ?? ''}`}
                     style={m.style}
                   >
                     <Avatar name={d.from_user.display_name} id={d.from_user.id} round />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-body font-medium">
-                        {d.from_user.display_name} → {d.to_user.display_name}
-                      </p>
-                      <p className="text-footnote text-subtitle">
-                        {d.from_user.display_name} owes {d.to_user.display_name}
-                      </p>
-                    </div>
-                    <span className="font-display text-amount-m tabular-nums text-subtitle">
+                    <p className="min-w-0 flex-[1_1_8rem] text-body font-medium wrap-anywhere">
+                      {d.from_user.display_name} owes {d.to_user.display_name}
+                    </p>
+                    <span className="ml-auto whitespace-nowrap font-display text-amount-m tabular-nums text-subtitle">
                       {formatMoney(d.amount, b.currency)}
                     </span>
                   </li>
