@@ -527,9 +527,9 @@ for (const theme of ['light', 'dark'] as const) {
         my: { total_paid: '0.00', total_share: '10.00', net_balance: '-10.00', payments_sent: '0.00', payments_received: '0.00' },
       })
       const app = await openApp(page, { path: '/groups/12/balances', theme, api: api() })
-      await expect(page.getByRole('radio', { name: 'All debts' })).toBeVisible()
       app.setApi('GET /api/groups/12/balances?simplified=false', RAW)
-      await page.getByRole('radio', { name: 'All debts' }).click()
+      await page.getByRole('button', { name: 'Change it here' }).click()
+      await page.getByRole('dialog').getByText('All debts', { exact: true }).click()
       await page.getByRole('link', { name: /^Settle up with/ }).click()
       await expect(page).toHaveURL(/\/settle\?to=\d+&view=all$/)
       await expect(page.getByRole('textbox', { name: 'Amount' })).toHaveValue('10.00')

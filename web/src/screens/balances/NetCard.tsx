@@ -1,58 +1,78 @@
+import { AltArrowDownIcon } from '@solar-icons/react/linear'
 import { Card } from '../../components/Card'
-import { type Balances, netHeadline, netLines, paybackSplit, signedMoney } from '../../lib/balances'
-import { moneyTone } from '../../lib/money'
-import { rise, useCountUp } from '../../lib/motion'
+import { type Balances, netLines, netTitle, paybackSplit, signedMoney } from '../../lib/balances'
+import { formatMoney, moneyTone } from '../../lib/money'
+import { useCountUp } from '../../lib/motion'
 
 const TONE = { owed: 'text-owed', owe: 'text-owe', settled: 'text-hint' } as const
 
-/** Net card: the signed net, the lines that make it up, and how much of what I paid comes back. */
-export function NetCard({ b, animate }: { b: Balances; animate: boolean }) {
+/** The page title: the group, then what I get back or owe, counting up. "All square" has no amount. */
+export function NetTitle({ b }: { b: Balances }) {
   const net = b.my.net_balance
   const shown = useCountUp(net)
-  const tone = TONE[moneyTone(net)]
+  const title = netTitle(net)
+  const square = title === 'All square'
+  return (
+    <div className="px-1 wrap-anywhere">
+      <p className="text-callout text-subtitle">{b.group_name}</p>
+      {/* The label holds the final amount, so the count isn't read out. */}
+      <h1 aria-label={square ? title : `${title} ${formatMoney(net, b.currency)}`} className="font-display text-h1">
+        <span aria-hidden>
+          {title}
+          {!square && (
+            <>
+              {' '}
+              <span className={`whitespace-nowrap tabular-nums ${TONE[moneyTone(net)]}`}>
+                {formatMoney(shown, b.currency)}
+              </span>
+            </>
+          )}
+        </span>
+      </h1>
+    </div>
+  )
+}
+
+/** The lines that make up my net, and how much of what I paid comes back. Folded away until asked for. */
+export function NetWorking({ b }: { b: Balances }) {
+  const net = b.my.net_balance
   const split = paybackSplit(b.my)
   return (
-    <Card className={`${animate ? 'animate-rise' : ''}`}>
-      <div className="p-4">
-        <h2 className="text-callout text-subtitle">
-          {b.group_name} · {netHeadline(net)}
-        </h2>
-        <p
-          role="img"
-          aria-label={signedMoney(net, b.currency)}
-          className={`mt-1 font-display text-h1 tabular-nums ${tone}`}
-        >
-          <span>{signedMoney(shown, b.currency)}</span>
-        </p>
-        <dl className="mt-3 flex flex-col gap-1.5">
-          {[...netLines(b.my, b.currency), { key: 'net', label: 'Net', amount: net }].map((l, i) => {
-            const r = rise(animate, 160 + i * 60)
-            return (
-              <div key={l.key} className={`flex justify-between text-callout ${r.className ?? ''}`} style={r.style}>
+    <Card>
+      <details className="group">
+        <summary className="hover-row flex h-11 cursor-pointer list-none items-center justify-between px-4 text-callout -outline-offset-2 [&::-webkit-details-marker]:hidden">
+          How this is worked out
+          <AltArrowDownIcon
+            size={18}
+            aria-hidden
+            className="shrink-0 text-subtitle transition-transform duration-[260ms] ease-[var(--ease-out-expo)] group-open:rotate-180"
+          />
+        </summary>
+        <div className="px-4 pb-4">
+          <dl className="flex flex-col gap-1.5">
+            {[...netLines(b.my, b.currency), { key: 'net', label: 'Net', amount: net }].map((l) => (
+              <div
+                key={l.key}
+                className={`flex justify-between text-callout ${l.key === 'net' ? 'border-t border-separator pt-1.5 font-semibold' : ''}`}
+              >
                 <dt className="text-subtitle">{l.label}</dt>
                 <dd className="font-display tabular-nums">{signedMoney(l.amount, b.currency)}</dd>
               </div>
-            )
-          })}
-        </dl>
-        {split && (
-          <>
-            <div aria-hidden className="mt-3 flex h-2 gap-0.5 overflow-hidden rounded-full">
-              <span
-                className={`origin-left bg-hint/40 ${animate ? 'animate-grow-x' : ''}`}
-                style={{ width: `${split.sharePct}%` }}
-              />
-              <span
-                className={`origin-left bg-owed ${animate ? 'animate-grow-x' : ''}`}
-                style={{ width: `${split.backPct}%`, ...(animate ? { animationDelay: '140ms' } : {}) }}
-              />
-            </div>
-            <p className="mt-1.5 text-footnote text-subtitle">
-              Your share {split.sharePct}% of what you paid · {split.backPct}% comes back
-            </p>
-          </>
-        )}
-      </div>
+            ))}
+          </dl>
+          {split && (
+            <>
+              <div aria-hidden className="mt-3 flex h-2 gap-0.5 overflow-hidden rounded-full">
+                <span className="bg-hint/40" style={{ width: `${split.sharePct}%` }} />
+                <span className="bg-owed" style={{ width: `${split.backPct}%` }} />
+              </div>
+              <p className="mt-1.5 text-footnote text-subtitle">
+                Your share {split.sharePct}% of what you paid · {split.backPct}% comes back
+              </p>
+            </>
+          )}
+        </div>
+      </details>
     </Card>
   )
 }

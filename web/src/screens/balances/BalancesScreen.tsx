@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { AltArrowDownIcon, BellIcon, InfoCircleIcon } from '@solar-icons/react/linear'
+import { AltArrowDownIcon, BellIcon } from '@solar-icons/react/linear'
 import { HandMoneyIcon } from '@solar-icons/react/bold-duotone'
 import { Link, useLocation, useParams } from 'wouter'
 import { Avatar } from '../../components/Avatar'
@@ -9,16 +9,16 @@ import { NotFoundView } from '../../components/NotFoundView'
 import { QueryErrorView } from '../../components/QueryErrorView'
 import { Screen } from '../../components/Screen'
 import { SectionHeader } from '../../components/SectionHeader'
-import { Segmented } from '../../components/Segmented'
 import { ApiError } from '../../lib/api'
-import { type Balances, type Debt, bannerText, countLabel, nudgedLabel, simplifyHint, splitDebts } from '../../lib/balances'
+import { type Balances, type Debt, countLabel, nudgedLabel, splitDebts } from '../../lib/balances'
 import { formatMoney } from '../../lib/money'
 import { rise } from '../../lib/motion'
 import { isNotFound, loadError } from '../../lib/notFound'
 import { haptic, useBackButton, useMainButton } from '../../lib/telegram'
 import { useMe } from '../home/queries'
 import { CategoryDonut } from './CategoryDonut'
-import { NetCard } from './NetCard'
+import { DebtView } from './DebtView'
+import { NetTitle, NetWorking } from './NetCard'
 import { PairBreakdown, PairPanel } from './PairBreakdown'
 import { useBalances, useNudge, usePairBreakdown } from './queries'
 
@@ -58,20 +58,18 @@ export function BalancesScreen() {
   return (
     <Screen>
       <div className="flex flex-col gap-4">
-        <Segmented
-          label="Debt view"
-          value={b.simplified ? 'simplified' : 'all'}
-          onChange={(v) => {
+        {/* DebtView keeps its place in both states, so a switch between them doesn't remount it and lose focus. */}
+        {settled ? <AllSettled groupName={b.group_name} /> : <NetTitle b={b} />}
+        <DebtView
+          b={b}
+          loading={q.isPlaceholderData}
+          onChange={(simplified) => {
             haptic.selection()
             setAnimate(false)
-            setView(v === 'simplified')
+            setView(simplified)
           }}
-          options={[
-            { value: 'simplified', label: 'Simplified' },
-            { value: 'all', label: 'All debts' },
-          ]}
         />
-        {settled ? <AllSettled groupName={b.group_name} /> : <Debts b={b} meId={me.data.id} animate={animate} />}
+        {!settled && <Debts b={b} meId={me.data.id} animate={animate} />}
         <CategoryDonut b={b} animate={animate} />
       </div>
     </Screen>
@@ -227,57 +225,49 @@ function Debts({ b, meId, animate }: { b: Balances; meId: number; animate: boole
   const { toMe, fromMe, others, toMeTotal, fromMeTotal } = splitDebts(b, meId)
   // Debt rows rise in one after another, continuing across the three lists.
   let n = 0
-  const next = () => rise(animate, 260 + 50 * n++)
+  const next = () => rise(animate, 40 * Math.min(n++, 5))
 
   return (
     <>
-      <NetCard b={b} animate={animate} />
-
-      <p
-        role="note"
-        className={`flex items-center gap-2.5 rounded-[14px] px-3.5 py-3 text-callout font-normal ${
-          b.simplified ? 'bg-brand-tint text-brand-text' : 'bg-sunken text-subtitle'
-        }`}
-      >
-        <InfoCircleIcon aria-hidden className="size-5 shrink-0" />
-        {bannerText(b)}
-      </p>
-
       {b.conversion_warnings.length > 0 && (
         <p className="px-1 text-footnote text-subtitle">
           Couldn’t get rates for {b.conversion_warnings.join(', ')}. Those amounts may be off.
         </p>
       )}
 
-      {toMe.length > 0 && (
+      {fromMe.length > 0 && (
         <section>
           <div className="flex items-baseline justify-between px-1">
-            <SectionHeader>You get back</SectionHeader>
-            <span data-testid="to-me-total" className="text-callout text-brand-text">
-              {formatMoney(toMeTotal, b.currency)}
-            </span>
+            <SectionHeader>You owe</SectionHeader>
+            {fromMe.length > 1 && (
+              <span className="text-callout text-brand-text">{formatMoney(fromMeTotal, b.currency)}</span>
+            )}
           </div>
           <Card>
             <ul className="divide-y divide-separator">
-              {/* key includes the view, so row errors reset when the view toggles */}
-              {toMe.map((d) => (
-                <NudgeRow key={`${b.simplified}-${d.from_user.id}`} d={d} b={b} motion={next()} />
+              {fromMe.map((d) => (
+                <OweRow key={`${b.simplified}-${d.to_user.id}`} d={d} b={b} motion={next()} />
               ))}
             </ul>
           </Card>
         </section>
       )}
 
-      {fromMe.length > 0 && (
+      {toMe.length > 0 && (
         <section>
           <div className="flex items-baseline justify-between px-1">
-            <SectionHeader>You owe</SectionHeader>
-            <span className="text-callout text-brand-text">{formatMoney(fromMeTotal, b.currency)}</span>
+            <SectionHeader>Owes you</SectionHeader>
+            {toMe.length > 1 && (
+              <span data-testid="to-me-total" className="text-callout text-brand-text">
+                {formatMoney(toMeTotal, b.currency)}
+              </span>
+            )}
           </div>
           <Card>
             <ul className="divide-y divide-separator">
-              {fromMe.map((d) => (
-                <OweRow key={`${b.simplified}-${d.to_user.id}`} d={d} b={b} motion={next()} />
+              {/* key includes the view, so row errors reset when the view toggles */}
+              {toMe.map((d) => (
+                <NudgeRow key={`${b.simplified}-${d.from_user.id}`} d={d} b={b} motion={next()} />
               ))}
             </ul>
           </Card>
@@ -312,9 +302,7 @@ function Debts({ b, meId, animate }: { b: Balances; meId: number; animate: boole
         </section>
       )}
 
-      {!b.simplified && b.simplified_count < b.debts.length && (
-        <p className="px-1 text-footnote text-subtitle">{simplifyHint(b.simplified_count)}</p>
-      )}
+      <NetWorking b={b} />
     </>
   )
 }

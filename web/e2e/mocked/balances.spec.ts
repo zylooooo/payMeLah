@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test'
 import { expect, openApp, test } from '../support/test'
 import { compareShot, expectToneColours, mangoOnWhite } from '../support/theme'
 import {
@@ -29,6 +30,173 @@ const api = (o: Record<string, unknown> = {}) => ({
   ...o,
 })
 const row = (page: import('@playwright/test').Page, name: string) => page.getByRole('listitem').filter({ hasText: name })
+const changeView = (page: Page) => page.getByRole('button', { name: 'Change it here' })
+const viewSheet = (page: Page) => page.getByRole('dialog', { name: 'How debts are shown' })
+/** A tap on an option's row; the radio itself is hidden under it. */
+const tapOption = (page: Page, name: 'Simplified' | 'All debts') =>
+  viewSheet(page).locator('label').getByText(name, { exact: true }).click()
+async function pickView(page: Page, name: 'Simplified' | 'All debts') {
+  await changeView(page).click()
+  await tapOption(page, name)
+  await expect(viewSheet(page)).toHaveCount(0)
+}
+const heading = (page: Page, name: string) => page.getByRole('heading', { name, exact: true })
+const section = (page: Page, name: string) => page.locator('section').filter({ has: heading(page, name) })
+const openWorking = (page: Page) => page.getByText('How this is worked out').click()
+/** Counts balances requests from now on. */
+function countBalanceGets(page: Page) {
+  const seen: string[] = []
+  page.on('request', (r) => {
+    if (r.method() === 'GET' && /\/api\/groups\/12\/balances(\?.*)?$/.test(r.url())) seen.push(r.url())
+  })
+  return seen
+}
+
+test('people come before the working', async ({ page }) => {
+  const both = {
+    ...SIMPLIFIED,
+    debts: [debt(ASH, WEN, '5.00'), debt(MEI, ASH, '30.00'), debt(PRIYA, JUN, '4.00')],
+    categories: [{ category: 'transport', total: '60.00', my_share: '12.00' }],
+  }
+  await openApp(page, { path: '/groups/12/balances', api: api({ 'GET /api/groups/12/balances': both }) })
+  const title = page.getByRole('heading', { level: 1, name: 'You get back S$126.40', exact: true })
+  await expect(title).toHaveText('You get back S$126.40') // after the count-up, and no "+"
+  const order = [
+    page.getByText('Bali Trip', { exact: true }),
+    title,
+    page.getByText('Showing simplified debts.'),
+    heading(page, 'You owe'),
+    heading(page, 'Owes you'),
+    heading(page, 'Between others'),
+    page.getByText('How this is worked out'),
+    heading(page, 'Where it went'),
+  ]
+  const tops: number[] = []
+  for (const el of order) tops.push((await el.boundingBox())!.y)
+  expect(tops).toEqual([...tops].sort((a, b) => a - b))
+
+  await expect(page.getByText('You paid', { exact: true })).toBeHidden()
+  await openWorking(page)
+  await expect(page.getByText('You paid', { exact: true })).toBeVisible()
+  await expect(page.getByRole('term').filter({ hasText: /^Net$/ })).toBeVisible()
+  await expect(page.getByText('Your share 37% of what you paid · 63% comes back')).toBeVisible()
+  await expect(page.getByRole('radio', { name: 'Simplified' })).toHaveCount(0)
+})
+
+test('a section total shows only for more than one person', async ({ page }) => {
+  const one = { ...SIMPLIFIED, debts: [debt(ASH, WEN, '5.00'), debt(MEI, ASH, '30.00')] }
+  const app = await openApp(page, { path: '/groups/12/balances', api: api({ 'GET /api/groups/12/balances': one }) })
+  await expect(section(page, 'Owes you').getByRole('listitem')).toHaveCount(1)
+  await expect(page.getByTestId('to-me-total')).toHaveCount(0)
+  await expect(section(page, 'You owe').getByText('S$5.00', { exact: true })).toHaveCount(1) // the row only
+
+  app.setApi('GET /api/groups/12/balances', {
+    ...SIMPLIFIED,
+    debts: [debt(ASH, WEN, '5.00'), debt(ASH, KAI, '3.00'), debt(MEI, ASH, '30.00'), debt(JUN, ASH, '12.00')],
+  })
+  await page.reload()
+  await expect(page.getByTestId('to-me-total')).toHaveText('S$42.00')
+  await expect(section(page, 'You owe').getByText('S$8.00', { exact: true })).toBeVisible()
+})
+
+test('Change it here switches the view', async ({ page }) => {
+  const app = await openApp(page, { path: '/groups/12/balances', api: api() })
+  app.setApi('GET /api/groups/12/balances?simplified=false', ALL_DEBTS)
+  await expect(page.getByText('Showing simplified debts.')).toBeVisible()
+  const gets = countBalanceGets(page)
+
+  await changeView(page).click()
+  await expect(viewSheet(page).getByRole('radio', { name: 'Simplified' })).toBeChecked()
+  // The option already chosen just closes the sheet.
+  await tapOption(page, 'Simplified')
+  await expect(viewSheet(page)).toHaveCount(0)
+  await expect(changeView(page)).toBeFocused()
+  expect(gets).toEqual([])
+
+  await pickView(page, 'All debts')
+  await expect(page.getByText('Showing all debts.')).toBeVisible()
+  await expect(changeView(page)).toBeFocused()
+  expect(gets).toHaveLength(1)
+  expect(gets[0]).toMatch(/\?simplified=false$/)
+})
+
+test('a slow switch says it is loading', async ({ page }) => {
+  await openApp(page, { path: '/groups/12/balances', api: api() })
+  await expect(page.getByText('Showing simplified debts.')).toBeVisible()
+  let release!: () => void
+  const gate = new Promise<void>((r) => (release = r))
+  await page.route(/\/balances\?simplified=false$/, async (route) => {
+    await gate
+    return route.fulfill({ json: ALL_DEBTS })
+  })
+  await pickView(page, 'All debts')
+  await expect(page.getByText('Loading all debts…')).toBeVisible()
+  await expect(row(page, 'Jun Wei').getByText('S$42.40', { exact: true })).toBeVisible() // the old view's rows
+  await expect(page.getByRole('heading', { name: 'Between others' })).toHaveCount(0)
+  await expect(changeView(page)).toHaveAttribute('aria-disabled', 'true')
+  await expect(changeView(page)).toBeFocused()
+  await changeView(page).click({ force: true })
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+
+  release()
+  await expect(page.getByText('Showing all debts.')).toBeVisible()
+  await expect(row(page, 'Jun Wei').first().getByText('S$54.40', { exact: true })).toBeVisible()
+  await expect(changeView(page)).toHaveAttribute('aria-disabled', 'false')
+  await expect(changeView(page)).toBeFocused()
+})
+
+test('Back closes the view sheet, not the screen', async ({ page }) => {
+  await openApp(page, { path: '/groups/12/balances', api: api() })
+  await changeView(page).click()
+  await expect(viewSheet(page)).toBeVisible()
+  // The sheet covers the mock header, so press the stand-in Back with a synthetic click.
+  await page.getByTestId('back-button').dispatchEvent('click')
+  await expect(viewSheet(page)).toHaveCount(0)
+  await expect(page).toHaveURL(/\/groups\/12\/balances$/)
+  await expect(changeView(page)).toBeFocused()
+})
+
+test('all square in simplified can still show all debts', async ({ page }) => {
+  const square = balances({ members: [memberBalance(ASH, '0.00'), memberBalance(MEI, '0.00'), memberBalance(WEN, '0.00')] })
+  const app = await openApp(page, { path: '/groups/12/balances', api: api({ 'GET /api/groups/12/balances': square }) })
+  app.setApi('GET /api/groups/12/balances?simplified=false', {
+    ...square,
+    simplified: false,
+    debts: [debt(ASH, MEI, '5.00'), debt(MEI, WEN, '5.00'), debt(WEN, ASH, '5.00')],
+  })
+  await expect(heading(page, 'Steady lah, all square!')).toBeVisible()
+  await pickView(page, 'All debts')
+  await expect(page.getByRole('heading', { level: 1, name: 'All square', exact: true })).toHaveText('All square')
+  await expect(page.getByRole('listitem')).toHaveCount(3)
+  await expect(changeView(page)).toBeFocused() // the line stayed put while the page around it changed
+})
+
+test('a missing exchange rate is still mentioned', async ({ page }) => {
+  const missing = { ...SIMPLIFIED, conversion_warnings: ['IDR'] }
+  await openApp(page, { path: '/groups/12/balances', api: api({ 'GET /api/groups/12/balances': missing }) })
+  await expect(page.getByText('Couldn’t get rates for IDR. Those amounts may be off.')).toBeVisible()
+})
+
+for (const [sign, label] of [['', 'You get back'], ['-', 'You owe']] as const)
+  test(`the title is not cut at 320px (${label})`, async ({ page }) => {
+    const groupName = 'A'.repeat(40)
+    const big = {
+      ...SIMPLIFIED,
+      group_name: groupName,
+      my: { ...SIMPLIFIED.my, net_balance: `${sign}1000000000.00` },
+    }
+    await page.setViewportSize({ width: 320, height: 844 })
+    await openApp(page, { path: '/groups/12/balances', api: api({ 'GET /api/groups/12/balances': big }) })
+    const title = page.getByRole('heading', { level: 1, name: `${label} S$1,000,000,000.00`, exact: true })
+    await expect(title).toHaveText(`${label} S$1,000,000,000.00`)
+    await page.evaluate(() => document.fonts.ready)
+    for (const el of [page.getByText(groupName, { exact: true }), title.getByText('S$1,000,000,000.00', { exact: true })]) {
+      const box = await textBox(el)
+      expect(box.x).toBeGreaterThanOrEqual(0)
+      expect(box.x + box.width).toBeLessThanOrEqual(320)
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  })
 
 test('the largest group total fits inside the donut', async ({ page }) => {
   const categories = [{ category: 'transport', total: '1000000000.00', my_share: '12.00' }]
@@ -66,8 +234,8 @@ for (const width of [390, 320])
       const app = await openApp(page, { path: '/groups/12/balances', api: api({ 'GET /api/groups/12/balances': simplified }) })
       app.setApi('GET /api/groups/12/balances?simplified=false', { ...simplified, simplified: false })
       const rows = page.getByRole('listitem').filter({ hasText: name })
-      for (const view of ['Simplified', 'All debts']) {
-        await page.getByRole('radio', { name: view }).click()
+      for (const view of ['Simplified', 'All debts'] as const) {
+        await pickView(page, view)
         await expect(rows).toHaveCount(4)
         if (view === 'All debts') await expect(page.getByRole('button', { name: /^See bills with/ })).toHaveCount(3)
         await page.evaluate(() => document.fonts.ready)
@@ -125,16 +293,16 @@ for (const theme of ['light', 'dark'] as const) {
   test.describe(`Balances (${theme})`, () => {
     test('simplified view (11)', async ({ page }) => {
       await openApp(page, { path: '/groups/12/balances', theme, api: api() })
-      await expect(page.getByRole('radio', { name: 'Simplified' })).toHaveAttribute('aria-checked', 'true')
-      await expect(page.getByText('Fewest payments, same totals. On because this group simplifies debts.')).toBeVisible()
-      await expect(page.getByText('You get back', { exact: true })).toBeVisible()
+      await expect(page.getByText('Showing simplified debts.')).toBeVisible()
+      await expect(heading(page, 'Owes you')).toBeVisible()
       await expect(page.getByTestId('to-me-total')).toHaveText('S$126.40')
       await expect(row(page, 'Mei Ling').getByText('S$30.00', { exact: true })).toHaveCSS('color', TONE_RGB.owed[theme])
       await expect(row(page, 'Mei Ling').getByRole('button', { name: 'Nudge Mei Ling' })).toBeVisible()
       await expect(row(page, 'Jun Wei').getByText('Nudged · 18h')).toBeVisible()
       await expect(row(page, 'Jun Wei').getByRole('button')).toHaveCount(0)
-      await expect(page.getByRole('heading', { name: 'Bali Trip · you get back' })).toBeVisible()
-      await expect(page.getByRole('img', { name: '+S$126.40' })).toHaveCSS('color', TONE_RGB.owed[theme])
+      const title = page.getByRole('heading', { level: 1, name: 'You get back S$126.40', exact: true })
+      await expect(title.getByText('S$126.40', { exact: true })).toHaveCSS('color', TONE_RGB.owed[theme])
+      await openWorking(page)
       const dl = page.locator('dl')
       await expect(dl.locator('div').filter({ has: page.getByRole('term').filter({ hasText: 'Your share of bills' }) }).getByRole('definition'))
         .toHaveText('−S$73.60')
@@ -155,17 +323,20 @@ for (const theme of ['light', 'dark'] as const) {
 
     test('all debts view (12)', async ({ page }) => {
       const app = await openApp(page, { path: '/groups/12/balances', theme, api: api() })
-      await expect(page.getByRole('radio', { name: 'All debts' })).toBeVisible()
       app.setApi('GET /api/groups/12/balances?simplified=false', ALL_DEBTS)
-      const req = page.waitForRequest((r) => r.url().endsWith('/api/groups/12/balances?simplified=false'))
-      await page.getByRole('radio', { name: 'All debts' }).click()
-      await req
-      await expect(page.getByText('Every debt as recorded, before simplifying. Totals are the same.')).toBeVisible()
+      await pickView(page, 'All debts')
+      await expect(page.getByText('Showing all debts.')).toBeVisible()
       await expect(page.getByText('Between others', { exact: true })).toBeVisible()
       await expect(row(page, 'Priya owes Jun Wei')).toContainText('S$12.00')
-      await expect(page.getByText('Simplifying would cut this to 4 payments.')).toBeVisible()
       await expect(page.getByText('Everyone’s net')).toHaveCount(0)
       await page.screenshot({ path: `test-results/12-all-debts-${theme}.png`, fullPage: true })
+      // Ends with the sheet open, so axe checks it too.
+      await changeView(page).click()
+      await expect(viewSheet(page).getByRole('radio', { name: 'All debts' })).toBeChecked()
+      await expect(viewSheet(page).getByRole('radio', { name: 'All debts' }))
+        .toHaveAccessibleDescription('Every debt as recorded. You can open the bills behind each one.')
+      await expect(viewSheet(page).getByRole('radio', { name: 'Simplified' }))
+        .toHaveAccessibleDescription('Fewest payments, same totals. Simplifying would cut this to 4 payments.')
     })
 
     const item = (id: number, amount: string, o: Record<string, unknown> = {}) =>
@@ -179,10 +350,9 @@ for (const theme of ['light', 'dark'] as const) {
     }
     const allDebtsApp = async (page: import('@playwright/test').Page, theme: 'light' | 'dark', pair: unknown) => {
       const app = await openApp(page, { path: '/groups/12/balances', theme, api: api() })
-      await expect(page.getByRole('radio', { name: 'All debts' })).toBeVisible()
       app.setApi('GET /api/groups/12/balances?simplified=false', ALL_DEBTS)
       app.setApi('GET /api/groups/12/balances/with/1002', pair)
-      await page.getByRole('radio', { name: 'All debts' }).click()
+      await pickView(page, 'All debts')
       return page.getByRole('button', { name: /Mei Ling/, expanded: false })
     }
 
@@ -308,7 +478,7 @@ for (const theme of ['light', 'dark'] as const) {
 
     test('category donut: hidden with no categories', async ({ page }) => {
       await openApp(page, { path: '/groups/12/balances', theme, api: withCats([]) })
-      await expect(page.getByRole('radio', { name: 'Simplified' })).toBeVisible()
+      await expect(changeView(page)).toBeVisible()
       await expect(page.getByRole('radiogroup', { name: 'Breakdown' })).toHaveCount(0)
     })
 
@@ -326,8 +496,10 @@ for (const theme of ['light', 'dark'] as const) {
         my: { total_paid: '0.00', total_share: '12.00', net_balance: '-12.00', payments_sent: '0.00', payments_received: '0.00' },
       })
       await openApp(page, { path: '/groups/12/balances', theme, api: api({ 'GET /api/groups/12/balances': owe }) })
-      await expect(page.getByRole('heading', { name: /· you owe$/ })).toBeVisible()
-      await expect(page.getByRole('img', { name: '−S$12.00' })).toHaveCSS('color', TONE_RGB.owe[theme])
+      const title = page.getByRole('heading', { level: 1, name: 'You owe S$12.00', exact: true })
+      await expect(title.getByText('S$12.00', { exact: true })).toHaveCSS('color', TONE_RGB.owe[theme])
+      await openWorking(page)
+      await expect(page.getByRole('term').filter({ hasText: /^Net$/ })).toBeVisible()
       await expect(page.getByText('of what you paid')).toHaveCount(0)
       await expectToneColours(page, theme, ['owe'])
     })
@@ -339,7 +511,9 @@ for (const theme of ['light', 'dark'] as const) {
         my: { total_paid: '10.00', total_share: '10.00', net_balance: '0.00', payments_sent: '0.00', payments_received: '0.00' },
       })
       await openApp(page, { path: '/groups/12/balances', theme, api: api({ 'GET /api/groups/12/balances': sq }) })
-      await expect(page.getByRole('heading', { name: 'Bali Trip · all square' })).toBeVisible()
+      await expect(page.getByRole('heading', { level: 1, name: 'All square', exact: true })).toHaveText('All square')
+      await openWorking(page)
+      await expect(page.getByRole('term').filter({ hasText: /^Net$/ })).toBeVisible()
       await expect(page.getByText('of what you paid')).toHaveCount(0)
     })
 
@@ -358,7 +532,7 @@ for (const theme of ['light', 'dark'] as const) {
     test('I owe someone: Settle up is prefilled', async ({ page }) => {
       const owe = balances({ members: [memberBalance(ASH, '-18.20'), memberBalance(WEN, '18.20')], debts: [debt(ASH, WEN, '18.20')] })
       await openApp(page, { path: '/groups/12/balances', theme, api: api({ 'GET /api/groups/12/balances': owe }) })
-      await expect(page.getByText('You owe', { exact: true })).toBeVisible()
+      await expect(heading(page, 'You owe')).toBeVisible()
       await expect(row(page, 'Wen').getByText('S$18.20', { exact: true })).toHaveCSS('color', TONE_RGB.owe[theme])
       // Task 11 builds the settle screen; here we only pin the prefill link.
       await expect(row(page, 'Wen').getByRole('link', { name: 'Settle up with Wen' })).toHaveAttribute(

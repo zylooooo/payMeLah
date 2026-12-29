@@ -40,9 +40,9 @@ export function netLines(my: Balances['my'], currency: string): NetLine[] {
   return lines.filter(([, , c]) => c !== 0).map(([key, label, c]) => ({ key, label, amount: fromCents(c) }))
 }
 
-export function netHeadline(net: string): 'you get back' | 'you owe' | 'all square' {
+export function netTitle(net: string): 'You get back' | 'You owe' | 'All square' {
   const c = centsOf(net)
-  return c > 0 ? 'you get back' : c < 0 ? 'you owe' : 'all square'
+  return c > 0 ? 'You get back' : c < 0 ? 'You owe' : 'All square'
 }
 
 /** Of what I paid, how much was my own share and how much comes back. Null unless someone owes me. */
@@ -96,15 +96,21 @@ export function countLabel(items: Schemas['PairItem'][]): string {
 
 export const nudgedLabel = (seconds: number) => `Nudged · ${Math.ceil(seconds / 3600)}h`
 
-export function bannerText(b: Balances): string {
-  if (!b.simplified) return 'Every debt as recorded, before simplifying. Totals are the same.'
-  if (!b.default_simplified) return 'Fewest payments, same totals.'
-  return b.group_simplifies
-    ? 'Fewest payments, same totals. On because this group simplifies debts.'
-    : 'Fewest payments, same totals. On because you prefer simplified debts.'
+/** What the two debt views mean, for the "How debts are shown" sheet. `b` is the view on screen. */
+export function viewCopy(b: Balances): { simplified: string; all: string } {
+  const n = b.simplified_count
+  const why = b.simplified
+    ? b.default_simplified
+      ? ` On because ${b.group_simplifies ? 'this group simplifies' : 'you prefer simplified'} debts.`
+      : ''
+    : n < b.debts.length
+      ? ` Simplifying would cut this to ${n} payment${n === 1 ? '' : 's'}.`
+      : ''
+  return {
+    simplified: `Fewest payments, same totals.${why}`,
+    all: 'Every debt as recorded. You can open the bills behind each one.',
+  }
 }
-
-export const simplifyHint = (n: number) => `Simplifying would cut this to ${n} payment${n === 1 ? '' : 's'}.`
 
 export function paymentTitle(p: Payment, meId: number): string {
   if (p.from_user.id === meId) return `You paid ${p.to_user.display_name}`

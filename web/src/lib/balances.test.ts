@@ -1,6 +1,6 @@
 import {
-  amountHint, bannerText, countLabel, donutSlices, mergeFeed, netHeadline, netLines, nudgedLabel, paybackSplit,
-  paymentTitle, recordedCopy, settleCandidates, settleFooter, signedMoney, simplifyHint, splitDebts,
+  amountHint, countLabel, donutSlices, mergeFeed, netLines, netTitle, nudgedLabel, paybackSplit,
+  paymentTitle, recordedCopy, settleCandidates, settleFooter, signedMoney, splitDebts, viewCopy,
   type Balances, type Payment,
 } from './balances'
 import type { Category } from './categories'
@@ -49,20 +49,24 @@ describe('balances screen (11/12)', () => {
     expect(nudgedLabel(60)).toBe('Nudged · 1h')
   })
 
-  it('explains why the view is simplified', () => {
-    expect(bannerText(b())).toBe('Fewest payments, same totals. On because this group simplifies debts.')
-    expect(bannerText(b({ group_simplifies: false }))).toBe(
+  it('describes both views, saying why simplified is on', () => {
+    expect(viewCopy(b())).toEqual({
+      simplified: 'Fewest payments, same totals. On because this group simplifies debts.',
+      all: 'Every debt as recorded. You can open the bills behind each one.',
+    })
+    expect(viewCopy(b({ group_simplifies: false })).simplified).toBe(
       'Fewest payments, same totals. On because you prefer simplified debts.',
     )
-    expect(bannerText(b({ default_simplified: false }))).toBe('Fewest payments, same totals.')
-    expect(bannerText(b({ simplified: false }))).toBe(
-      'Every debt as recorded, before simplifying. Totals are the same.',
-    )
+    expect(viewCopy(b({ default_simplified: false })).simplified).toBe('Fewest payments, same totals.')
   })
 
-  it('pluralises the simplify hint', () => {
-    expect(simplifyHint(4)).toBe('Simplifying would cut this to 4 payments.')
-    expect(simplifyHint(1)).toBe('Simplifying would cut this to 1 payment.')
+  it('says how far simplifying would cut the debts, only while all are shown and it would', () => {
+    const debts = Array(5).fill(b().debts[0])
+    const all = (simplified_count: number) => viewCopy(b({ simplified: false, debts, simplified_count }))
+    expect(all(4).simplified).toBe('Fewest payments, same totals. Simplifying would cut this to 4 payments.')
+    expect(all(1).simplified).toBe('Fewest payments, same totals. Simplifying would cut this to 1 payment.')
+    expect(all(5).simplified).toBe('Fewest payments, same totals.')
+    expect(all(4).all).toBe('Every debt as recorded. You can open the bills behind each one.')
   })
 })
 
@@ -94,10 +98,10 @@ describe('net working (16)', () => {
     ])
   })
 
-  it('headlines the net', () => {
-    expect(netHeadline('30.00')).toBe('you get back')
-    expect(netHeadline('-0.01')).toBe('you owe')
-    expect(netHeadline('0.00')).toBe('all square')
+  it('titles the net', () => {
+    expect(netTitle('5.00')).toBe('You get back')
+    expect(netTitle('-5.00')).toBe('You owe')
+    expect(netTitle('0.00')).toBe('All square')
   })
 
   it('splits what I paid into my share and what comes back', () => {
