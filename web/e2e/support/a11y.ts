@@ -21,10 +21,9 @@ export async function a11yViolations(page: Page): Promise<string[]> {
   const all = await axe(page, [...STAND_INS, '[data-base-ui-focus-guard]']).withTags(TAGS).disableRules(['color-contrast']).analyze()
   // On Auto, hint/subtitle/destructive/link colours are the user's Telegram theme (§5.2), not ours to change.
   // A forced Appearance (data-appearance) paints them from our palette, so then they're checked too.
-  // [data-avatar]: aria-hidden initials always beside the visible full name, so decorative under 1.4.3.
   const forced = await page.evaluate(() => ['light', 'dark'].includes(document.documentElement.dataset.appearance ?? ''))
   const telegramOwned = forced ? [] : ['.text-hint', '.text-subtitle', '.text-destructive', '.text-link']
-  const contrast = await axe(page, [...STAND_INS, ...telegramOwned, '[data-avatar]'])
+  const contrast = await axe(page, [...STAND_INS, ...telegramOwned])
     .withRules(['color-contrast'])
     .analyze()
   return [...all.violations, ...contrast.violations]
