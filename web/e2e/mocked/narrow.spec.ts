@@ -134,6 +134,10 @@ async function overflows(page: Page): Promise<string[]> {
       // A truncated name squeezed to nothing has no width, so the checks below would skip it.
       if (el.matches('.truncate') && el.textContent?.trim() && el.scrollWidth > el.clientWidth && el.clientWidth < 40)
         found.add(`${name(el)} squeezed to ${el.clientWidth}px`)
+      // Text that breaks anywhere can shrink to a letter or two a line instead.
+      const own = [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim())
+      if (own && style.overflowWrap === 'anywhere' && style.display !== 'inline' && el.clientWidth < 40 && box.height > 2 * parseFloat(style.lineHeight))
+        found.add(`${name(el)} squeezed to ${el.clientWidth}px`)
       if (box.width === 0 || box.height === 0 || style.visibility === 'hidden') continue
       // An amount may not be half hidden in its field. (A typed sum, or one over the limit, scrolls.)
       if (el instanceof HTMLInputElement && el.inputMode === 'decimal' && /^[\d.,]+$/.test(el.value) && !el.ariaInvalid)
@@ -162,8 +166,8 @@ async function overflows(page: Page): Promise<string[]> {
       // Text wider than the box it is set in spills over whatever sits beside it.
       let block: HTMLElement = el
       while (getComputedStyle(block).display === 'inline' && block.parentElement) block = block.parentElement
-      const own = block.getBoundingClientRect()
-      for (const r of texts) report(`${name(el)} text past its box`, past(r, own.left, own.right))
+      const inside = block.getBoundingClientRect()
+      for (const r of texts) report(`${name(el)} text past its box`, past(r, inside.left, inside.right))
 
       const parent = el.parentElement!
       const p = getComputedStyle(parent)

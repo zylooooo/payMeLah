@@ -3,17 +3,26 @@
 let down = false
 const waiting = new Set<() => void>()
 
+let timer: ReturnType<typeof setTimeout> | undefined
+
 const start = () => {
+  clearTimeout(timer) // pressed again: wait for that one
   down = true
 }
-const end = () => {
-  down = false
-  // a task later, so the click is delivered first
-  setTimeout(() => {
-    if (down) return // pressed again: wait for that one
-    waiting.forEach((run) => run())
-    waiting.clear()
-  })
+const end = (e: Event) => {
+  clearTimeout(timer)
+  if (e.type === 'keydown') down = false // a key can't be moved from under: Tab tidies at once
+  // Tidy a task after the release, so the click is delivered first. A finger's mouse events and click
+  // follow a moment after it lifts: mousedown cancels this wait, and a scroll or long press runs it out.
+  const lifted = e.type === 'pointerup' && (e as PointerEvent).pointerType === 'touch'
+  timer = setTimeout(
+    () => {
+      down = false
+      waiting.forEach((run) => run())
+      waiting.clear()
+    },
+    lifted ? 300 : 0,
+  )
 }
 
 // A finger is down from pointerdown to pointerup, then replays as mousedown and mouseup.

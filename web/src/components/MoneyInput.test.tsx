@@ -234,6 +234,33 @@ describe('MoneyInput', () => {
       expect(input).toHaveValue('15.00')
     })
 
+    // a touch sends its mouse events and click a moment after the finger lifts
+    it('a finger lifted as the typing pause ends: asks only after its click', () => {
+      const { input } = setup()
+      vi.useFakeTimers()
+      fireEvent.change(input, { target: { value: '12,5' } })
+      fireEvent.pointerDown(document.body, { pointerType: 'touch' })
+      act(() => vi.advanceTimersByTime(900))
+      fireEvent.pointerUp(document.body, { pointerType: 'touch' })
+      act(() => vi.advanceTimersByTime(30))
+      expect(screen.queryByText('Did you mean')).toBeNull()
+      fireEvent.mouseDown(document.body)
+      fireEvent.mouseUp(document.body)
+      act(() => vi.advanceTimersByTime(0))
+      expect(screen.getByText('Did you mean')).toBeVisible()
+    })
+
+    it('a finger that only scrolled, with no click to follow, still gets the question', () => {
+      const { input } = setup()
+      vi.useFakeTimers()
+      fireEvent.change(input, { target: { value: '12,5' } })
+      fireEvent.pointerDown(document.body, { pointerType: 'touch' })
+      act(() => vi.advanceTimersByTime(900))
+      fireEvent.pointerUp(document.body, { pointerType: 'touch' })
+      act(() => vi.advanceTimersByTime(400))
+      expect(screen.getByText('Did you mean')).toBeVisible()
+    })
+
     it('leaves newer text alone when typed again before the release', () => {
       const { input } = setup()
       pressAway(input)

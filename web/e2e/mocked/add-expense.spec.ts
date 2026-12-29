@@ -189,7 +189,7 @@ test('a tap straight after an unclear amount still lands', async ({ page }) => {
   const pill = page.getByRole('button', { name: /^Calculator/ })
   await page.getByLabel('Amount').fill('12,5')
   const before = (await pill.boundingBox())!
-  // by hand: click() would re-aim if the prompt, shown as the field loses focus, moved the button
+  // by hand: click() would re-aim if the prompt moved the button
   await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2)
   await page.mouse.down()
   await page.mouse.up()
