@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { useId, useState } from 'react'
 import { useLocation, useParams, useSearch } from 'wouter'
 import { Avatar } from '../../components/Avatar'
@@ -20,6 +21,7 @@ import {
 } from '../../lib/balances'
 import { amountSize, formatMoney, parseAmountInput } from '../../lib/money'
 import { isNotFound, loadError } from '../../lib/notFound'
+import { qk } from '../../lib/queryKeys'
 import { haptic, useBackButton, useMainButton, useSecondaryButton } from '../../lib/telegram'
 import { useGuardedRun } from '../../lib/useGuardedRun'
 import { useBalances } from '../balances/queries'
@@ -41,7 +43,9 @@ export function SettleScreen() {
   const [recorded, setRecorded] = useState<Payment | null>(null)
   const run = useGuardedRun()
   const hintId = useId()
-  const q = useBalances(groupId, search.get('view') === 'all' ? false : null, valid)
+  const view = search.get('view') === 'all' ? false : null
+  const q = useBalances(groupId, view, valid)
+  const qc = useQueryClient()
   const me = useMe()
   const record = useRecordPayment(groupId)
   const undo = useUndoPayment()
@@ -82,7 +86,9 @@ export function SettleScreen() {
             text: amount ? `Record ${formatMoney(amount, currency)} payment` : 'Record payment',
             onClick: submit,
             enabled: Boolean(person && amount),
-            loading: record.isPending,
+            // While balances refetch, the prefilled debt may already be settled. Only this button waits:
+            // a failed or offline refetch frees it, as an endless lock would be a trap.
+            loading: record.isPending || q.isFetching,
           }
         : null,
   )
@@ -111,7 +117,11 @@ export function SettleScreen() {
     )
   }
   if (!q.data || !me.data) return <LoadingView />
-  if (recorded) return <PaymentRecorded payment={recorded} after={q.data} meId={me.data.id} error={undo.error?.message} />
+  if (recorded) {
+    // Still invalidated = not refetched since the payment: those balances would claim it is still owed.
+    const old = qc.getQueryState(qk.balances(groupId, view))?.isInvalidated
+    return <PaymentRecorded payment={recorded} after={old ? null : q.data} meId={me.data.id} error={undo.error?.message} />
+  }
 
   const hint = amountHint(person, direction, raw, currency)
   const pick = (c: Candidate) => {

@@ -135,10 +135,10 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
   // While saving, Back stays: the request is already sent, and leaving would lose the draft if it fails.
   const mayLeave = saving ? async () => false : changed ? mayDiscard : undefined
   useBackButton(splitStep ? basePath : parentPath, splitStep ? undefined : mayLeave)
-  // The calculator and service sheets own the screen while open: no Save button to mis-tap under them
-  // (Telegram's native Save sits outside the WebView, so the sheet can't cover it).
+  // A sheet owns the screen while open: no Save button to mis-tap under it (Telegram's native Save
+  // sits outside the WebView, so the sheet can't cover it). It also keeps sheet edits out of a running save.
   useMainButton(
-    sheet === 'calc' || sheet === 'svc'
+    sheet !== null
       ? null
       : splitStep
       ? pendingName
@@ -193,6 +193,8 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
         <p className="text-footnote text-hint">{groupName}</p>
       </header>
 
+      {/* The body was read at the tap: an edit made while it saves would be lost without a word. */}
+      <fieldset disabled={saving} className="min-w-0">
       <div className="flex flex-col items-center gap-1 py-6">
         <div className="mb-5 flex max-w-full min-w-0 items-center gap-2">
           <button
@@ -337,6 +339,7 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
         </p>
       )}
       {error && <InlineAlert className="mt-3">{error}</InlineAlert>}
+      </fieldset>
 
       <CalculatorSheet
         open={sheet === 'calc'}

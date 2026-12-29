@@ -30,10 +30,11 @@ export function useRecordPayment(groupId: number) {
           return matchPayment(page.items, body, since)
         },
       ),
-    // Awaited, so callers' onSuccess sees refetched balances (Figma 14's "all square" line).
+    // Awaited, so callers' onSuccess sees refetched balances (Figma 14's "all square" line). Capped: a hung
+    // or offline refetch must not keep the form locked. It carries on, and the screen catches up.
     onSuccess: async () => {
       haptic.notify('success')
-      await invalidateGroup(qc, groupId)
+      await Promise.race([invalidateGroup(qc, groupId), new Promise((done) => setTimeout(done, 3_000))])
     },
     onError: (e) => {
       haptic.notify('error')

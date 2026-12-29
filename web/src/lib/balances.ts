@@ -150,17 +150,18 @@ export const settleFooter = (name: string, d: Direction) =>
     ? `PayMeLah only keeps score. Pay ${name} via PayNow, cash, whatever works.`
     : 'PayMeLah only keeps score. Record it once the money’s with you.'
 
-/** Payment recorded (14), computed from the balances refetched after the write. */
-export function recordedCopy(p: Payment, after: Balances, meId: number) {
+/** Payment recorded (14), computed from the balances refetched after the write; null = not refetched yet,
+ *  so nothing is said about what is still owed. */
+export function recordedCopy(p: Payment, after: Balances | null, meId: number) {
   const other = p.from_user.id === meId ? p.to_user : p.from_user
   const money = formatMoney(p.amount, p.currency)
-  const square = centsOf(after.my.net_balance) === 0
-  const left = after.debts.find(
+  const square = after !== null && centsOf(after.my.net_balance) === 0
+  const left = after?.debts.find(
     (d) =>
       (d.from_user.id === meId && d.to_user.id === other.id) ||
       (d.from_user.id === other.id && d.to_user.id === meId),
   )
-  const rest = left
+  const rest = after && left
     ? left.from_user.id === meId
       ? `You still owe ${other.display_name} ${formatMoney(left.amount, after.currency)}.`
       : `${other.display_name} still owes you ${formatMoney(left.amount, after.currency)}.`
@@ -171,7 +172,7 @@ export function recordedCopy(p: Payment, after: Balances, meId: number) {
       p.from_user.id === meId ? `You paid ${other.display_name} ${money}.` : `${other.display_name} paid you ${money}.`,
       ...(square ? [`${p.group_name} is all square for you now.`] : rest ? [rest] : []),
     ],
-    chip: after.debts.length === 0 ? `All settled in ${p.group_name}` : null,
+    chip: after?.debts.length === 0 ? `All settled in ${p.group_name}` : null,
     footnote: `We’ve told ${other.display_name} in the group chat.`,
   }
 }

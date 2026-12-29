@@ -3,8 +3,8 @@ import { Redirect, useLocation, useParams } from 'wouter'
 import { LoadingView } from '../../components/LoadingView'
 import { NotFoundView } from '../../components/NotFoundView'
 import { QueryErrorView } from '../../components/QueryErrorView'
-import { client, unwrap, type Schemas } from '../../lib/api'
-import { UnconfirmedError, matchExpense, sendOnce } from '../../lib/confirmSave'
+import { ApiError, client, unwrap, type Schemas } from '../../lib/api'
+import { OfflineError, UnconfirmedError, matchExpense, sendOnce } from '../../lib/confirmSave'
 import { isNotFound, loadError } from '../../lib/notFound'
 import { invalidateGroup, qk } from '../../lib/queryKeys'
 import { haptic, useBackButton } from '../../lib/telegram'
@@ -103,7 +103,17 @@ export function EditExpenseScreen() {
   const loaded = Boolean(expense.data && me.data && members.data)
   useBackButton(loaded ? null : `/expenses/${expenseId}`)
   const { save, saving, error } = useSave(
-    (body) => unwrap(client.PATCH('/api/expenses/{expense_id}', { params: { path: { expense_id: expenseId } }, body })),
+    (body) =>
+      unwrap(client.PATCH('/api/expenses/{expense_id}', { params: { path: { expense_id: expenseId } }, body })).catch(
+        (e: unknown) => {
+          // Anything but a refusal may have committed: don't keep showing the cached old amount.
+          if (!(e instanceof OfflineError || (e instanceof ApiError && e.status < 500))) {
+            void invalidateGroup(qc, groupId!)
+            void qc.invalidateQueries({ queryKey: qk.expense(expenseId) })
+          }
+          throw e
+        },
+      ),
     () => {
       void invalidateGroup(qc, groupId!)
       void qc.invalidateQueries({ queryKey: qk.expense(expenseId) })

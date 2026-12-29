@@ -10,6 +10,8 @@ export function useBalances(groupId: number, simplified: boolean | null, enabled
     enabled,
     retry: retryUnlessNotFound,
     placeholderData: keepPreviousData,
+    // Settle prefills from this with Record enabled: an hour-old debt could be recorded twice.
+    gcTime: 5 * 60_000,
     queryFn: () =>
       unwrap(
         client.GET('/api/groups/{group_id}/balances', {

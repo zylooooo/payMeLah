@@ -121,6 +121,52 @@ test('Back on an untouched form leaves without asking', async ({ page }) => {
   expect(asked).toBe(0)
 })
 
+test('nothing can be changed while a save is running; a failure unlocks it all', async ({ page }) => {
+  await openApp(page, { path: PATH, api: addExpenseApi({ 'POST /api/groups/12/expenses': apiError(400, 'bad_request') }) })
+  let release = () => {}
+  const held = new Promise<void>((done) => (release = done))
+  await page.route('**/api/groups/12/expenses', async (route) => {
+    if (route.request().method() === 'POST') await held
+    return route.fallback()
+  })
+  await page.getByLabel('Amount').fill('84')
+  await page.getByLabel('What was it for?').fill('Kopi')
+  await page.getByTestId('main-button').click()
+
+  const controls = [
+    page.getByLabel('Amount'),
+    page.getByLabel('What was it for?'),
+    page.getByRole('button', { name: 'Paid by you, change' }),
+    page.getByRole('button', { name: 'Currency SGD, change' }),
+    page.getByRole('button', { name: 'Calculator' }),
+    page.getByRole('button', { name: /^Calculate with service charge/ }),
+    page.getByRole('radio', { name: 'Food & Drink' }),
+    page.getByLabel('Date'),
+  ]
+  for (const control of controls) await expect(control).toBeDisabled()
+
+  release()
+  await expect(page.getByRole('alert')).toBeVisible()
+  for (const control of controls) await expect(control).toBeEnabled()
+  await expect(page.getByLabel('Amount')).toHaveValue('84')
+  await expect(page.getByLabel('What was it for?')).toHaveValue('Kopi')
+  await expect(page.getByRole('button', { name: 'Paid by you, change' })).toBeVisible()
+})
+
+test('Save is not offered under an open payer or currency sheet', async ({ page }) => {
+  await openApp(page, { path: PATH, api: addExpenseApi() })
+  await page.getByLabel('Amount').fill('84')
+  const main = page.getByTestId('main-button')
+  for (const opener of ['Paid by you, change', 'Currency SGD, change']) {
+    await expect(main).toBeEnabled()
+    await page.getByRole('button', { name: opener }).click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await expect(main).toHaveCount(0)
+    await pressBack(page)
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+  }
+})
+
 for (const theme of ['light', 'dark'] as const) {
   test.describe(`Add expense (${theme})`, () => {
     test('"Split by items" nudge opens Items once, then stays gone on this device', async ({ page }) => {
@@ -387,7 +433,7 @@ test.describe('a failed save on a short screen', () => {
     await expect(page.getByTestId('main-button')).toBeDisabled() // saving
 
     for (const name of ['Split equally, change', 'Between 4 people', 'Split by items']) {
-      await page.getByRole('button', { name }).click()
+      await page.getByRole('button', { name }).click({ force: true }) // locked: the tap must do nothing
       await expect(page.getByRole('heading', { name: 'Add expense' })).toBeVisible()
       await expect(page).toHaveURL(/\/expenses\/new$/)
     }

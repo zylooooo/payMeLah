@@ -98,6 +98,27 @@ test('Back asks again after a save fails', async ({ page, context }) => {
   expect(asked).toHaveLength(1)
 })
 
+test('an edit that landed without an answer does not show the old amount', async ({ page }) => {
+  const app = await openApp(page, { path: '/expenses/7/edit', api: api() })
+  await page.route('**/api/expenses/7', (route) => {
+    if (route.request().method() !== 'PATCH') return route.fallback()
+    app.setApi('GET /api/expenses/7', { ...SHARES, amount: '90.00' }) // it committed; only the reply is lost
+    return route.abort()
+  })
+  await page.getByLabel('Amount').fill('90')
+  await page.getByLabel('What was it for?').fill('Teh')
+  await page.getByTestId('main-button').click()
+  await expect(page.getByRole('alert')).toHaveText('Couldn’t save. Check your connection and try again.')
+  await page.waitForTimeout(500) // let any refetch land: the form must keep what was typed
+  await expect(page.getByLabel('Amount')).toHaveValue('90')
+  await expect(page.getByLabel('What was it for?')).toHaveValue('Teh')
+
+  page.once('dialog', (d) => void d.accept())
+  await page.getByTestId('back-button').click()
+  await expect(page).toHaveURL(/\/expenses\/7$/)
+  await expect(page.getByText('S$90.00').first()).toBeVisible()
+})
+
 for (const theme of ['light', 'dark'] as const) {
   test.describe(`Edit expense (${theme})`, () => {
     test('prefills a shares split and saves the whole expense', async ({ page }) => {
