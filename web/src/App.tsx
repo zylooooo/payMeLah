@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { useLocation } from 'wouter'
+import { OfflineBanner } from './components/OfflineBanner'
 import { BottomBarStandIn, getStartParam } from './lib/telegram'
 import { startParamToPath } from './lib/startParam'
 import { AppRoutes } from './routes'
@@ -14,6 +15,7 @@ export default function App() {
   }, [])
   return (
     <>
+      <OfflineBanner />
       <AppRoutes />
       <BottomBarStandIn />
     </>

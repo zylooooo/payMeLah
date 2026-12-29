@@ -1,6 +1,8 @@
 import type { Page } from '@playwright/test'
 import { a11yViolations } from '../support/a11y'
-import { BALI_MEMBERS, WEN, addExpenseApi, apiError, me, memberOut } from '../support/fixtures'
+import {
+  BALI_MEMBERS, WEN, activityItem, addExpenseApi, apiError, expenseItem, expensePage, me, memberOut,
+} from '../support/fixtures'
 import { expect, openApp, test } from '../support/test'
 import { compareShot, mangoOnWhite } from '../support/theme'
 
@@ -238,10 +240,104 @@ for (const theme of ['light', 'dark'] as const) {
   })
 }
 
+const UNCONFIRMED = 'We couldn’t confirm that saved. Check the group before trying again.'
+const OFFLINE_BANNER = 'You’re offline. We’ll refresh when you’re back.'
+
+/** The POST gets no answer; everything else is mocked as usual. */
+const dropPost = (page: Page) =>
+  page.route('**/api/groups/12/expenses', (route) =>
+    route.request().method() === 'POST' ? route.abort() : route.fallback(),
+  )
+
+test.describe('a bad connection', () => {
+  test('dropped save that did not land keeps the form and says so', async ({ page }) => {
+    const app = await openApp(page, { path: '/groups/12', api: addExpenseApi({ 'GET /api/activity': [] }) })
+    await page.getByTestId('main-button').click() // Group home is now cached, without the expense
+    await dropPost(page)
+    await page.getByLabel('Amount').fill('84')
+    await page.getByLabel('What was it for?').fill('Late supper')
+    const looked = page.waitForRequest((r) => r.url().includes('/api/activity'))
+    await page.getByTestId('main-button').click()
+    expect(new URL((await looked).url()).searchParams.get('group_id')).toBe('12')
+    await expect(page.getByRole('alert')).toHaveText(UNCONFIRMED)
+    await expect(page.getByLabel('Amount')).toHaveValue('84')
+    await expect(page.getByLabel('What was it for?')).toHaveValue('Late supper')
+
+    // It lands late: the group must be fetched again, not served from the 30 s cache.
+    app.setApi('GET /api/groups/12/expenses*', expensePage([expenseItem({ id: 99, description: 'Late supper' })]))
+    page.once('dialog', (d) => void d.accept())
+    await pressBack(page)
+    await expect(page).toHaveURL(/\/groups\/12$/)
+    await expect(page.getByText('Late supper')).toBeVisible()
+  })
+
+  test('dropped save that did land goes to the group', async ({ page }) => {
+    await openApp(page, { path: PATH, api: addExpenseApi() })
+    await dropPost(page)
+    await page.route('**/api/activity?*', (route) =>
+      route.fulfill({
+        json: [activityItem({
+          description: 'Kopi', amount: '84.00', payer: { id: 1001, display_name: 'Ash Loo', username: 'ash' },
+          created_at: new Date().toISOString(),
+        })],
+      }),
+    )
+    await page.getByLabel('Amount').fill('84')
+    await page.getByLabel('What was it for?').fill('Kopi')
+    await page.getByTestId('main-button').click()
+    await expect(page).toHaveURL(/\/groups\/12$/)
+  })
+
+  test('a save that hangs gives up after 30 seconds and Back works again', async ({ page }) => {
+    await page.clock.install()
+    await openApp(page, { path: PATH, api: addExpenseApi({ 'GET /api/activity': [] }) })
+    await page.route('**/api/groups/12/expenses', (route) =>
+      route.request().method() === 'POST' ? new Promise<void>(() => {}) : route.fallback(),
+    )
+    await page.getByLabel('Amount').fill('84')
+    const posted = page.waitForRequest(isPost)
+    await page.getByTestId('main-button').click()
+    await posted
+    await page.clock.fastForward(30_000)
+    await expect(page.getByRole('alert')).toHaveText(UNCONFIRMED)
+    await expect(page.getByLabel('Amount')).toHaveValue('84')
+    page.once('dialog', (d) => void d.accept())
+    await pressBack(page)
+    await expect(page).toHaveURL(/\/groups\/12$/)
+  })
+
+  for (const theme of ['light', 'dark'] as const)
+    test(`offline shows the banner and Save fails at once (${theme})`, async ({ page, context }) => {
+      await openApp(page, { path: PATH, theme, api: addExpenseApi() })
+      let posts = 0
+      page.on('request', (r) => {
+        if (isPost(r)) posts += 1
+      })
+      await page.getByLabel('Amount').fill('84')
+      const banner = page.getByText(OFFLINE_BANNER)
+      await expect(banner).toHaveCount(0)
+      await context.setOffline(true)
+      await expect(banner).toBeVisible()
+      const title = (await page.getByRole('heading', { name: 'Add expense' }).boundingBox())!
+      const box = (await banner.boundingBox())!
+      expect(box.y + box.height).toBeLessThanOrEqual(title.y)
+      await expect(page.getByTestId('back-button')).toBeInViewport()
+      await page.getByTestId('main-button').click()
+      await expect(page.getByRole('alert')).toHaveText('You’re offline, so nothing was saved.')
+      await expect(page.getByLabel('Amount')).toHaveValue('84')
+      expect(await a11yViolations(page)).toEqual([])
+      await context.setOffline(false)
+      await expect(banner).toHaveCount(0)
+      await page.waitForTimeout(500) // a paused save would be sent now
+      expect(posts).toBe(0)
+    })
+})
+
 test.describe('a failed save on a short screen', () => {
   test.use({ viewport: { width: 390, height: 600 } })
 
-  const failing = () => addExpenseApi({ 'POST /api/groups/12/expenses': apiError(500, 'internal') })
+  // A 4xx: a refusal shows at once. A 5xx would be looked up first.
+  const failing = () => addExpenseApi({ 'POST /api/groups/12/expenses': apiError(400, 'bad_request') })
   const scrollY = (page: Page) => page.evaluate(() => window.scrollY)
 
   /** In view, and not under the fixed bottom bar. */

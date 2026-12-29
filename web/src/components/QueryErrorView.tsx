@@ -1,4 +1,4 @@
-import { ApiError, isSessionExpired } from '../lib/api'
+import { ApiError, TimeoutError, isSessionExpired } from '../lib/api'
 import { closeApp, useMainButton } from '../lib/telegram'
 import { stamp } from '../lib/time'
 import { StateView } from './StateView'
@@ -25,7 +25,8 @@ export function QueryErrorView({ error, onRetry, subject }: { error: unknown; on
       />
     )
   }
-  const code = error instanceof ApiError ? `Error ${error.status}` : 'No connection'
+  const code =
+    error instanceof ApiError ? `Error ${error.status}` : error instanceof TimeoutError ? 'Timed out' : 'No connection'
   return (
     <StateView
       image="see_no_evil_monkey"

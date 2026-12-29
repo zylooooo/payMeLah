@@ -42,8 +42,8 @@ export function DeleteExpenseDialog({ open, onOpenChange, expense }: Props) {
     // Can't dismiss (Cancel, Escape, backdrop) mid-delete: the result would land in a closed dialog.
     <AlertDialog.Root open={open} onOpenChange={(o) => (o || !del.isPending) && onOpenChange(o)}>
       <AlertDialog.Portal>
-        <AlertDialog.Backdrop className="fixed inset-0 bg-scrim" />
-        <AlertDialog.Popup className="fixed top-1/2 left-1/2 w-[270px] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-2xl bg-section text-center text-text">
+        <AlertDialog.Backdrop className="fixed inset-0 z-[55] bg-scrim" />
+        <AlertDialog.Popup className="fixed z-[60] top-1/2 left-1/2 w-[270px] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-2xl bg-section text-center text-text">
           <div className="px-4 pt-5 pb-4">
             <AlertDialog.Title className="font-display text-h3">Delete expense?</AlertDialog.Title>
             <AlertDialog.Description className="mt-1 text-footnote">{deleteBody(expense)}</AlertDialog.Description>

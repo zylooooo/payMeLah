@@ -4,6 +4,7 @@ import { LoadingView } from '../../components/LoadingView'
 import { NotFoundView } from '../../components/NotFoundView'
 import { QueryErrorView } from '../../components/QueryErrorView'
 import { client, unwrap, type Schemas } from '../../lib/api'
+import { UnconfirmedError, matchExpense, sendOnce } from '../../lib/confirmSave'
 import { isNotFound, loadError } from '../../lib/notFound'
 import { invalidateGroup, qk } from '../../lib/queryKeys'
 import { haptic, useBackButton } from '../../lib/telegram'
@@ -41,7 +42,18 @@ export function AddExpenseScreen() {
   // Once loaded, ExpenseForm owns Back (its split step overrides it); until then this wrapper does.
   useBackButton(loaded ? null : `/groups/${groupId}`)
   const { save, saving, error } = useSave(
-    (body) => unwrap(client.POST('/api/groups/{group_id}/expenses', { params: { path: { group_id: groupId } }, body })),
+    (body) =>
+      sendOnce<{ id: number }>(
+        () => unwrap(client.POST('/api/groups/{group_id}/expenses', { params: { path: { group_id: groupId } }, body })),
+        async (since) => {
+          const recent = await unwrap(client.GET('/api/activity', { params: { query: { group_id: groupId, limit: 20 } } }))
+          return matchExpense(recent, groupId, body, since)
+        },
+      ).catch((e: unknown) => {
+        // The message sends them to the group, which must not show a cached list without a late save.
+        if (e instanceof UnconfirmedError) void invalidateGroup(qc, groupId)
+        throw e
+      }),
     () => {
       void invalidateGroup(qc, groupId)
       navigate(`/groups/${groupId}`, { replace: true })

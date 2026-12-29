@@ -69,7 +69,11 @@ export function SettleScreen() {
     void run(() => record.mutateAsync({ from_user_id: from, to_user_id: to, amount, currency }, { onSuccess: setRecorded }))
   }
 
-  useBackButton(valid && !recorded ? `/groups/${groupId}/balances` : valid ? null : '/')
+  // While recording, Back stays: leaving would lose the result, and a second try could record it twice.
+  useBackButton(
+    valid && !recorded ? `/groups/${groupId}/balances` : valid ? null : '/',
+    record.isPending ? async () => false : undefined,
+  )
   useMainButton(
     recorded
       ? { text: `Back to ${recorded.group_name}`, onClick: () => navigate(`/groups/${groupId}`) }
@@ -122,6 +126,9 @@ export function SettleScreen() {
   const [payer, payee] = direction === 'paid' ? [you, them] : [them, you]
   return (
     <Screen>
+      {/* Changing anything mid-send resets the mutation and drops its result. The div does the layout:
+          older WebViews can't flex a fieldset. */}
+      <fieldset disabled={record.isPending} className="min-w-0">
       <div className="flex flex-col gap-4">
         <Segmented
           label="Who paid"
@@ -224,6 +231,7 @@ export function SettleScreen() {
 
         {person && <p className="px-1 text-footnote text-hint">{settleFooter(person.user.display_name, direction)}</p>}
       </div>
+      </fieldset>
     </Screen>
   )
 }

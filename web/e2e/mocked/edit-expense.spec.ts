@@ -73,6 +73,31 @@ test('Back while a save is running is ignored', async ({ page }) => {
   await expect(page).toHaveURL(/\/expenses\/7$/)
 })
 
+test('Back asks again after a save fails', async ({ page, context }) => {
+  await openApp(page, { path: '/expenses/7/edit', api: api() })
+  await page.route('**/api/expenses/7', (route) =>
+    route.request().method() === 'PATCH' ? route.abort() : route.fallback(),
+  )
+  await page.getByLabel('Amount').fill('90')
+  await page.getByTestId('main-button').click()
+  // Editing is safe to repeat: no lookup, the message it always had.
+  await expect(page.getByRole('alert')).toHaveText('Couldn’t save. Check your connection and try again.')
+
+  await context.setOffline(true)
+  await page.getByTestId('main-button').click()
+  await expect(page.getByRole('alert')).toHaveText('You’re offline, so nothing was saved.')
+  await context.setOffline(false)
+
+  const asked: string[] = []
+  page.once('dialog', (d) => {
+    asked.push(d.message())
+    void d.accept()
+  })
+  await page.getByTestId('back-button').click()
+  await expect(page).toHaveURL(/\/expenses\/7$/)
+  expect(asked).toHaveLength(1)
+})
+
 for (const theme of ['light', 'dark'] as const) {
   test.describe(`Edit expense (${theme})`, () => {
     test('prefills a shares split and saves the whole expense', async ({ page }) => {
@@ -89,7 +114,7 @@ for (const theme of ['light', 'dark'] as const) {
       await page.screenshot({ path: `test-results/03-edit-expense-${theme}.png`, fullPage: true })
 
       await page.getByRole('button', { name: 'Split by shares, change' }).click()
-      await expect(page.getByRole('status')).toContainText('5 shares · S$16.80 per share')
+      await expect(page.getByRole('status').filter({ hasText: /\S/ })).toContainText('5 shares · S$16.80 per share')
       await page.getByTestId('back-button').click()
 
       await page.getByLabel('What was it for?').fill('Chicken rice, kopi & teh')

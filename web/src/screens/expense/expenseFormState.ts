@@ -1,5 +1,6 @@
 import { ApiError, type Schemas } from '../../lib/api'
 import type { Category } from '../../lib/categories'
+import { OfflineError, UnconfirmedError } from '../../lib/confirmSave'
 import { formatMoney, fromCents, MAX_CENTS, unitCents } from '../../lib/money'
 import type { Item } from './itemsMath'
 import { recoverShares, toCents, type SplitResult, type SplitType } from './splitMath'
@@ -96,6 +97,7 @@ export function splitPhrase(f: ExpenseFormValues, split: SplitResult): string {
 }
 
 export function saveErrorCopy(err: unknown): string {
+  if (err instanceof OfflineError || err instanceof UnconfirmedError) return err.message
   if (err instanceof ApiError) {
     if (err.code === 'session_expired') return 'Your session expired. Close and reopen the app.'
     if (err.code === 'conflict' && /archived/i.test(err.message)) return err.message
