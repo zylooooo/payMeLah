@@ -15,8 +15,9 @@ export function NetTitle({ b }: { b: Balances }) {
   return (
     <div className="px-1 wrap-anywhere">
       <p className="text-callout text-subtitle">{b.group_name}</p>
-      {/* The label holds the final amount, so the count isn't read out. */}
-      <h1 aria-label={square ? title : `${title} ${formatMoney(net, b.currency)}`} className="font-display text-h1">
+      <h1 className="font-display text-h1">
+        {/* Screen readers get the final amount as real text; the count is hidden from them. */}
+        <span className="sr-only">{square ? title : `${title} ${formatMoney(net, b.currency)}`}</span>
         <span aria-hidden>
           {title}
           {!square && (

@@ -3,6 +3,7 @@ import { expect, openApp, test } from '../support/test'
 import { compareShot, expectToneColours, mangoOnWhite } from '../support/theme'
 import {
   ASH, JUN, KAI, MEI, PRIYA, TONE_RGB, WEN, apiError, balances, debt, expensePage, groupDetail, homeApi, me, memberBalance, paymentPage,
+  userRef,
 } from '../support/fixtures'
 
 // Figma 11: Ash is owed by four people; Jun was nudged 6h ago (18h left).
@@ -60,7 +61,14 @@ test('people come before the working', async ({ page }) => {
   }
   await openApp(page, { path: '/groups/12/balances', api: api({ 'GET /api/groups/12/balances': both }) })
   const title = page.getByRole('heading', { level: 1, name: 'You get back S$126.40', exact: true })
-  await expect(title).toHaveText('You get back S$126.40') // after the count-up, and no "+"
+  await expect(title.locator('[aria-hidden]')).toHaveText('You get back S$126.40') // after the count-up, and no "+"
+  // The final amount is real text for screen readers, not only a label.
+  await expect(title.locator('.sr-only')).toHaveText('You get back S$126.40')
+  await expect(title).not.toHaveAttribute('aria-label')
+  const lefts: number[] = []
+  for (const name of ['You owe', 'Owes you', 'Between others', 'Where it went'])
+    lefts.push((await heading(page, name).boundingBox())!.x)
+  expect(lefts).toEqual(Array(4).fill(lefts[0]))
   const order = [
     page.getByText('Bali Trip', { exact: true }),
     title,
@@ -87,7 +95,7 @@ test('a section total shows only for more than one person', async ({ page }) => 
   const one = { ...SIMPLIFIED, debts: [debt(ASH, WEN, '5.00'), debt(MEI, ASH, '30.00')] }
   const app = await openApp(page, { path: '/groups/12/balances', api: api({ 'GET /api/groups/12/balances': one }) })
   await expect(section(page, 'Owes you').getByRole('listitem')).toHaveCount(1)
-  await expect(page.getByTestId('to-me-total')).toHaveCount(0)
+  await expect(section(page, 'Owes you').getByTestId('section-total')).toHaveCount(0)
   await expect(section(page, 'You owe').getByText('S$5.00', { exact: true })).toHaveCount(1) // the row only
 
   app.setApi('GET /api/groups/12/balances', {
@@ -95,7 +103,7 @@ test('a section total shows only for more than one person', async ({ page }) => 
     debts: [debt(ASH, WEN, '5.00'), debt(ASH, KAI, '3.00'), debt(MEI, ASH, '30.00'), debt(JUN, ASH, '12.00')],
   })
   await page.reload()
-  await expect(page.getByTestId('to-me-total')).toHaveText('S$42.00')
+  await expect(section(page, 'Owes you').getByTestId('section-total')).toHaveText('S$42.00')
   await expect(section(page, 'You owe').getByText('S$8.00', { exact: true })).toBeVisible()
 })
 
@@ -166,7 +174,7 @@ test('all square in simplified can still show all debts', async ({ page }) => {
   })
   await expect(heading(page, 'Steady lah, all square!')).toBeVisible()
   await pickView(page, 'All debts')
-  await expect(page.getByRole('heading', { level: 1, name: 'All square', exact: true })).toHaveText('All square')
+  await expect(page.getByRole('heading', { level: 1, name: 'All square', exact: true }).locator('[aria-hidden]')).toHaveText('All square')
   await expect(page.getByRole('listitem')).toHaveCount(3)
   await expect(changeView(page)).toBeFocused() // the line stayed put while the page around it changed
 })
@@ -188,7 +196,7 @@ for (const [sign, label] of [['', 'You get back'], ['-', 'You owe']] as const)
     await page.setViewportSize({ width: 320, height: 844 })
     await openApp(page, { path: '/groups/12/balances', api: api({ 'GET /api/groups/12/balances': big }) })
     const title = page.getByRole('heading', { level: 1, name: `${label} S$1,000,000,000.00`, exact: true })
-    await expect(title).toHaveText(`${label} S$1,000,000,000.00`)
+    await expect(title.locator('[aria-hidden]')).toHaveText(`${label} S$1,000,000,000.00`)
     await page.evaluate(() => document.fonts.ready)
     for (const el of [page.getByText(groupName, { exact: true }), title.getByText('S$1,000,000,000.00', { exact: true })]) {
       const box = await textBox(el)
@@ -289,13 +297,256 @@ test('a row reads as one sentence to a screen reader', async ({ page }) => {
   expect((await row(page, 'Mei Ling').getByText('owes you').boundingBox())!.width).toBe(1) // not drawn
 })
 
+// ---------- Long lists in a steady order ----------
+// The server sends smallest first here, so the screen's own order shows.
+const folk = (i: number) => userRef(2000 + i, `Person ${i}`)
+const range = (n: number) => Array.from({ length: n }, (_, i) => i + 1)
+/** `n` people who each owe me; person i owes S$i.00 unless `amount` says otherwise. */
+const owing = (n: number, amount: (i: number) => number = (i) => i, o: Record<string, unknown> = {}) =>
+  balances({ debts: range(n).map((i) => debt(folk(i), ASH, `${amount(i)}.00`)), simplified_count: n, ...o })
+const rowsOf = (page: Page, title: string) => section(page, title).getByRole('listitem')
+const named = (...ids: number[]) => ids.map((i) => new RegExp(`Person ${i}(?!\\d)`))
+const goTo = (page: Page, path: string) => page.evaluate((p) => history.pushState(null, '', p), path)
+/** Back to the app after a while: stale queries refetch. */
+async function comeBack(page: Page) {
+  await page.clock.fastForward('00:31')
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+}
+
+test('six people all show; seven show five and Show all 7', async ({ page }) => {
+  const app = await openApp(page, { path: '/groups/12/balances', api: api({ 'GET /api/groups/12/balances': owing(6) }) })
+  const rows = rowsOf(page, 'Owes you')
+  await expect(rows).toHaveText(named(6, 5, 4, 3, 2, 1))
+  await expect(page.getByRole('button', { name: /^Show / })).toHaveCount(0)
+
+  app.setApi('GET /api/groups/12/balances', owing(7))
+  await page.reload()
+  await expect(rows).toHaveText(named(7, 6, 5, 4, 3))
+  await expect(section(page, 'Owes you').getByTestId('section-total')).toHaveText('S$28.00') // all seven
+  await expect(rows.nth(4)).toHaveClass(/animate-rise/)
+  await expect(rows.nth(4)).toHaveCSS('animation-delay', '0.16s')
+
+  const more = page.getByRole('button', { name: 'Show all 7' })
+  await expect(more).toHaveAttribute('aria-expanded', 'false')
+  await more.click()
+  await expect(rows).toHaveText(named(7, 6, 5, 4, 3, 2, 1))
+  for (const i of [5, 6]) await expect(rows.nth(i)).not.toHaveClass(/animate-rise/)
+  const fewer = page.getByRole('button', { name: 'Show fewer' })
+  await expect(fewer).toHaveAttribute('aria-expanded', 'true')
+  await expect(fewer).toBeFocused()
+  await fewer.click()
+  await expect(rows).toHaveText(named(7, 6, 5, 4, 3))
+  await expect(more).toBeFocused()
+})
+
+test('a nudged person stays put, then moves down on the next visit', async ({ page }) => {
+  const before = owing(3)
+  const app = await openApp(page, {
+    path: '/groups/12/balances',
+    api: api({
+      'GET /api/groups/12/balances': before,
+      'POST /api/groups/12/nudges': { status: 204, body: null },
+      'GET /api/groups/12': groupDetail(),
+      'GET /api/groups/12/expenses*': expensePage([]),
+      'GET /api/groups/12/payments*': paymentPage([]),
+    }),
+  })
+  const rows = rowsOf(page, 'Owes you')
+  await expect(rows).toHaveText(named(3, 2, 1))
+  app.setApi('GET /api/groups/12/balances', {
+    ...before,
+    debts: before.debts.map((d) => (d.from_user.id === folk(3).id ? { ...d, nudge_retry_after_seconds: 86400 } : d)),
+  })
+  await page.getByRole('button', { name: 'Nudge Person 3' }).click()
+  await expect(rows.first().getByText('Nudged · 24h')).toBeVisible()
+  await expect(rows).toHaveText(named(3, 2, 1))
+
+  await page.getByTestId('back-button').click()
+  await page.getByRole('link', { name: 'Balances' }).click()
+  await expect(rows).toHaveText(named(2, 1, 3))
+})
+
+test('a refresh with new amounts does not move rows; a new debt goes last', async ({ page }) => {
+  await page.clock.install()
+  const app = await openApp(page, { path: '/groups/12/balances', api: api({ 'GET /api/groups/12/balances': owing(3) }) })
+  const rows = rowsOf(page, 'Owes you')
+  await expect(rows).toHaveText(named(3, 2, 1))
+  // Person 1 now owes the most, and Person 4 is new and owes even more.
+  app.setApi('GET /api/groups/12/balances', owing(4, (i) => [50, 2, 3, 90][i - 1]))
+  await comeBack(page)
+  await expect(rows.filter({ hasText: 'S$50.00' })).toHaveCount(1)
+  await expect(rows).toHaveText(named(3, 2, 1, 4))
+})
+
+test('each view keeps its own order for the visit, and Show all closes on a switch', async ({ page }) => {
+  const app = await openApp(page, { path: '/groups/12/balances', api: api({ 'GET /api/groups/12/balances': owing(7) }) })
+  app.setApi('GET /api/groups/12/balances?simplified=false', owing(7, (i) => 8 - i, { simplified: false }))
+  const rows = rowsOf(page, 'Owes you')
+  await page.getByRole('button', { name: 'Show all 7' }).click()
+  await expect(rows).toHaveText(named(7, 6, 5, 4, 3, 2, 1))
+
+  const hold = async (re: RegExp) => {
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    await page.route(re, async (route) => {
+      await gate
+      return route.fallback()
+    })
+    return release
+  }
+  const releaseAll = await hold(/\/balances\?simplified=false$/)
+  await pickView(page, 'All debts')
+  await expect(page.getByText('Loading all debts…')).toBeVisible()
+  await expect(rows).toHaveText(named(7, 6, 5, 4, 3, 2, 1)) // still the old view's rows, order and length
+  releaseAll()
+  await expect(page.getByText('Showing all debts.')).toBeVisible()
+  await expect(rows).toHaveText(named(1, 2, 3, 4, 5))
+
+  // Simplified comes back with the amounts turned round: the order held from earlier in the visit wins.
+  app.setApi('GET /api/groups/12/balances?simplified=true', owing(7, (i) => 80 - i))
+  const releaseSimplified = await hold(/\/balances\?simplified=true$/)
+  await pickView(page, 'Simplified')
+  await expect(page.getByText('Loading simplified debts…')).toBeVisible()
+  await expect(rows).toHaveText(named(1, 2, 3, 4, 5))
+  releaseSimplified()
+  await expect(page.getByText('Showing simplified debts.')).toBeVisible()
+  await expect(rows.filter({ hasText: 'S$73.00' })).toHaveCount(1)
+  await expect(rows).toHaveText(named(7, 6, 5, 4, 3))
+})
+
+test('another group starts afresh', async ({ page }) => {
+  const app = await openApp(page, { path: '/groups/12/balances', api: api({ 'GET /api/groups/12/balances': owing(7) }) })
+  app.setApi('GET /api/groups/12/balances?simplified=false', owing(7, (i) => i, { simplified: false }))
+  app.setApi('GET /api/groups/13/balances', owing(7, (i) => 8 - i, { group_id: 13, group_name: 'Flat' }))
+  app.setApi('GET /api/groups/13/balances?simplified=false', owing(7, (i) => i, { group_id: 13, simplified: false }))
+  await pickView(page, 'All debts')
+  await expect(page.getByText('Showing all debts.')).toBeVisible()
+  await page.getByRole('button', { name: 'Show all 7' }).click()
+  await expect(rowsOf(page, 'Owes you')).toHaveText(named(7, 6, 5, 4, 3, 2, 1))
+
+  await goTo(page, '/groups/13/balances')
+  await expect(page.getByText('Flat', { exact: true })).toBeVisible()
+  await expect(page.getByText('Showing simplified debts.')).toBeVisible()
+  await expect(rowsOf(page, 'Owes you')).toHaveText(named(1, 2, 3, 4, 5))
+  await expect(page.getByRole('button', { name: 'Show all 7' })).toHaveAttribute('aria-expanded', 'false')
+})
+
+test('Between others follows the same rules', async ({ page }) => {
+  await page.clock.install()
+  const others = (amount: (i: number) => number) =>
+    balances({ debts: range(7).map((i) => debt(folk(i), WEN, `${amount(i)}.00`)), simplified_count: 7 })
+  const app = await openApp(page, {
+    path: '/groups/12/balances',
+    api: api({ 'GET /api/groups/12/balances': others((i) => i) }),
+  })
+  const rows = rowsOf(page, 'Between others')
+  await expect(rows).toHaveText(named(7, 6, 5, 4, 3))
+  await expect(section(page, 'Between others').getByTestId('section-total')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Show all 7' }).click()
+  await expect(rows).toHaveText(named(7, 6, 5, 4, 3, 2, 1))
+  app.setApi('GET /api/groups/12/balances', others((i) => 80 - i))
+  await comeBack(page)
+  await expect(rows.filter({ hasText: 'S$79.00' })).toHaveCount(1)
+  await expect(rows).toHaveText(named(7, 6, 5, 4, 3, 2, 1)) // same order, still expanded
+})
+
+test('a list that opened in full stays in full when a seventh person arrives', async ({ page }) => {
+  await page.clock.install()
+  const app = await openApp(page, { path: '/groups/12/balances', api: api({ 'GET /api/groups/12/balances': owing(6) }) })
+  const rows = rowsOf(page, 'Owes you')
+  await expect(rows).toHaveText(named(6, 5, 4, 3, 2, 1))
+  const sixth = page.getByRole('button', { name: 'Nudge Person 1' })
+  await sixth.focus()
+  app.setApi('GET /api/groups/12/balances', owing(7))
+  await comeBack(page)
+  await expect(page.getByRole('button', { name: 'Show fewer' })).toBeVisible()
+  await expect(rows).toHaveText(named(6, 5, 4, 3, 2, 1, 7))
+  await expect(sixth).toBeFocused()
+
+  // And it still folds when asked, including after shrinking and growing again.
+  await page.getByRole('button', { name: 'Show fewer' }).click()
+  await expect(rows).toHaveText(named(6, 5, 4, 3, 2))
+  app.setApi('GET /api/groups/12/balances', owing(6))
+  await comeBack(page)
+  await expect(rows).toHaveText(named(6, 5, 4, 3, 2, 1))
+  app.setApi('GET /api/groups/12/balances', owing(7))
+  await comeBack(page)
+  await expect(rows).toHaveText(named(6, 5, 4, 3, 2, 1, 7))
+})
+
+test('rows already on screen do not replay their entrance when the list shrinks', async ({ page }) => {
+  await page.clock.install()
+  const app = await openApp(page, { path: '/groups/12/balances', api: api({ 'GET /api/groups/12/balances': owing(8) }) })
+  const rows = rowsOf(page, 'Owes you')
+  await page.getByRole('button', { name: 'Show all 8' }).click()
+  await expect(rows).toHaveText(named(8, 7, 6, 5, 4, 3, 2, 1))
+  const motion = () =>
+    rows.evaluateAll((els) =>
+      els.map((e) => ({
+        rise: e.classList.contains('animate-rise'),
+        running: e.getAnimations().some((a) => a.playState === 'running'),
+      })),
+    )
+  const still = (...rise: boolean[]) => rise.map((r) => ({ rise: r, running: false }))
+  await expect.poll(motion).toEqual(still(true, true, true, true, true, false, false, false))
+
+  app.setApi('GET /api/groups/12/balances', owing(7)) // the top row is paid off, so the rest move up one place
+  await comeBack(page)
+  await expect(rows).toHaveText(named(7, 6, 5, 4, 3, 2, 1))
+  expect(await motion()).toEqual(still(true, true, true, true, false, false, false))
+
+  app.setApi('GET /api/groups/12/balances', owing(6))
+  await comeBack(page)
+  await expect(rows).toHaveText(named(6, 5, 4, 3, 2, 1))
+  expect(await motion()).toEqual(still(true, true, true, false, false, false))
+})
+
+test('a failed view switch shows the error, and Try again lands on the view asked for', async ({ page }) => {
+  const app = await openApp(page, { path: '/groups/12/balances', api: api() })
+  app.setApi('GET /api/groups/12/balances?simplified=false', apiError(500, 'internal', 'boom'))
+  await pickView(page, 'All debts')
+  await expect(heading(page, 'Alamak, something broke')).toBeVisible()
+  app.setApi('GET /api/groups/12/balances?simplified=false', ALL_DEBTS)
+  await page.getByTestId('main-button').click()
+  await expect(page.getByText('Showing all debts.')).toBeVisible()
+})
+
+test('the rate warning sits right under the view line, above the first section', async ({ page }) => {
+  const missing = { ...SIMPLIFIED, conversion_warnings: ['IDR'] }
+  await openApp(page, { path: '/groups/12/balances', api: api({ 'GET /api/groups/12/balances': missing }) })
+  const warning = page.getByText('Couldn’t get rates for IDR. Those amounts may be off.')
+  await expect(warning).toBeVisible()
+  const line = (await page.getByText('Showing simplified debts.').locator('..').boundingBox())!
+  const warn = (await warning.boundingBox())!
+  const first = (await heading(page, 'Owes you').boundingBox())!
+  expect(warn.y - (line.y + line.height)).toBeGreaterThanOrEqual(0)
+  expect(warn.y - (line.y + line.height)).toBeLessThanOrEqual(16) // the column's gap: nothing in between
+  expect(warn.y + warn.height).toBeLessThanOrEqual(first.y)
+})
+
+test('the settled screen is not cut at 320px', async ({ page }) => {
+  const groupName = 'A'.repeat(40)
+  await page.setViewportSize({ width: 320, height: 844 })
+  await openApp(page, {
+    path: '/groups/12/balances',
+    api: api({ 'GET /api/groups/12/balances': balances({ group_name: groupName }) }),
+  })
+  const text = page.getByText(`Nobody owes anybody in ${groupName}.`)
+  await expect(text).toBeVisible()
+  await page.evaluate(() => document.fonts.ready)
+  const box = await textBox(text)
+  expect(box.x).toBeGreaterThanOrEqual(0)
+  expect(box.x + box.width).toBeLessThanOrEqual(320)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+})
+
 for (const theme of ['light', 'dark'] as const) {
   test.describe(`Balances (${theme})`, () => {
     test('simplified view (11)', async ({ page }) => {
       await openApp(page, { path: '/groups/12/balances', theme, api: api() })
       await expect(page.getByText('Showing simplified debts.')).toBeVisible()
       await expect(heading(page, 'Owes you')).toBeVisible()
-      await expect(page.getByTestId('to-me-total')).toHaveText('S$126.40')
+      await expect(section(page, 'Owes you').getByTestId('section-total')).toHaveText('S$126.40')
       await expect(row(page, 'Mei Ling').getByText('S$30.00', { exact: true })).toHaveCSS('color', TONE_RGB.owed[theme])
       await expect(row(page, 'Mei Ling').getByRole('button', { name: 'Nudge Mei Ling' })).toBeVisible()
       await expect(row(page, 'Jun Wei').getByText('Nudged · 18h')).toBeVisible()
@@ -511,7 +762,7 @@ for (const theme of ['light', 'dark'] as const) {
         my: { total_paid: '10.00', total_share: '10.00', net_balance: '0.00', payments_sent: '0.00', payments_received: '0.00' },
       })
       await openApp(page, { path: '/groups/12/balances', theme, api: api({ 'GET /api/groups/12/balances': sq }) })
-      await expect(page.getByRole('heading', { level: 1, name: 'All square', exact: true })).toHaveText('All square')
+      await expect(page.getByRole('heading', { level: 1, name: 'All square', exact: true }).locator('[aria-hidden]')).toHaveText('All square')
       await openWorking(page)
       await expect(page.getByRole('term').filter({ hasText: /^Net$/ })).toBeVisible()
       await expect(page.getByText('of what you paid')).toHaveCount(0)

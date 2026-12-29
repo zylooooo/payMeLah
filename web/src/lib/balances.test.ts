@@ -1,7 +1,7 @@
 import {
   amountHint, countLabel, donutSlices, mergeFeed, netLines, netTitle, nudgedLabel, paybackSplit,
   paymentTitle, recordedCopy, settleCandidates, settleFooter, signedMoney, splitDebts, viewCopy,
-  type Balances, type Payment,
+  debtKey, orderDebts, type Balances, type Payment,
 } from './balances'
 import type { Category } from './categories'
 
@@ -67,6 +67,52 @@ describe('balances screen (11/12)', () => {
     expect(all(1).simplified).toBe('Fewest payments, same totals. Simplifying would cut this to 1 payment.')
     expect(all(5).simplified).toBe('Fewest payments, same totals.')
     expect(all(4).all).toBe('Every debt as recorded. You can open the bills behind each one.')
+  })
+
+  it('says simplifying would clear debts that cancel out', () => {
+    expect(viewCopy(b({ simplified: false, simplified_count: 0 })).simplified).toBe(
+      'Fewest payments, same totals. Simplifying would clear them all.',
+    )
+  })
+})
+
+describe('orderDebts', () => {
+  const d = (from: number, to: number, amount: string, wait: number | null = null) =>
+    ({ from_user: ref(from, 'x'), to_user: ref(to, 'y'), amount, nudge_retry_after_seconds: wait })
+  const keys = (debts: Balances['debts'], held?: string[]) => orderDebts(debts, held).map(debtKey)
+
+  it('names a debt by who owes whom', () => {
+    expect(debtKey(d(2, 1, '1.00'))).toBe('2-1')
+  })
+
+  it('puts the largest first, comparing money rather than text', () => {
+    expect(keys([d(2, 1, '9.00'), d(3, 1, '10.00'), d(4, 1, '9.50')])).toEqual(['3-1', '4-1', '2-1'])
+  })
+
+  it('puts people on nudge cooldown after everyone else, largest first among themselves', () => {
+    expect(keys([d(2, 1, '50.00', 60), d(3, 1, '1.00'), d(4, 1, '80.00', 60), d(5, 1, '2.00')]))
+      .toEqual(['5-1', '3-1', '4-1', '2-1'])
+  })
+
+  it('orders equal amounts by key, whatever order the server sent', () => {
+    const same = [d(3, 1, '5.00'), d(2, 4, '5.00'), d(2, 1, '5.00')]
+    expect(keys(same)).toEqual(['2-1', '2-4', '3-1'])
+    expect(keys([...same].reverse())).toEqual(['2-1', '2-4', '3-1'])
+  })
+
+  it('keeps a held order when amounts change or someone gains a cooldown', () => {
+    expect(keys([d(2, 1, '1.00', 60), d(3, 1, '99.00')], ['2-1', '3-1'])).toEqual(['2-1', '3-1'])
+  })
+
+  it('drops a paid-off debt and puts new ones last, ordered among themselves', () => {
+    expect(keys([d(5, 1, '7.00'), d(4, 1, '90.00', 60), d(6, 1, '8.00'), d(3, 1, '1.00')], ['2-1', '3-1']))
+      .toEqual(['3-1', '6-1', '5-1', '4-1'])
+  })
+
+  it('does not change the input', () => {
+    const debts = [d(2, 1, '1.00'), d(3, 1, '2.00')]
+    orderDebts(debts)
+    expect(debts.map(debtKey)).toEqual(['2-1', '3-1'])
   })
 })
 

@@ -3,14 +3,12 @@ import { AltArrowDownIcon, BellIcon } from '@solar-icons/react/linear'
 import { HandMoneyIcon } from '@solar-icons/react/bold-duotone'
 import { Link, useLocation, useParams } from 'wouter'
 import { Avatar } from '../../components/Avatar'
-import { Card } from '../../components/Card'
 import { LoadingView } from '../../components/LoadingView'
 import { NotFoundView } from '../../components/NotFoundView'
 import { QueryErrorView } from '../../components/QueryErrorView'
 import { Screen } from '../../components/Screen'
-import { SectionHeader } from '../../components/SectionHeader'
 import { ApiError } from '../../lib/api'
-import { type Balances, type Debt, countLabel, nudgedLabel, splitDebts } from '../../lib/balances'
+import { type Balances, type Debt, countLabel, debtKey, nudgedLabel, orderDebts, splitDebts } from '../../lib/balances'
 import { formatMoney } from '../../lib/money'
 import { rise } from '../../lib/motion'
 import { isNotFound, loadError } from '../../lib/notFound'
@@ -20,9 +18,15 @@ import { CategoryDonut } from './CategoryDonut'
 import { DebtView } from './DebtView'
 import { NetTitle, NetWorking } from './NetCard'
 import { PairBreakdown, PairPanel } from './PairBreakdown'
+import { LONG_LIST, PeopleList, SHORT_LIST } from './PeopleList'
 import { useBalances, useNudge, usePairBreakdown } from './queries'
 
 export function BalancesScreen() {
+  const { id } = useParams<{ id: string }>()
+  return <GroupBalances key={id} />
+}
+
+function GroupBalances() {
   const groupId = Number(useParams<{ id: string }>().id)
   const valid = Number.isSafeInteger(groupId) && groupId > 0
   const [, navigate] = useLocation()
@@ -33,6 +37,8 @@ export function BalancesScreen() {
   const settled = q.data?.debts.length === 0
   // Entrance motion plays once per mount: switching view turns it off for rows mounted afterwards.
   const [animate, setAnimate] = useState(true)
+  // Row order per view ("true" = simplified) for this visit, so rows don't jump under a finger.
+  const [held, setHeld] = useState<Record<string, string[]>>({})
   useMainButton(
     q.data && me.data && !settled
       ? { text: 'Record a payment', onClick: () => navigate(`/groups/${groupId}/settle`) }
@@ -55,6 +61,12 @@ export function BalancesScreen() {
   }
   if (!q.data || !me.data) return <LoadingView />
   const b = q.data
+  // The first data drawn for a view sets its order; new debts join at the end. `b.simplified` is the view on screen,
+  // which during a switch is still the old one. Setting state while rendering redraws before anything is painted.
+  const kept = held[String(b.simplified)] ?? []
+  const debts = orderDebts(b.debts, kept)
+  const added = debts.map(debtKey).filter((k) => !kept.includes(k))
+  if (added.length) setHeld({ ...held, [String(b.simplified)]: [...kept, ...added] })
   return (
     <Screen>
       <div className="flex flex-col gap-4">
@@ -69,7 +81,7 @@ export function BalancesScreen() {
             setView(simplified)
           }}
         />
-        {!settled && <Debts b={b} meId={me.data.id} animate={animate} />}
+        {!settled && <Debts b={{ ...b, debts }} meId={me.data.id} animate={animate} />}
         <CategoryDonut b={b} animate={animate} />
       </div>
     </Screen>
@@ -78,7 +90,7 @@ export function BalancesScreen() {
 
 function AllSettled({ groupName }: { groupName: string }) {
   return (
-    <div className="flex flex-col items-center pt-10 text-center">
+    <div className="flex flex-col items-center pt-10 text-center wrap-anywhere">
       <img src="/emoji/party_popper.png" alt="" width={160} height={160} className="size-40" />
       <h1 className="mt-4 font-display text-h1">Steady lah, all square!</h1>
       <p className="mt-2 text-body text-subtitle">
@@ -160,6 +172,18 @@ function usePair(b: Balances, userId: number) {
   }
 }
 
+/** A debt's list item. Its entrance is decided when it mounts, so a later refresh can't replay it. */
+function DebtRow({ motion, className = '', children }: {
+  motion: ReturnType<typeof rise>; className?: string; children: React.ReactNode
+}) {
+  const [m] = useState(motion)
+  return (
+    <li className={`px-4 py-3 ${className} ${m.className ?? ''}`} style={m.style}>
+      {children}
+    </li>
+  )
+}
+
 /** One "owes you" row. Owns its own nudge mutation, so rows never share pending or error state. */
 function NudgeRow({ d, b, motion }: { d: Debt; b: Balances; motion: ReturnType<typeof rise> }) {
   const name = d.from_user.display_name
@@ -168,7 +192,7 @@ function NudgeRow({ d, b, motion }: { d: Debt; b: Balances; motion: ReturnType<t
   const error = isTooSoon(nudge.error) ? null : nudge.error?.message
   const pair = usePair(b, uid)
   return (
-    <li className={`px-4 py-3 ${motion.className ?? ''}`} style={motion.style}>
+    <DebtRow motion={motion}>
       <Person b={b} user={d.from_user} label="owes you" tone="owed" amount={d.amount} panelId={pair.panelId} open={pair.open} onToggle={pair.toggle}>
         {d.nudge_retry_after_seconds ? (
           <span className="shrink-0 whitespace-nowrap font-display text-amount-s text-brand-text">
@@ -198,7 +222,7 @@ function NudgeRow({ d, b, motion }: { d: Debt; b: Balances; motion: ReturnType<t
           {error}
         </p>
       )}
-    </li>
+    </DebtRow>
   )
 }
 
@@ -206,7 +230,7 @@ function NudgeRow({ d, b, motion }: { d: Debt; b: Balances; motion: ReturnType<t
 function OweRow({ d, b, motion }: { d: Debt; b: Balances; motion: ReturnType<typeof rise> }) {
   const pair = usePair(b, d.to_user.id)
   return (
-    <li className={`px-4 py-3 ${motion.className ?? ''}`} style={motion.style}>
+    <DebtRow motion={motion}>
       <Person b={b} user={d.to_user} label="you owe" tone="owe" amount={d.amount} panelId={pair.panelId} open={pair.open} onToggle={pair.toggle}>
         <Link
           href={`/groups/${b.group_id}/settle?to=${d.to_user.id}${b.simplified ? '' : '&view=all'}`}
@@ -217,15 +241,17 @@ function OweRow({ d, b, motion }: { d: Debt; b: Balances; motion: ReturnType<typ
         </Link>
       </Person>
       {pair.panel}
-    </li>
+    </DebtRow>
   )
 }
 
 function Debts({ b, meId, animate }: { b: Balances; meId: number; animate: boolean }) {
   const { toMe, fromMe, others, toMeTotal, fromMeTotal } = splitDebts(b, meId)
-  // Debt rows rise in one after another, continuing across the three lists.
+  // Debt rows rise in one after another, continuing across the three lists. Rows behind "Show all" don't, so
+  // revealing them is instant.
   let n = 0
-  const next = () => rise(animate, 40 * Math.min(n++, 5))
+  const next = (i: number, { length }: Debt[]) =>
+    rise(animate && !(length >= LONG_LIST && i >= SHORT_LIST), 40 * Math.min(n++, 5))
 
   return (
     <>
@@ -235,71 +261,41 @@ function Debts({ b, meId, animate }: { b: Balances; meId: number; animate: boole
         </p>
       )}
 
+      {/* Each list's key includes the view, so a switch closes "Show all" and resets row errors. */}
       {fromMe.length > 0 && (
-        <section>
-          <div className="flex items-baseline justify-between px-1">
-            <SectionHeader>You owe</SectionHeader>
-            {fromMe.length > 1 && (
-              <span className="text-callout text-brand-text">{formatMoney(fromMeTotal, b.currency)}</span>
-            )}
-          </div>
-          <Card>
-            <ul className="divide-y divide-separator">
-              {fromMe.map((d) => (
-                <OweRow key={`${b.simplified}-${d.to_user.id}`} d={d} b={b} motion={next()} />
-              ))}
-            </ul>
-          </Card>
-        </section>
+        <PeopleList
+          key={`owe-${b.simplified}`}
+          title="You owe"
+          total={fromMe.length > 1 ? formatMoney(fromMeTotal, b.currency) : undefined}
+          items={fromMe.map((d, i) => <OweRow key={debtKey(d)} d={d} b={b} motion={next(i, fromMe)} />)}
+        />
       )}
 
       {toMe.length > 0 && (
-        <section>
-          <div className="flex items-baseline justify-between px-1">
-            <SectionHeader>Owes you</SectionHeader>
-            {toMe.length > 1 && (
-              <span data-testid="to-me-total" className="text-callout text-brand-text">
-                {formatMoney(toMeTotal, b.currency)}
-              </span>
-            )}
-          </div>
-          <Card>
-            <ul className="divide-y divide-separator">
-              {/* key includes the view, so row errors reset when the view toggles */}
-              {toMe.map((d) => (
-                <NudgeRow key={`${b.simplified}-${d.from_user.id}`} d={d} b={b} motion={next()} />
-              ))}
-            </ul>
-          </Card>
-        </section>
+        <PeopleList
+          key={`owed-${b.simplified}`}
+          title="Owes you"
+          total={toMe.length > 1 ? formatMoney(toMeTotal, b.currency) : undefined}
+          items={toMe.map((d, i) => <NudgeRow key={debtKey(d)} d={d} b={b} motion={next(i, toMe)} />)}
+        />
       )}
 
       {others.length > 0 && (
-        <section>
-          <SectionHeader>Between others</SectionHeader>
-          <Card>
-            <ul className="divide-y divide-separator">
-              {others.map((d) => {
-                const m = next()
-                return (
-                  <li
-                    key={`${d.from_user.id}-${d.to_user.id}`}
-                    className={`flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 ${m.className ?? ''}`}
-                    style={m.style}
-                  >
-                    <Avatar name={d.from_user.display_name} id={d.from_user.id} round />
-                    <p className="min-w-0 flex-[1_1_8rem] text-body font-medium wrap-anywhere">
-                      {d.from_user.display_name} owes {d.to_user.display_name}
-                    </p>
-                    <span className="ml-auto whitespace-nowrap font-display text-amount-m tabular-nums text-subtitle">
-                      {formatMoney(d.amount, b.currency)}
-                    </span>
-                  </li>
-                )
-              })}
-            </ul>
-          </Card>
-        </section>
+        <PeopleList
+          key={`others-${b.simplified}`}
+          title="Between others"
+          items={others.map((d, i) => (
+            <DebtRow key={debtKey(d)} motion={next(i, others)} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <Avatar name={d.from_user.display_name} id={d.from_user.id} round />
+              <p className="min-w-0 flex-[1_1_8rem] text-body font-medium wrap-anywhere">
+                {d.from_user.display_name} owes {d.to_user.display_name}
+              </p>
+              <span className="ml-auto whitespace-nowrap font-display text-amount-m tabular-nums text-subtitle">
+                {formatMoney(d.amount, b.currency)}
+              </span>
+            </DebtRow>
+          ))}
+        />
       )}
 
       <NetWorking b={b} />

@@ -23,6 +23,23 @@ export function splitDebts(b: Balances, meId: number) {
   }
 }
 
+export const debtKey = (d: Debt) => `${d.from_user.id}-${d.to_user.id}`
+
+/** Debts in `held` (keys) keep that order. The rest follow: people on nudge cooldown after everyone else, then
+ *  largest first, then by key. */
+export function orderDebts(debts: Debt[], held: string[] = []): Debt[] {
+  const at = (d: Debt) => {
+    const i = held.indexOf(debtKey(d))
+    return i < 0 ? held.length : i
+  }
+  const nudged = (d: Debt) => Number(!!d.nudge_retry_after_seconds)
+  return [...debts].sort(
+    (a, b) =>
+      at(a) - at(b) || nudged(a) - nudged(b) || centsOf(b.amount) - centsOf(a.amount) ||
+      debtKey(a).localeCompare(debtKey(b)),
+  )
+}
+
 export type NetLine = { key: 'paid' | 'share' | 'sent' | 'received' | 'rounding'; label: string; amount: string }
 
 /** Net card working: signed lines that add up to `net_balance`, plus a Rounding line for any dust.
@@ -103,9 +120,11 @@ export function viewCopy(b: Balances): { simplified: string; all: string } {
     ? b.default_simplified
       ? ` On because ${b.group_simplifies ? 'this group simplifies' : 'you prefer simplified'} debts.`
       : ''
-    : n < b.debts.length
-      ? ` Simplifying would cut this to ${n} payment${n === 1 ? '' : 's'}.`
-      : ''
+    : n >= b.debts.length
+      ? ''
+      : n
+        ? ` Simplifying would cut this to ${n} payment${n === 1 ? '' : 's'}.`
+        : ' Simplifying would clear them all.'
   return {
     simplified: `Fewest payments, same totals.${why}`,
     all: 'Every debt as recorded. You can open the bills behind each one.',
