@@ -23,8 +23,13 @@ export function NetTitle({ b }: { b: Balances }) {
           {!square && (
             <>
               {' '}
-              <span className={`whitespace-nowrap tabular-nums ${TONE[moneyTone(net)]}`}>
-                {formatMoney(shown, b.currency)}
+              {/* An unseen copy of the final amount shares the cell, so the title wraps once, before the count
+                  starts, and the rows below never move. Drawn by CSS: it is not a second copy of the text. */}
+              <span
+                data-final={formatMoney(net, b.currency)}
+                className="inline-grid whitespace-nowrap tabular-nums before:invisible before:content-[attr(data-final)] before:[grid-area:1/1]"
+              >
+                <span className={`[grid-area:1/1] ${TONE[moneyTone(net)]}`}>{formatMoney(shown, b.currency)}</span>
               </span>
             </>
           )}

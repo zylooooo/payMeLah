@@ -185,6 +185,28 @@ test('a missing exchange rate is still mentioned', async ({ page }) => {
   await expect(page.getByText('Couldn’t get rates for IDR. Those amounts may be off.')).toBeVisible()
 })
 
+test('the rows never move while the amount counts up', async ({ page }) => {
+  // S$1,234.50 is one the title wraps for at 360px, but only once the count has grown.
+  const big = { ...SIMPLIFIED, my: { ...SIMPLIFIED.my, net_balance: '1234.50' } }
+  await page.setViewportSize({ width: 360, height: 844 })
+  await page.addInitScript(() => {
+    const seen: { top: number; title: string }[] = []
+    Object.assign(window, { seen })
+    const sample = () => {
+      const first = document.querySelector('section') // offsetTop ignores the rows' entrance translate
+      const title = document.querySelector('h1 [aria-hidden]')
+      if (first && title && document.fonts.status === 'loaded') seen.push({ top: first.offsetTop, title: title.textContent! })
+      requestAnimationFrame(sample)
+    }
+    requestAnimationFrame(sample)
+  })
+  await openApp(page, { path: '/groups/12/balances', api: api({ 'GET /api/groups/12/balances': big }) })
+  await expect(page.locator('h1 [aria-hidden]')).toHaveText('You get back S$1,234.50')
+  const seen = await page.evaluate(() => (window as unknown as { seen: { top: number; title: string }[] }).seen)
+  expect(new Set(seen.map((s) => s.title)).size, 'sampled during the count').toBeGreaterThan(1)
+  expect([...new Set(seen.map((s) => s.top))]).toHaveLength(1)
+})
+
 for (const [sign, label] of [['', 'You get back'], ['-', 'You owe']] as const)
   test(`the title is not cut at 320px (${label})`, async ({ page }) => {
     const groupName = 'A'.repeat(40)
