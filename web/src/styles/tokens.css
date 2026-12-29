@@ -24,7 +24,7 @@
   --pml-on-brand: #4a2600;
   --pml-brand-text: #a85a00;
   --pml-brand-tint: #fff4e6;
-  --pml-owed: #12774f; /* 4.66:1 even on the 8% press wash; #16875a fell to 4.14 on hover */
+  --pml-owed: #12774f; /* 5.01:1 even on the 5% press wash; #16875a fell to 4.14 on hover */
   --pml-owe: #c8385a;
   --pml-bg-sunken: #e7e7ec;
   --pml-doodle: #ff9a2e;
@@ -33,9 +33,9 @@
   --pml-shimmer: #ffffffa6;
   --pml-focus: #1b6aa8;
   --pml-thumb: #ffffff; /* the picked segment in a segmented control */
-  /* Row wash: 4% keeps owed green, owe red and brand-text above 4.5:1 while hovered. */
+  /* owe red on a washed card stops reaching 4.5:1 above 5.4% */
   --pml-wash-hover: 4%;
-  --pml-wash-press: 8%;
+  --pml-wash-press: 5%;
 }
 [data-theme=dark] {
   --pml-brand-text: #ffb059;

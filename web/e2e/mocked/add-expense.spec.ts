@@ -162,6 +162,25 @@ for (const [mode, field] of [['Exact','Amount for Mei Ling'], ['Items', 'Price o
     expect(await message.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1)
   })
 
+for (const width of [390, 320])
+  for (const [mode, field] of [['Exact', 'Amount for Mei Ling'], ['Items', 'Price of Item 1']] as const)
+    test(`both “Did you mean” choices fit in the ${mode} field at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 700 })
+      await openApp(page, { path: PATH, api: addExpenseApi() })
+      await page.getByLabel('Amount').fill('84')
+      await page.getByRole('button', { name: 'Split equally, change' }).click()
+      await page.getByRole('radio', { name: mode }).check({ force: true })
+      if (mode === 'Items') await page.getByRole('button', { name: '+ Add item' }).click()
+      const input = page.getByLabel(field)
+      await input.fill('12,5')
+      const label = (await input.locator('xpath=..').boundingBox())!
+      for (const choice of ['S$12.50', 'S$125.00']) {
+        const box = (await page.getByRole('button', { name: choice, exact: true }).boundingBox())!
+        expect(box.x).toBeGreaterThanOrEqual(label.x)
+        expect(box.x + box.width).toBeLessThanOrEqual(label.x + label.width + 0.5)
+      }
+    })
+
 // Sheets cover the mock header, so press the stand-in Back with a synthetic click.
 const pressBack = (page: Page) => page.getByTestId('back-button').dispatchEvent('click')
 

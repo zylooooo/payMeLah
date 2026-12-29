@@ -122,7 +122,7 @@ export function MoneyInput({ value, currency, onChange, className, style, placeh
         {over && <span data-over className={`rounded-md bg-section px-1 text-owe ${autoWidth ? '' : '-mx-1 whitespace-normal'}`}>{overLimitText(currency)}</span>}
         {!over && cents !== null && !wholeChoice && `= ${formatMoney(fromCents(cents), currency)}`}
         {!over && choice && (
-          <span className="inline-flex items-center gap-1">
+          <span className={`inline-flex items-center gap-1 ${autoWidth ? '' : 'flex-wrap justify-end'}`}>
             {wholeChoice && !ambiguous ? `No decimals in ${currency}:` : 'Did you mean'}
             {choice.map((c, i) => (
               <span key={c} className="inline-flex items-center gap-1">

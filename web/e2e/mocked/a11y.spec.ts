@@ -74,9 +74,9 @@ test('profile focus order follows the visual order, with a visible ring', async 
   expect(await next[0].evaluate((e) => getComputedStyle(e).outlineStyle)).not.toBe('none')
 })
 
-// Forced dark puts our own colours on screen, so axe judges them. The snow canvas would hide page text from axe.
-async function forceDark(page: Page) {
-  await page.addInitScript(() => localStorage.setItem('pml-appearance', 'dark'))
+// A forced palette puts our own colours on screen, so axe judges them. The snow canvas would hide page text from axe.
+async function forcePalette(page: Page, appearance: 'light' | 'dark') {
+  await page.addInitScript((a) => localStorage.setItem('pml-appearance', a), appearance)
   await page.route('**/src/lib/features.ts*', (r) => r.fulfill({ contentType: 'text/javascript', body: 'export const SNOW_ENABLED = false' }))
 }
 
@@ -217,19 +217,20 @@ for (const [name, path, api, row] of [
   ['group', '/', homeApi(), 'group-card'],
   ['archived', '/', homeApi(), 'archived-row'],
 ] as const)
-  test(`dark ${name} rows stay readable while hovered and pressed`, async ({ page }) => {
-    await forceDark(page)
-    await openApp(page, { path, api })
-    const rows = page.getByTestId(row)
-    const target = name === 'group' ? rows.nth(1) : rows // the second group is one you owe
-    await target.hover()
-    await expect(target).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-    expect(await a11yViolations(page)).toEqual([])
-    await page.mouse.down()
-    expect(await a11yViolations(page)).toEqual([])
-    // dimming fades the text too, and axe can't judge all of it past the list's hairline.
-    // Read after the scan, which waits for the press transition to finish.
-    await expect(target).toHaveCSS('opacity', '1')
-    await page.mouse.move(0, 0) // release off the row, so it isn't clicked
-    await page.mouse.up()
-  })
+  for (const appearance of ['light', 'dark'] as const)
+    test(`${appearance} ${name} rows stay readable while hovered and pressed`, async ({ page }) => {
+      await forcePalette(page, appearance)
+      await openApp(page, { path, api })
+      const rows = page.getByTestId(row)
+      const target = name === 'group' ? rows.nth(1) : rows // the second group is one you owe
+      await target.hover()
+      await expect(target).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+      expect(await a11yViolations(page)).toEqual([])
+      await page.mouse.down()
+      expect(await a11yViolations(page)).toEqual([])
+      // dimming fades the text too, and axe can't judge all of it past the list's hairline.
+      // Read after the scan, which waits for the press transition to finish.
+      await expect(target).toHaveCSS('opacity', '1')
+      await page.mouse.move(0, 0) // release off the row, so it isn't clicked
+      await page.mouse.up()
+    })

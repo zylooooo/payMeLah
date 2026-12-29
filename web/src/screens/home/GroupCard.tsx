@@ -27,7 +27,7 @@ export function GroupCard({
       <Link
         href={`/groups/${group.id}`}
         data-testid="group-card"
-        className="hover-row flex items-center gap-3 px-4 py-3.5 focus-visible:-outline-offset-2 active:opacity-80 dark:active:opacity-100"
+        className="hover-row flex items-center gap-3 px-4 py-3.5 focus-visible:-outline-offset-2"
       >
         <Avatar name={group.name} id={group.id} />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
