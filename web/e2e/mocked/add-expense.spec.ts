@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import { a11yViolations } from '../support/a11y'
 import {
-  BALI_MEMBERS, WEN, activityItem, addExpenseApi, apiError, expenseItem, expensePage, me, memberOut,
+  BALI_MEMBERS, WEN, activityItem, addExpenseApi, apiError, expenseItem, expensePage, me, memberOut, userRef,
 } from '../support/fixtures'
 import { expect, openApp, test } from '../support/test'
 import { compareShot, mangoOnWhite } from '../support/theme'
@@ -29,8 +29,7 @@ for (const [when, away] of [['1 minute', '01:00'], ['6 minutes', '06:00']] as co
     await page.clock.fastForward(away)
     await page.getByTestId('main-button').click()
 
-    await expect(page.getByRole('button', { name: 'Between 5 people' })).toBeVisible()
-    await expect(page.getByText('Split 5 ways')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Between 5 people' })).toHaveText('5 people')
   })
 
 test('the form opens when the group goes stale while members are still loading', async ({ page }) => {
@@ -128,8 +127,8 @@ test('the over-limit message fits under the amount at 320px', async ({ page }) =
   await page.getByLabel('Amount').fill('1000000001')
   await page.evaluate(() => document.fonts.ready)
   const message = (await page.getByText('Max S$1,000,000,000.00 a bill').boundingBox())!
-  const phrase = (await page.getByText(/^Split /).first().boundingBox())!
-  expect(message.y + message.height).toBeLessThanOrEqual(phrase.y)
+  const below = (await page.getByRole('button', { name: /^Calculator/ }).boundingBox())!
+  expect(message.y + message.height).toBeLessThanOrEqual(below.y)
   expect(message.x).toBeGreaterThanOrEqual(0)
   expect(message.x + message.width).toBeLessThanOrEqual(320)
   await expect(page.getByTestId('main-button')).toBeDisabled()
@@ -161,6 +160,69 @@ for (const [mode, field] of [['Exact','Amount for Mei Ling'], ['Items', 'Price o
     expect(box.x + box.width).toBeLessThanOrEqual(label.x + label.width + 0.5)
     expect(await message.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1)
   })
+
+for (const width of [390, 320])
+  for (const [mode, field] of [['Exact', 'Amount for Mei Ling'], ['Items', 'Price of Item 1']] as const)
+    test(`both “Did you mean” choices fit in the ${mode} field at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 700 })
+      await openApp(page, { path: PATH, api: addExpenseApi() })
+      await page.getByLabel('Amount').fill('84')
+      await page.getByRole('button', { name: 'Split equally, change' }).click()
+      await page.getByRole('radio', { name: mode }).check({ force: true })
+      if (mode === 'Items') await page.getByRole('button', { name: '+ Add item' }).click()
+      const input = page.getByLabel(field)
+      for (const [typed, ...choices] of [['12,5', 'S$12.50', 'S$125.00'], ['12345678,5', 'S$12,345,678.50', 'S$123,456,785.00']]) {
+        await input.fill(typed)
+        for (const choice of choices) {
+          const button = page.getByRole('button', { name: choice, exact: true })
+          await expect(button).toBeVisible()
+          const label = (await input.locator('xpath=..').boundingBox())!
+          const box = (await button.boundingBox())!
+          expect(box.x).toBeGreaterThanOrEqual(label.x)
+          expect(box.x + box.width).toBeLessThanOrEqual(label.x + label.width + 0.5)
+        }
+      }
+    })
+
+test('a tap straight after an unclear amount still lands', async ({ page }) => {
+  await openApp(page, { path: PATH, api: addExpenseApi() })
+  const pill = page.getByRole('button', { name: /^Calculator/ })
+  await page.getByLabel('Amount').fill('12,5')
+  const before = (await pill.boundingBox())!
+  // by hand: click() would re-aim if the prompt moved the button
+  await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2)
+  await page.mouse.down()
+  await page.mouse.up()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await expect(page.getByText('Did you mean')).toBeVisible() // asked once the tap is through
+})
+
+test('both “Did you mean” choices for the big amount stay on a 320px screen', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 })
+  await openApp(page, { path: PATH, api: addExpenseApi() })
+  await page.getByLabel('Amount').fill('12345678,5')
+  for (const choice of ['S$12,345,678.50', 'S$123,456,785.00']) {
+    const button = page.getByRole('button', { name: choice, exact: true })
+    await expect(button).toBeVisible()
+    const box = (await button.boundingBox())!
+    expect(box.x).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width).toBeLessThanOrEqual(320)
+    expect(box.y + box.height).toBeLessThanOrEqual((await page.getByRole('button', { name: /^Calculator/ }).boundingBox())!.y)
+  }
+})
+
+for (const width of [390, 320])
+  for (const count of [4, 5, 12])
+    test(`the sentence’s people count fits ${count} people at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 700 })
+      const extra = Array.from({ length: count - 4 }, (_, i) => memberOut(userRef(1005 + i, `Friend ${i + 1}`)))
+      const members = { ...BALI_MEMBERS, members: [...BALI_MEMBERS.members, ...extra] }
+      await openApp(page, { path: PATH, api: addExpenseApi({ 'GET /api/groups/12/members': members }) })
+      const part = page.getByRole('button', { name: `Between ${count} people`, exact: true })
+      await expect(part).toHaveText(`${count} people`)
+      expect(await part.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false)
+    })
 
 // Sheets cover the mock header, so press the stand-in Back with a synthetic click.
 const pressBack = (page: Page) => page.getByTestId('back-button').dispatchEvent('click')
@@ -224,8 +286,7 @@ test('nothing can be changed while a save is running; a failure unlocks it all',
     page.getByLabel('What was it for?'),
     page.getByRole('button', { name: 'Paid by you, change' }),
     page.getByRole('button', { name: 'Currency SGD, change' }),
-    page.getByRole('button', { name: 'Calculator' }),
-    page.getByRole('button', { name: /^Calculate with service charge/ }),
+    page.getByRole('button', { name: /^Calculator/ }),
     page.getByRole('radio', { name: 'Food & Drink' }),
     page.getByLabel('Date'),
   ]
@@ -289,7 +350,7 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page.locator('html')).toHaveAttribute('data-closing-confirmation', 'false')
 
       await page.getByLabel('Amount').fill('84')
-      await expect(page.getByText('Split 4 ways ≈ S$21.00 each')).toBeVisible()
+      await expect(page.getByText('S$21.00 each', { exact: true })).toBeVisible()
       await expect(main).toBeEnabled()
       await expect(page.locator('html')).toHaveAttribute('data-closing-confirmation', 'true')
       await page.screenshot({ path: `test-results/03-add-expense-${theme}.png`, fullPage: true })
@@ -564,4 +625,92 @@ test.describe('a failed save on a short screen', () => {
     await expect(page.getByRole('alert')).toBeAttached()
     await expect.poll(() => scrollY(page)).toBe(y)
   })
+})
+
+// The form is its own file, fetched ahead of time so tapping Add expense doesn't wait for it.
+const FORM_FILE = '**/src/screens/expense/ExpenseFormScreen.tsx*'
+
+test('Add expense from a group opens with no skeleton once the form file is prefetched', async ({ page }) => {
+  await page.clock.install() // nothing below goes stale
+  await openApp(page, { path: '/groups/12', api: addExpenseApi() })
+  await page.waitForLoadState('networkidle') // the prefetch
+  await expect(page.getByTestId('main-button')).toBeVisible()
+  const go = (path: string) => page.evaluate((p) => history.pushState(null, '', p), path)
+  await go('/groups/12/members') // caches the member list, so only the form file could show a skeleton
+  await expect(page.getByText('Mei Ling')).toBeVisible()
+  await go('/groups/12')
+  await expect(page.getByTestId('main-button')).toHaveText('Add expense')
+  await page.evaluate(() => {
+    new MutationObserver(() => {
+      if (document.querySelector('[aria-label="Loading"]')) document.documentElement.dataset.skeleton = 'seen'
+    }).observe(document.body, { childList: true, subtree: true })
+  })
+  await page.getByTestId('main-button').click()
+  await expect(page.getByLabel('Amount')).toBeVisible()
+  await expect(page.locator('html')).not.toHaveAttribute('data-skeleton')
+})
+
+test('a form file that fails to load shows the error, Back works, and Try again reloads it', async ({ page }) => {
+  await page.route(FORM_FILE, (route) => route.abort())
+  await openApp(page, { path: '/groups/12', api: addExpenseApi() })
+  await page.getByTestId('main-button').click()
+  await expect(page.getByRole('heading', { name: 'Alamak, something broke' })).toBeVisible()
+  await expect(page.getByText("We couldn't load the expense form just now.")).toBeVisible()
+  await page.getByTestId('back-button').click()
+  await expect(page).toHaveURL(/\/groups\/12$/)
+
+  await page.getByTestId('main-button').click()
+  await expect(page.getByRole('heading', { name: 'Alamak, something broke' })).toBeVisible()
+  await page.unroute(FORM_FILE)
+  await page.getByTestId('main-button').click() // Try again
+  await expect(page.getByRole('heading', { name: 'Add expense' })).toBeVisible()
+  await expect(page).toHaveURL(/\/groups\/12\/expenses\/new$/)
+})
+
+/** From Group home, taps Add expense while the form file is blocked. */
+async function openBrokenForm(page: Page) {
+  await page.route(FORM_FILE, (route) => route.abort())
+  await openApp(page, { path: '/groups/12', api: addExpenseApi() })
+  await page.getByTestId('main-button').click()
+  await expect(page.getByRole('heading', { name: 'Alamak, something broke' })).toBeVisible()
+}
+
+test('Try again while offline keeps the app on screen', async ({ page, context }) => {
+  await openBrokenForm(page)
+  await page.evaluate(() => ((window as { __samePage?: boolean }).__samePage = true))
+  await context.setOffline(true)
+  await page.getByTestId('main-button').click() // Try again
+  await page.waitForTimeout(1_000) // let a wrong reload happen
+  await expect(page.getByRole('heading', { name: 'Alamak, something broke' })).toBeVisible()
+  expect(await page.evaluate(() => (window as { __samePage?: boolean }).__samePage)).toBe(true)
+})
+
+test('a slow form file shows loading, Back works, then the form appears', async ({ page }) => {
+  let release = () => {}
+  const held = new Promise<void>((done) => (release = done))
+  await page.route(FORM_FILE, async (route) => {
+    await held
+    return route.continue()
+  })
+  await openApp(page, { path: '/groups/12', api: addExpenseApi() })
+  await page.getByTestId('main-button').click()
+  await expect(page.getByRole('status', { name: 'Loading' })).toBeVisible()
+  await page.getByTestId('back-button').click()
+  await expect(page).toHaveURL(/\/groups\/12$/)
+
+  await page.getByTestId('main-button').click()
+  await expect(page.getByRole('status', { name: 'Loading' })).toBeVisible()
+  release()
+  await expect(page.getByRole('heading', { name: 'Add expense' })).toBeVisible()
+})
+
+test('typed input survives coming back to the app', async ({ page }) => {
+  await page.clock.install()
+  await openApp(page, { path: PATH, api: addExpenseApi() })
+  await page.getByLabel('Amount').fill('84')
+  await page.clock.fastForward('00:31')
+  const refetched = page.waitForResponse((r) => r.url().endsWith('/api/groups/12/members'))
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+  await refetched
+  await expect(page.getByLabel('Amount')).toHaveValue('84')
 })

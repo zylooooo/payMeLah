@@ -52,7 +52,7 @@ export function DebtView({ b, loading, onChange }: {
                 />
                 <span
                   aria-hidden
-                  className="grid size-6 shrink-0 place-items-center rounded-full border-2 border-hint text-on-brand peer-checked:border-brand peer-checked:bg-brand peer-focus-visible:ring-2 peer-focus-visible:ring-link"
+                  className="grid size-6 shrink-0 place-items-center rounded-full border-2 border-hint text-on-brand peer-checked:border-brand peer-checked:bg-brand peer-focus-visible:ring-2 peer-focus-visible:ring-focus"
                 >
                   {o.value === simplified && '✓'}
                 </span>

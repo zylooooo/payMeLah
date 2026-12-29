@@ -1,4 +1,3 @@
-import { useEffect, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { HandMoneyIcon, WalletIcon } from '@solar-icons/react/bold-duotone'
 import { SettingsIcon } from '@solar-icons/react/linear'
@@ -12,6 +11,7 @@ import { PaymentRow } from '../../components/PaymentRow'
 import { QueryErrorView } from '../../components/QueryErrorView'
 import { Screen } from '../../components/Screen'
 import { SectionHeader } from '../../components/SectionHeader'
+import { CHIP_ROW, chipClass, useWheelSideways } from '../../components/chipRow'
 import type { Schemas } from '../../lib/api'
 import { mergeFeed } from '../../lib/balances'
 import { CATEGORY_LABELS, CATEGORY_ORDER, type Category } from '../../lib/categories'
@@ -179,7 +179,7 @@ function GroupHomeLoaded({ g, meId }: { g: Group; meId: number }) {
               type="button"
               disabled={list.isFetchingNextPage}
               onClick={() => void list.fetchNextPage()}
-              className="hover-row pressable mx-auto mt-4 block h-11 rounded-full bg-section px-5 text-callout text-link disabled:opacity-50"
+              className="hover-fill pressable mx-auto mt-4 block h-11 rounded-full bg-section px-5 text-callout text-link disabled:opacity-50"
             >
               Show older
             </button>
@@ -216,7 +216,7 @@ function BalanceHero({ g }: { g: Group }) {
       <div className="flex items-start justify-between gap-3 p-4">
         <div className="min-w-0">
           <p className={`text-callout ${TONE_CLASS[hero.tone]}`}>{hero.title}</p>
-          <p className={`relative inline-block font-display text-amount-l tabular-nums ${empty ? 'text-hint' : 'text-text'}`}>
+          <p className={`relative inline-block font-display text-amount-l max-[359px]:text-h1 tabular-nums ${empty ? 'text-hint' : 'text-text'}`}>
             {shown === g.my_net ? (
               formatMoney(g.my_net, g.currency)
             ) : (
@@ -266,42 +266,24 @@ function CategoryChips({
   value?: Category | 'payment'
   onChange: (c?: Category | 'payment') => void
 }) {
-  const chip = (active: boolean) =>
-    `hover-fill pressable flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-callout ${active ? 'bg-text text-bg' : 'bg-section text-text'}`
-  // A mouse wheel only scrolls up/down, so on desktop the hidden-scrollbar row was stuck: turn the
-  // wheel sideways while the row can still move, then let the page scroll. Non-passive so the page
-  // doesn't scroll at the same time (React's onWheel is passive).
-  const row = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const el = row.current
-    if (!el) return
-    const onWheel = (e: WheelEvent) => {
-      if (Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return // trackpad / shift+wheel already scroll sideways
-      const max = el.scrollWidth - el.clientWidth
-      if ((e.deltaY < 0 && el.scrollLeft <= 0) || (e.deltaY > 0 && el.scrollLeft >= max - 1)) return
-      e.preventDefault()
-      el.scrollLeft += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY // Firefox can report lines, not pixels
-    }
-    el.addEventListener('wheel', onWheel, { passive: false })
-    return () => el.removeEventListener('wheel', onWheel)
-  }, [])
+  const row = useWheelSideways()
   // ponytail: all nine categories are always shown; hide unused ones if the row feels long
   return (
     <div
       ref={row}
       role="group"
       aria-label="Filter by category"
-      className="-mx-4 mt-4 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      className={`${CHIP_ROW} mt-3 -mb-1`}
     >
-      <button type="button" aria-pressed={!value} className={chip(!value)} onClick={() => onChange(undefined)}>
+      <button type="button" aria-pressed={!value} className={chipClass(!value)} onClick={() => onChange(undefined)}>
         All
       </button>
-      <button type="button" aria-pressed={value === 'payment'} className={chip(value === 'payment')} onClick={() => onChange('payment')}>
+      <button type="button" aria-pressed={value === 'payment'} className={chipClass(value === 'payment')} onClick={() => onChange('payment')}>
         <HandMoneyIcon size={18} aria-hidden />
         Payments
       </button>
       {CATEGORY_ORDER.map((c) => (
-        <button key={c} type="button" aria-pressed={value === c} className={chip(value === c)} onClick={() => onChange(c)}>
+        <button key={c} type="button" aria-pressed={value === c} className={chipClass(value === c)} onClick={() => onChange(c)}>
           <CategoryIcon category={c} size="sm" />
           {CATEGORY_LABELS[c]}
         </button>

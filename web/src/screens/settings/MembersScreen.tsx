@@ -30,7 +30,7 @@ export function MembersScreen() {
   const target = list.find((m) => m.id === selected && m.actions.length > 0) ?? null // closes itself once they're gone
   return (
     <Screen>
-      <h1 className="sr-only">Members</h1>
+      <h1 className="mb-3 px-1 font-display text-h2">Members</h1>
       {canManage && (
         <p className="mb-3 px-1 text-footnote text-hint">
           Tap someone to change their role or remove them. People who still owe or are owed can’t be removed until settled.

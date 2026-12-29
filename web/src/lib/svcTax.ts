@@ -1,4 +1,4 @@
-/** Service charge & tax rates for the "Add service & tax" row, remembered per group and currency on this device. */
+/** Service charge & tax rates for the calculator, remembered per group and currency on this device. */
 export type Rates = { svc: string; tax: string }
 
 // ponytail: per-device localStorage; move to a group column if members want shared rates

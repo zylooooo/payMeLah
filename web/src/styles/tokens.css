@@ -24,16 +24,18 @@
   --pml-on-brand: #4a2600;
   --pml-brand-text: #a85a00;
   --pml-brand-tint: #fff4e6;
-  --pml-owed: #12774f; /* 4.66:1 even on the 8% press wash; #16875a fell to 4.14 on hover */
+  --pml-owed: #12774f; /* 5.01:1 even on the 5% press wash; #16875a fell to 4.14 on hover */
   --pml-owe: #c8385a;
   --pml-bg-sunken: #e7e7ec;
   --pml-doodle: #ff9a2e;
   --pml-danger-tint: #fdecec;
   --pml-scrim: #00000066;
   --pml-shimmer: #ffffffa6;
-  /* Row wash: 4% keeps owed green, owe red and brand-text above 4.5:1 while hovered. */
+  --pml-focus: #1b6aa8;
+  --pml-thumb: var(--tg-theme-section-bg-color, #ffffff); /* the picked segment in a segmented control */
+  /* owe red on a washed card stops reaching 4.5:1 above 5.4% */
   --pml-wash-hover: 4%;
-  --pml-wash-press: 8%;
+  --pml-wash-press: 5%;
 }
 [data-theme=dark] {
   --pml-brand-text: #ffb059;
@@ -45,30 +47,33 @@
   --pml-danger-tint: #3d2326; /* no dark frame for 08/10 in Figma; confirm in Plan 6's dark audit */
   --pml-scrim: #00000099;
   --pml-shimmer: #ffffff12;
-  --pml-wash-hover: 7%;
-  --pml-wash-press: 12%;
+  --pml-focus: #62bcf9;
+  --pml-thumb: #636366;
+  /* grey hint on a washed card stops reaching 4.5:1 above 3.9% */
+  --pml-wash-hover: 2%;
+  --pml-wash-press: 3.5%;
 }
 [data-theme=dark] { color-scheme: dark; } /* native date picker, scrollbars */
 
-/* Profile → Appearance forces a palette (Figma's Telegram reference themes, as in lib/telegram.tsx).
+/* Profile → Appearance forces a palette (the same values as THEMES in lib/telegram.tsx).
    !important is needed to beat the SDK's inline --tg-theme-* vars, which keep tracking Telegram. */
 :root[data-appearance=light] {
   --tg-theme-bg-color: #ffffff !important;
   --tg-theme-secondary-bg-color: #f1f1f4 !important;
   --tg-theme-section-bg-color: #ffffff !important;
   --tg-theme-text-color: #0f0f0f !important;
-  --tg-theme-hint-color: #999da1 !important;
-  --tg-theme-subtitle-text-color: #707579 !important;
-  --tg-theme-link-color: #2481cc !important;
+  --tg-theme-hint-color: #63686c !important;
+  --tg-theme-subtitle-text-color: #63686c !important;
+  --tg-theme-link-color: #1b6aa8 !important;
   --tg-theme-section-separator-color: #e4e4e8 !important;
-  --tg-theme-destructive-text-color: #e53935 !important;
+  --tg-theme-destructive-text-color: #c62828 !important;
 }
 :root[data-appearance=dark] {
   --tg-theme-bg-color: #212121 !important;
   --tg-theme-secondary-bg-color: #181818 !important;
   --tg-theme-section-bg-color: #2a2a2a !important;
   --tg-theme-text-color: #ffffff !important;
-  --tg-theme-hint-color: #7d7d7d !important;
+  --tg-theme-hint-color: #9a9a9a !important;
   --tg-theme-subtitle-text-color: #aaaaaa !important;
   --tg-theme-link-color: #62bcf9 !important;
   --tg-theme-section-separator-color: #353535 !important;
@@ -76,14 +81,14 @@
 }
 
 @theme inline {
-  /* Telegram theme vars (bound by the SDK); fallbacks = Figma light values for plain browsers. */
+  /* Telegram theme vars (bound by the SDK); fallbacks = the forced light palette, for plain browsers. */
   --color-bg: var(--tg-theme-bg-color, #ffffff);
   --color-bg-secondary: var(--tg-theme-secondary-bg-color, #f1f1f4);
   --color-section: var(--tg-theme-section-bg-color, #ffffff);
   --color-text: var(--tg-theme-text-color, #0f0f0f);
-  --color-hint: var(--tg-theme-hint-color, #999da1);
-  --color-subtitle: var(--tg-theme-subtitle-text-color, #707579);
-  --color-link: var(--tg-theme-link-color, #2481cc);
+  --color-hint: var(--tg-theme-hint-color, #63686c);
+  --color-subtitle: var(--tg-theme-subtitle-text-color, #63686c);
+  --color-link: var(--tg-theme-link-color, #1b6aa8);
   --color-separator: var(--tg-theme-section-separator-color, #e4e4e8);
   /* Brand */
   --color-brand: var(--pml-brand);
@@ -94,9 +99,11 @@
   --color-owe: var(--pml-owe);
   --color-sunken: var(--pml-bg-sunken);
   --color-doodle: var(--pml-doodle);
-  --color-destructive: var(--tg-theme-destructive-text-color, #e53935);
+  --color-destructive: var(--tg-theme-destructive-text-color, #c62828);
   --color-danger-tint: var(--pml-danger-tint);
   --color-scrim: var(--pml-scrim);
+  --color-focus: var(--pml-focus);
+  --color-thumb: var(--pml-thumb);
 }
 
 @theme {
@@ -125,6 +132,11 @@ body {
 /* Browser surfaces in the brand: selection and caret. */
 ::selection { background-color: color-mix(in srgb, var(--pml-brand) 40%, transparent); }
 input, textarea { caret-color: var(--pml-brand-text); }
+/* Keyboard focus in our blue, not the browser's. A base rule, so outline-none and offset utilities still win. */
+@layer base {
+  :focus-visible { outline: 2px solid var(--pml-focus); }
+  :is(h1, main)[tabindex='-1'] { outline: none; } /* focused for screen readers only, not a control */
+}
 
 /* ---- Motion (lib/motion.ts). One ease family: expo-out arrivals, quicker exits. ---- */
 @theme {
@@ -189,6 +201,7 @@ input, textarea { caret-color: var(--pml-brand-text); }
     &:hover { background-color: color-mix(in srgb, var(--color-text) var(--pml-wash-hover), transparent); }
   }
   &:active { background-color: color-mix(in srgb, var(--color-text) var(--pml-wash-press), transparent); }
+  &:focus-visible { outline-offset: -2px; } /* rows sit flush in cards, which would clip a ring outside them */
 }
 
 @utility hover-fill {

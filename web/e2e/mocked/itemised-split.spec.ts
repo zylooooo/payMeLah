@@ -56,7 +56,7 @@ for (const theme of ['light', 'dark'] as const) {
 
       await main.click() // Done
       await expect(page.getByRole('button', { name: 'Split by items, change' })).toBeVisible()
-      await expect(page.getByText('Split 4 ways · by items')).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Between 4 people' })).toBeVisible()
       const posted = page.waitForRequest(isPost)
       await main.click() // Save
       expect((await posted).postDataJSON()).toMatchObject({

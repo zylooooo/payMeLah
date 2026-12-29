@@ -13,7 +13,7 @@ export function ExpenseRow({ item, meId, now }: Props) {
     <Link
       href={`/expenses/${item.id}`}
       data-testid="expense-row"
-      className="hover-row flex items-center gap-3 px-4 py-3 active:bg-bg-secondary"
+      className="hover-row flex items-center gap-3 px-4 py-3"
     >
       {/* Not mine: the tile fades and the title steps down to secondary text, so my own rows lead. */}
       <span className={out ? 'opacity-45 grayscale' : ''}>

@@ -64,14 +64,16 @@ test('toExpenseIn builds the API body', () => {
   })
 })
 
-test('splitPhrase (the line under the amount, Figma 03)', () => {
+test('splitPhrase: the line under the sentence says only what the sentence doesn’t', () => {
   const base = newExpenseForm(IDS, 1001, 'SGD')
   const phrase = (f: typeof base) => splitPhrase(f, resolveSplit(f.splitType as SplitType, f.amount, IDS, f.values[f.splitType as SplitType]))
-  expect(phrase({ ...base, amount: '84' })).toBe('Split 4 ways ≈ S$21.00 each')
-  expect(phrase(base)).toBe('Split 4 ways')
-  expect(phrase({ ...base, amount: '84', splitType: 'custom' })).toBe('Split 4 ways · by shares')
-  expect(phrase({ ...base, amount: '84', splitType: 'exact', values: { ...base.values, exact: { 1001: '84' } } })).toBe('Split 1 way · exact amounts')
+  expect(phrase({ ...base, amount: '84' })).toBe('S$21.00 each')
+  expect(phrase({ ...base, amount: '10.01' })).toBe('≈ S$2.50 each') // someone pays a cent more
+  expect(phrase(base)).toBe('')
+  expect(phrase({ ...base, amount: '84', splitType: 'custom' })).toBe('')
+  expect(phrase({ ...base, amount: '84', splitType: 'exact', values: { ...base.values, exact: { 1001: '84' } } })).toBe('')
   expect(phrase({ ...base, amount: '90', splitType: 'exact', values: { ...base.values, exact: { 1001: '84' } } })).toBe('Split doesn’t add up yet')
+  expect(phrase({ ...base, amount: '84', values: { ...base.values, equal: {} } })).toBe('Split doesn’t add up yet')
 })
 
 test('amountIsValid', () => {
@@ -107,5 +109,5 @@ test('items mode saves as a plain exact split', () => {
   expect(toExpenseIn(f, r)).toMatchObject({
     split_type: 'exact', participants: [{ user_id: 1001, value: '10.00' }, { user_id: 1002, value: '10.00' }],
   })
-  expect(splitPhrase(f, r)).toBe('Split 2 ways · by items')
+  expect(splitPhrase(f, r)).toBe('')
 })

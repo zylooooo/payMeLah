@@ -21,3 +21,12 @@ test('plain names still give uppercase initials', () => {
   expect(render(<Avatar name="ash lim" id={1} round />).container.textContent).toBe('AL')
   expect(render(<Avatar name="   " id={1} round />).container.textContent).toBe('?')
 })
+
+test('eight neighbouring ids get eight different user fills, none the old light orange', () => {
+  const fills = Array.from({ length: 8 }, (_, id) => {
+    const { container } = render(<Avatar name="Ash" id={id} round />)
+    return (container.firstElementChild as HTMLElement).style.backgroundColor
+  })
+  expect(new Set(fills).size).toBe(8)
+  expect(fills).not.toContain('rgb(254, 187, 91)')
+})

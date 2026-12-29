@@ -51,8 +51,8 @@ for (const theme of ['light', 'dark'] as const) {
       await main.click()
 
       await expect(page).toHaveURL(/\/expenses\/new$/)
-      await expect(page.getByText('Split 4 ways · exact amounts')).toBeVisible()
       await expect(page.getByRole('button', { name: 'Split by exact amounts, change' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Between 4 people' })).toBeVisible()
 
       await page.getByLabel('Amount', { exact: true }).fill('90') // "Split by exact amounts" also matches loosely
       await expect(page.getByText('Split doesn’t add up yet')).toBeVisible()
@@ -84,7 +84,8 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page.getByText('= S$33.60')).toBeVisible()
       await page.screenshot({ path: `test-results/07-split-shares-${theme}.png`, fullPage: true })
       await page.getByTestId('main-button').click()
-      await expect(page.getByText('Split 4 ways · by shares')).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Split by shares, change' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Between 4 people' })).toBeVisible()
       const posted = page.waitForRequest((r) => r.method() === 'POST')
       await page.getByTestId('main-button').click()
       expect((await posted).postDataJSON()).toMatchObject({

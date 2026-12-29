@@ -225,8 +225,8 @@ export function SettingsScreen() {
           </button>
         )}
         <Avatar name={g.name} id={g.id} size="lg" />
-        <h1 className="mt-2 font-display text-h2 break-words">{g.name}</h1>
-        {g.description && <p className="text-callout text-subtitle break-words">{g.description}</p>}
+        <h1 className="mt-2 max-w-full font-display text-h2 break-words">{g.name}</h1>
+        {g.description && <p className="max-w-full text-callout text-subtitle break-words">{g.description}</p>}
         <p className="text-footnote text-hint">
           {g.currency} default · {m.members.length} {m.members.length === 1 ? 'member' : 'members'} · since {since(g.created_at)}
         </p>

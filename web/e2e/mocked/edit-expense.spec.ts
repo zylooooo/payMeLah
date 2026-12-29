@@ -311,7 +311,8 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page.getByLabel('What was it for?')).toHaveValue('Chicken rice & kopi')
       await expect(page.getByRole('radio', { name: 'Food & Drink' })).toBeChecked()
       await expect(page.getByLabel('Date')).toHaveValue('2026-09-25')
-      await expect(page.getByText('Split 4 ways · by shares')).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Split by shares, change' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Between 4 people' })).toBeVisible()
       await expect(main).toHaveText('Save changes')
       await expect(page.locator('html')).toHaveAttribute('data-closing-confirmation', 'false')
       await page.screenshot({ path: `test-results/03-edit-expense-${theme}.png`, fullPage: true })
@@ -358,3 +359,11 @@ for (const theme of ['light', 'dark'] as const) {
     })
   })
 }
+
+test('a slow form file on Edit shows loading, and Back goes to the expense', async ({ page }) => {
+  await page.route('**/src/screens/expense/ExpenseFormScreen.tsx*', () => new Promise<void>(() => {}))
+  await openApp(page, { path: '/expenses/7/edit', api: api() })
+  await expect(page.getByRole('status', { name: 'Loading' })).toBeVisible()
+  await page.getByTestId('back-button').click()
+  await expect(page).toHaveURL(/\/expenses\/7$/)
+})

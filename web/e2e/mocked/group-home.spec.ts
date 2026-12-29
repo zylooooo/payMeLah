@@ -318,6 +318,7 @@ test.describe('Group home: coming back', () => {
   })
 
   test('saving after Split then Back opens the group at the top', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 500 }) // short enough for the form to scroll
     await openApp(page, {
       path: '/groups/12',
       api: longApi({

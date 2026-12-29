@@ -1,9 +1,10 @@
-import { AltArrowDownIcon, AltArrowRightIcon, CalculatorIcon, CheckCircleIcon } from '@solar-icons/react/linear'
+import { AltArrowDownIcon, CalculatorIcon, CalendarIcon, CheckCircleIcon } from '@solar-icons/react/linear'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { useLocation, useSearch } from 'wouter'
 import { Avatar } from '../../components/Avatar'
 import { CalculatorSheet } from '../../components/CalculatorSheet'
 import { Card } from '../../components/Card'
+import { CHIP_ROW, chipClass, useWheelSideways } from '../../components/chipRow'
 import { InlineAlert } from '../../components/InlineAlert'
 import { LockedFieldset } from '../../components/LockedFieldset'
 import { MoneyInput } from '../../components/MoneyInput'
@@ -13,7 +14,7 @@ import { Screen } from '../../components/Screen'
 import { SectionHeader } from '../../components/SectionHeader'
 import { Sheet } from '../../components/Sheet'
 import type { Schemas } from '../../lib/api'
-import { CATEGORY_LABELS, CATEGORY_ORDER } from '../../lib/categories'
+import { CATEGORY_LABELS, CATEGORY_ORDER, type Category } from '../../lib/categories'
 import { loadRates, ratesLabel, saveRates, taxWord, type Rates } from '../../lib/svcTax'
 import { formatMoney, unitCents } from '../../lib/money'
 import { shortDate } from '../../lib/time'
@@ -21,7 +22,6 @@ import { confirmPopup, useBackButton, useClosingConfirmation, useMainButton } fr
 import { resolveItems } from './itemsMath'
 import { SPLIT_WORD, amountIsValid, localToday, splitPhrase, toExpenseIn, type ExpenseFormValues } from './expenseFormState'
 import { SplitEditor } from './SplitEditor'
-import { SvcTaxSheet } from './SvcTaxSheet'
 import { resolveSplit, type SplitResult } from './splitMath'
 import { itemsStatus, splitStatus, type SplitStatus } from './splitStatus'
 
@@ -45,7 +45,9 @@ type Props = {
   nudgeItems?: boolean
 }
 
-const ROW = 'hover-row flex min-h-13 w-full items-center gap-2 px-4 py-3 text-left text-body'
+// A tappable part of the sentence, underlined so it reads as text. min-h-7 in a leading-9 line keeps
+// 8px between wrapped parts; min-w-6 keeps a two-letter name tappable.
+const PART = 'hover-fill pressable inline-flex min-h-7 min-w-6 items-center justify-center rounded-md font-semibold text-brand-text underline decoration-brand-text/50 decoration-2 underline-offset-4'
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
 // "Split by items" nudge: shown until this device has opened Items once, then never again.
@@ -65,11 +67,46 @@ const markItemsTried = () => {
   }
 }
 
+/** One sideways row of radios; the picked chip is kept in view. */
+function CategoryRow({ value, showOnOpen, onChange }: { value: Category; showOnOpen: boolean; onChange: (c: Category) => void }) {
+  const row = useWheelSideways()
+  const opened = useRef(value)
+  // Scrolls the row itself: scrollIntoView would move the page too.
+  useLayoutEffect(() => {
+    // Add starts on "Other", the last chip: showing it would hide the usual ones.
+    if (!showOnOpen && value === opened.current) return
+    const reveal = () => {
+      const el = row.current
+      const chip = el?.querySelector(':checked')?.parentElement
+      if (!el || !chip) return
+      const box = el.getBoundingClientRect()
+      const at = chip.getBoundingClientRect()
+      el.scrollLeft += Math.min(0, at.left - box.left - 16) + Math.max(0, at.right - box.right + 16)
+    }
+    reveal()
+    void document.fonts?.ready.then(reveal) // the web font changes the chips' widths
+  }, [value, showOnOpen, row])
+  return (
+    <div ref={row} data-testid="category-row" className={CHIP_ROW}>
+      {CATEGORY_ORDER.map((c) => (
+        <label
+          key={c}
+          className={`${chipClass(value === c)} relative cursor-pointer whitespace-nowrap has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus`}
+        >
+          <input type="radio" name="category" className="sr-only" checked={value === c} onChange={() => onChange(c)} />
+          <CategoryIcon category={c} size="sm" />
+          {CATEGORY_LABELS[c]}
+        </label>
+      ))}
+    </div>
+  )
+}
+
 /** Figma 03, with 04–07 as the `?step=split` sub-step of the same route (so state survives). */
 export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, members, meId, initial, saveLabel, saving, error, onSave, maySaved, nudgeItems: nudgeAllowed = false }: Props) {
   const [first] = useState(initial) // the parent builds a new `initial` on every render
   const [form, setForm] = useState(first)
-  const [sheet, setSheet] = useState<'currency' | 'payer' | 'calc' | 'svc' | null>(null)
+  const [sheet, setSheet] = useState<'currency' | 'payer' | 'calc' | null>(null)
   // the fill's subtotal (shown) and the amount before it (Undo restores that); cleared on any later edit
   const [fillFrom, setFillFrom] = useState<{ base: string; prev: string } | null>(null)
   const [rates, setRates] = useState(() => loadRates(groupId, initial.currency))
@@ -78,8 +115,9 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
   const [pendingName, setPendingName] = useState<string | null>(null) // an Exact row with unfinished text
   const [nudgeItems, setNudgeItems] = useState(() => nudgeAllowed && !itemsTried())
   const set = (patch: Partial<ExpenseFormValues>) => {
-    if ('amount' in patch || 'currency' in patch) setFillFrom(null)
-    if (patch.currency !== undefined && patch.currency !== form.currency) setRates(loadRates(groupId, patch.currency))
+    const currency = patch.currency !== form.currency ? patch.currency : undefined // picking the same one changes nothing
+    if ('amount' in patch || currency) setFillFrom(null)
+    if (currency) setRates(loadRates(groupId, currency))
     if (patch.splitType === 'items') {
       markItemsTried()
       setNudgeItems(false)
@@ -87,11 +125,14 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
     setForm((f) => ({ ...f, ...patch }))
   }
   const unit = unitCents(form.currency)
+  const fillWithSvc = (base: string, total: string) => {
+    set({ amount: total })
+    setFillFrom({ base, prev: fillFrom?.prev ?? form.amount }) // after set(): it clears fillFrom on any amount change
+  }
   const applySvcTax = (subtotal: string, total: string, used: Rates) => {
     saveRates(groupId, form.currency, used)
     setRates(used)
-    set({ amount: total })
-    setFillFrom({ base: subtotal, prev: form.amount }) // after set(): it clears fillFrom on any amount change
+    fillWithSvc(subtotal, total)
     setSheet(null)
   }
   const undoFill = () => {
@@ -164,8 +205,9 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
   )
 
   if (splitStep) {
+    // keyed: a screen of its own, so Screen moves focus to its heading, and to the form's on the way back
     return (
-      <Screen>
+      <Screen key="split">
         <header className="mb-3">
           <h1 className="font-display text-h2">Split</h1>
           <p className="text-footnote text-hint">
@@ -187,6 +229,7 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
           onValuesChange={(v) => set({ values: { ...form.values, [form.splitType]: v } })}
           onItemsChange={(items) => set({ items })}
           onAmountChange={(amount) => set({ amount })}
+          onFillWithSvc={fillWithSvc}
           onPendingChange={setPendingName}
           rates={rates}
         />
@@ -196,6 +239,7 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
 
   const people = split.participants.length
   const peopleText = `${people} ${people === 1 ? 'person' : 'people'}`
+  const phrase = splitPhrase(form, split)
   const shown = shortDate(form.expenseDate) // Today, Yesterday, Mon…Sun, or "18 Sep"
   return (
     <Screen>
@@ -207,7 +251,7 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
       {/* The body was read at the tap: an edit made while it saves would be lost without a word. */}
       <LockedFieldset locked={saving}>
       <div className="flex flex-col items-center gap-1 py-6">
-        <div className="mb-5 flex max-w-full min-w-0 items-center gap-2">
+        <div className="relative mb-5 flex max-w-full min-w-0 items-center gap-2 has-data-choice:mb-14">
           <button
             type="button"
             onClick={() => setSheet('currency')}
@@ -216,9 +260,9 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
           >
             {form.currency} <AltArrowDownIcon size={16} aria-hidden />
           </button>
-          <div className="relative min-w-0">
+          <div className="min-w-0">
             <MoneyInput
-              previewClassName="absolute top-full left-1/2 mt-1 -translate-x-1/2 whitespace-nowrap"
+              previewClassName="absolute top-full left-1/2 mt-1 w-max max-w-[calc(100vw-32px)] -translate-x-1/2 text-center whitespace-nowrap"
               aria-label="Amount"
               placeholder="0.00"
               value={form.amount}
@@ -228,32 +272,23 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
               className="bg-transparent font-display leading-none font-extrabold tabular-nums outline-none placeholder:text-hint"
             />
           </div>
-          <button
-            type="button"
-            aria-label="Calculator"
-            onClick={() => setSheet('calc')}
-            className="hover-fill pressable inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-sunken"
-          >
-            <CalculatorIcon size={22} aria-hidden />
-          </button>
         </div>
-        <p className={`text-footnote ${split.issue ? 'rounded-xl bg-section px-3 py-2 text-owe' : 'text-subtitle'}`}>{splitPhrase(form, split)}</p>
-        {fillFrom !== null ? (
-          <p className="mt-2 flex items-center gap-2 text-footnote text-subtitle">
+        {fillFrom !== null && (
+          <p className="mb-1 flex flex-wrap items-center justify-center gap-x-2 text-center text-footnote text-subtitle">
             <span>Incl. {ratesLabel(rates, taxWord(form.currency))} on {formatMoney(fillFrom.base, form.currency)}</span>
             <button type="button" onClick={undoFill} className="min-h-6 font-semibold text-link">
               Undo
             </button>
           </p>
-        ) : (
-          <button
-            type="button"
-            onClick={() => setSheet('svc')}
-            className="hover-fill pressable mt-2 min-h-8 rounded-full bg-brand-tint px-3 text-footnote font-semibold text-brand-text"
-          >
-            Calculate with service charge & {taxWord(form.currency)}
-          </button>
         )}
+        <button
+          type="button"
+          onClick={() => setSheet('calc')}
+          className="hover-fill pressable inline-flex min-h-9 items-center gap-1.5 rounded-full bg-brand-tint px-3 text-footnote font-semibold text-brand-text"
+        >
+          <CalculatorIcon size={18} aria-hidden />
+          Calculator, service charge & {taxWord(form.currency)}
+        </button>
       </div>
 
       <Card>
@@ -272,66 +307,27 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
         </label>
       </Card>
 
-      <fieldset className="mt-6">
-        <legend className="w-full">
-          <SectionHeader className="mb-2">Category</SectionHeader>
-        </legend>
-        <div className="grid grid-cols-3 gap-2">
-          {CATEGORY_ORDER.map((c) => (
-            <label
-              key={c}
-              className="hover-fill relative flex min-h-[68px] min-w-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl bg-section px-0.5 py-2 text-center text-footnote leading-tight font-medium tracking-[-0.01em] max-[359px]:text-caption ring-inset transition-[box-shadow,background-color] duration-150 ease-out active:scale-[0.97] has-checked:bg-brand-tint has-checked:text-brand-text has-checked:ring-2 has-checked:ring-brand has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-link"
-            >
-              <input type="radio" name="category" className="sr-only" checked={form.category === c} onChange={() => set({ category: c })} />
-              <CategoryIcon category={c} />
-              {CATEGORY_LABELS[c]}
-            </label>
-          ))}
-        </div>
-      </fieldset>
-
-      <SectionHeader className="mt-6 mb-2">Who paid, who’s in</SectionHeader>
-      {/* Grouped label/value rows (iOS Settings, Tricount): each row is one full-width tap target. */}
-      <Card className="divide-y divide-separator">
-        <button type="button" className={ROW} onClick={() => setSheet('payer')} aria-label={`Paid by ${nameOf(form.payerId)}, change`}>
-          <span className="flex-1">Paid by</span>{' '}
-          <span className="text-subtitle">{cap(nameOf(form.payerId))}</span>
-          <AltArrowRightIcon size={18} aria-hidden className="text-hint" />
-        </button>
-        <button type="button" className={ROW} onClick={openSplit} aria-label={`Split ${SPLIT_WORD[form.splitType]}, change`}>
-          <span className="flex-1">Split</span>{' '}
-          <span className="text-subtitle">{cap(SPLIT_WORD[form.splitType])}</span>
-          <AltArrowRightIcon size={18} aria-hidden className="text-hint" />
-        </button>
-        <button type="button" className={ROW} onClick={openSplit}>
-          <span className="flex-1">Between</span>{' '}
-          {people > 0 && (
-            <span aria-hidden className="flex -space-x-1 max-[359px]:hidden">
-              {members.filter((m) => split.participants.some((p) => p.user_id === m.id)).map((m) => (
-                <Avatar key={m.id} name={m.display_name} id={m.id} size="sm" round />
-              ))}
-            </span>
-          )}
-          <span className="whitespace-nowrap text-subtitle">{peopleText}</span>
-          <AltArrowRightIcon size={18} aria-hidden className="text-hint" />
-        </button>
-        {/* The native date input sits invisibly over the row, so tapping anywhere opens the OS date sheet. */}
-        <div className={`${ROW} relative has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-link`}>
-          <span className="flex-1">Date</span>{' '}
-          <span className="text-subtitle">{shown}</span>
-          <AltArrowRightIcon size={18} aria-hidden className="text-hint" />
-          <input
-            type="date"
-            aria-label="Date"
-            max={localToday()}
-            value={form.expenseDate}
-            onClick={(e) => e.currentTarget.showPicker?.()}
-            onChange={(e) => {
-              if (e.target.value) set({ expenseDate: e.target.value })
-            }}
-            className="absolute inset-0 cursor-pointer opacity-0"
-          />
-        </div>
+      {/* Plain words are for the eye; each button's own name carries them for a screen reader. */}
+      <Card className="mt-3 px-4 py-2">
+        <p className="text-body leading-9">
+          <span aria-hidden>Paid by </span>
+          {/* the comma stays with the name; a long name gives way to it */}
+          <span className="whitespace-nowrap">
+            <button type="button" className={`${PART} max-w-[calc(100%-0.5em)]`} onClick={() => setSheet('payer')} aria-label={`Paid by ${nameOf(form.payerId)}, change`}>
+              <span className="truncate">{cap(nameOf(form.payerId))}</span>
+            </button>
+            <span aria-hidden>,</span>
+          </span>
+          <span aria-hidden> split </span>
+          <button type="button" className={PART} onClick={openSplit} aria-label={`Split ${SPLIT_WORD[form.splitType]}, change`}>
+            {SPLIT_WORD[form.splitType]}
+          </button>
+          <span aria-hidden> between </span>
+          <button type="button" className={PART} onClick={openSplit} aria-label={`Between ${peopleText}`}>
+            {peopleText}
+          </button>
+        </p>
+        {phrase && <p className={`pb-1 text-footnote tabular-nums ${split.issue ? 'text-owe' : 'text-subtitle'}`}>{phrase}</p>}
       </Card>
       {nudgeItems && form.splitType === 'equal' && amountIsValid(form.amount, form.currency) && (
         <p className="mt-2 px-4 text-footnote text-subtitle">
@@ -349,6 +345,29 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
           </button>
         </p>
       )}
+      <fieldset className="mt-6 min-w-0">
+        <legend className="w-full">
+          <SectionHeader className="mb-1">Category</SectionHeader>
+        </legend>
+        <CategoryRow value={form.category} showOnOpen={editing || form.category !== first.category} onChange={(category) => set({ category })} />
+      </fieldset>
+
+      {/* The native date input sits invisibly over the chip, so tapping anywhere opens the OS date sheet. */}
+      <div className="hover-fill pressable relative mt-3 inline-flex min-h-11 items-center gap-2 rounded-full bg-section px-4 text-callout has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus">
+        <CalendarIcon size={18} aria-hidden />
+        <span>{shown}</span>
+        <input
+          type="date"
+          aria-label="Date"
+          max={localToday()}
+          value={form.expenseDate}
+          onClick={(e) => e.currentTarget.showPicker?.()}
+          onChange={(e) => {
+            if (e.target.value) set({ expenseDate: e.target.value })
+          }}
+          className="absolute inset-0 w-full cursor-pointer opacity-0"
+        />
+      </div>
       {error && <InlineAlert className="mt-3">{error}</InlineAlert>}
       </LockedFieldset>
 
@@ -357,18 +376,13 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
         onOpenChange={closeSheet}
         currency={form.currency}
         initial={form.amount}
+        beforeSvc={fillFrom?.base}
         onUse={(amount) => {
-          set({ amount })
+          if (amount !== form.amount) set({ amount }) // the same total keeps its Undo
           setSheet(null)
         }}
-      />
-      <SvcTaxSheet
-        open={sheet === 'svc'}
-        onOpenChange={closeSheet}
-        currency={form.currency}
-        subtotal={form.amount}
         rates={rates}
-        onUse={applySvcTax}
+        onUseSvc={applySvcTax}
       />
       <Sheet open={sheet === 'currency'} onOpenChange={closeSheet} title="Currency">
         <CurrencyPicker
@@ -394,7 +408,7 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
                 className="hover-row flex min-h-12 w-full items-center gap-3 px-4 py-2 text-left"
               >
                 <Avatar name={m.display_name} id={m.id} round />
-                <span className="flex-1 text-body">{m.id === meId ? 'You' : m.display_name}</span>
+                <span className="min-w-0 flex-1 truncate text-body">{m.id === meId ? 'You' : m.display_name}</span>
                 {m.id === form.payerId && <CheckCircleIcon size={22} aria-hidden className="text-brand-text" />}
               </button>
             </li>

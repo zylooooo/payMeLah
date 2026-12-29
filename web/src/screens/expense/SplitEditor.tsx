@@ -26,7 +26,7 @@ const TABS: { type: SplitMode; label: ReactNode; hint: string }[] = [
   { type: 'items', label: 'Items', hint: 'Tap who shared each item. Tax, service and discounts are spread for you.' },
 ]
 
-const FIELD = 'flex items-center gap-1 rounded-lg bg-sunken px-3 py-2 focus-within:ring-2 focus-within:ring-brand'
+const FIELD = 'flex items-center gap-1 rounded-lg bg-sunken px-3 py-2 focus-within:ring-2'
 const INPUT = 'w-full bg-transparent text-right font-display text-amount-m tabular-nums outline-none placeholder:text-hint'
 const LINK = 'min-h-11 rounded-lg px-4 underline-offset-2 hover:underline font-display text-callout text-brand-text'
 const PILL = 'hover-fill pressable min-h-11 rounded-full bg-brand-tint px-4 font-display text-callout font-semibold text-brand-text'
@@ -45,6 +45,7 @@ type Props = {
   onValuesChange: (values: Record<number, string>) => void
   onItemsChange: (items: Item[]) => void
   onAmountChange: (amount: string) => void
+  onFillWithSvc: (base: string, total: string) => void
   /** who has an Exact field holding text that isn't an amount yet; null when none */
   onPendingChange?: (name: string | null) => void
   /** the form's Service & tax rates, for the Items "Use … as total" button */
@@ -52,7 +53,7 @@ type Props = {
 }
 
 /** Figma 04–07: one row per member; unticked / 0 = not in this expense. */
-export function SplitEditor({ amount, currency, members, meId, type, values, result, status, items, onTypeChange, onValuesChange, onItemsChange, onAmountChange, onPendingChange, rates }: Props) {
+export function SplitEditor({ amount, currency, members, meId, type, values, result, status, items, onTypeChange, onValuesChange, onItemsChange, onAmountChange, onFillWithSvc, onPendingChange, rates }: Props) {
   const [focused, setFocused] = useState<number | null>(null)
   // Exact rows still showing "12,5?" or "5+": their '' must not read as "not in this one" to Spread or Done.
   const [pending, setPending] = useState<number[]>([])
@@ -94,7 +95,7 @@ export function SplitEditor({ amount, currency, members, meId, type, values, res
   const trailing = (m: Member) => {
     const share = result.shares.get(m.id)
     const invalid = result.invalidId === m.id
-    const field = `${FIELD}${invalid ? ' ring-2 ring-owe' : ''}`
+    const field = `${FIELD} ${invalid ? 'ring-2 ring-owe' : 'focus-within:ring-focus'}`
     if (type === 'equal') {
       return share === undefined
         ? <span className="text-footnote text-hint">not in this one</span>
@@ -102,7 +103,7 @@ export function SplitEditor({ amount, currency, members, meId, type, values, res
     }
     if (type === 'exact') {
       return (
-        <label className={`${field} w-32 flex-wrap gap-y-0 has-data-over:w-40`}>
+        <label className={`${field} w-32 flex-wrap gap-y-0 has-data-over:w-40 has-data-choice:w-40 has-data-[long=tight]:w-36 has-data-[long=tight]:px-2 has-data-[long=wide]:w-40`}>
           <span aria-hidden className="text-hint">{currencySymbol(currency)}</span>
           <MoneyInput
             placeholder="0.00" aria-label={`Amount for ${nameOf(m)}`} currency={currency}
@@ -125,7 +126,7 @@ export function SplitEditor({ amount, currency, members, meId, type, values, res
       )
     }
     const n = Number.parseInt(values[m.id] ?? '', 10) || 0
-    const step = 'grid size-11 place-items-center text-h3 text-brand-text disabled:text-hint'
+    const step = 'grid size-11 max-[359px]:w-9 place-items-center text-h3 text-brand-text disabled:text-hint'
     return (
       <div className="flex items-center rounded-lg bg-sunken">
         <button type="button" aria-label={`Fewer shares for ${nameOf(m)}`} disabled={n <= 0} onClick={() => set(m.id, String(n - 1))} className={step}>−</button>
@@ -143,7 +144,7 @@ export function SplitEditor({ amount, currency, members, meId, type, values, res
         {TABS.map((t) => (
           <label
             key={t.type}
-            className="grid min-h-11 cursor-pointer place-items-center rounded-lg text-center text-callout max-[359px]:text-footnote text-subtitle transition-colors hover:text-text has-checked:bg-section has-checked:text-text has-checked:shadow-sm has-focus-visible:ring-2 has-focus-visible:ring-brand"
+            className="grid min-h-11 cursor-pointer place-items-center rounded-lg text-center text-callout max-[359px]:text-footnote text-subtitle transition-colors hover:text-text has-checked:bg-thumb has-checked:text-text dark:has-checked:text-white has-checked:shadow-sm has-focus-visible:ring-2 has-focus-visible:ring-focus"
           >
             <input type="radio" name="split-type" className="sr-only" checked={t.type === type} onChange={() => onTypeChange(t.type)} />
             {t.label}
@@ -155,7 +156,7 @@ export function SplitEditor({ amount, currency, members, meId, type, values, res
       {type === 'items' ? (
         <ItemsEditor
           currency={currency} members={members} meId={meId} items={items} result={result as ItemsResult}
-          onItemsChange={onItemsChange} onAmountChange={onAmountChange} rates={rates}
+          onItemsChange={onItemsChange} onAmountChange={onAmountChange} onFillWithSvc={onFillWithSvc} rates={rates}
         />
       ) : (
       <Card className="divide-y divide-separator">
@@ -179,7 +180,7 @@ export function SplitEditor({ amount, currency, members, meId, type, values, res
               {trailing(m)}
             </label>
           ) : (
-            <div key={m.id} className="flex min-h-14 items-center gap-3 px-4 py-2">
+            <div key={m.id} className="flex min-h-14 items-center gap-3 px-4 py-2 max-[359px]:gap-2 max-[359px]:px-3">
               {person}
               {trailing(m)}
             </div>
@@ -207,11 +208,12 @@ export function SplitEditor({ amount, currency, members, meId, type, values, res
         id={statusId}
         role="status"
         aria-atomic="true"
-        className={`sticky bottom-0 -mx-4 flex items-center gap-2 px-4 py-3 text-callout ${status.tone === 'ok' ? 'bg-section text-owed dark:bg-owed/10' : 'bg-section text-owe dark:bg-owe/10'}`}
+        className={`sticky bottom-0 -mx-4 flex flex-wrap items-center gap-2 px-4 py-3 text-callout bg-section ${status.tone === 'ok' ? 'text-owed' : 'text-owe'}`}
       >
         {status.tone === 'ok' ? <CheckCircleIcon size={20} aria-hidden /> : <DangerTriangleIcon size={20} aria-hidden />}
-        <span className="flex-1">{status.text}</span>
-        <span className="font-display tabular-nums">{status.aside}</span>
+        {/* a long name or two long sums: the text keeps room to read and the aside drops a line */}
+        <span className="min-w-0 flex-1 basis-40 wrap-anywhere">{status.text}</span>
+        <span className="ml-auto font-display tabular-nums">{status.aside}</span>
       </div>
     </div>
   )

@@ -19,17 +19,19 @@ type Props = {
   result: ItemsResult
   onItemsChange: (items: Item[]) => void
   onAmountChange: (amount: string) => void
+  /** the items with service charge & tax added, and what they came to before */
+  onFillWithSvc: (base: string, total: string) => void
   rates?: Rates
 }
 
-const FIELD = 'flex w-32 has-data-over:w-40 shrink-0 flex-wrap items-center gap-1 gap-y-0 rounded-lg bg-sunken px-3 py-2 focus-within:ring-2 focus-within:ring-brand'
+const FIELD = 'flex w-32 has-data-over:w-40 has-data-choice:w-40 has-data-[long=tight]:w-36 has-data-[long=tight]:px-2 has-data-[long=wide]:w-40 shrink-0 flex-wrap items-center gap-1 gap-y-0 rounded-lg bg-sunken px-3 py-2 focus-within:ring-2 focus-within:ring-focus'
 const LINK = 'min-h-11 rounded-lg px-3 underline-offset-2 hover:underline font-display text-callout text-brand-text'
 const CHIP =
-  'pressable inline-flex min-h-8 items-center gap-1.5 rounded-full py-0.5 pr-3 pl-0.5 text-footnote ring-1 ring-separator ring-inset aria-pressed:bg-brand-tint aria-pressed:text-brand-text aria-pressed:ring-brand'
+  'pressable inline-flex max-w-full min-h-8 items-center gap-1.5 rounded-full py-0.5 pr-3 pl-0.5 text-footnote ring-1 ring-separator ring-inset aria-pressed:bg-brand-tint aria-pressed:text-brand-text aria-pressed:ring-brand'
 const newItem = (): Item => ({ id: Math.random().toString(36).slice(2), name: '', price: '', people: [] })
 
 /** Spec §5: items, who had each, then tax/service/discount spread in proportion. */
-export function ItemsEditor({ currency, members, meId, items, result, onItemsChange, onAmountChange, rates = defaultRates(currency) }: Props) {
+export function ItemsEditor({ currency, members, meId, items, result, onItemsChange, onAmountChange, onFillWithSvc, rates = defaultRates(currency) }: Props) {
   const [added, setAdded] = useState<string | null>(null)
   const nameRefs = useRef(new Map<string, HTMLInputElement>())
   const addRef = useRef<HTMLButtonElement>(null)
@@ -97,7 +99,7 @@ export function ItemsEditor({ currency, members, meId, items, result, onItemsCha
                 {members.map((m) => (
                   <button key={m.id} type="button" aria-pressed={it.people.includes(m.id)} onClick={() => toggle(it, m.id)} className={CHIP}>
                     <Avatar name={m.display_name} id={m.id} size="sm" round />
-                    {nameOf(m)}
+                    <span className="truncate">{nameOf(m)}</span>
                   </button>
                 ))}
                 <button
@@ -130,7 +132,7 @@ export function ItemsEditor({ currency, members, meId, items, result, onItemsCha
                   </button>
                 )}
                 {filled !== null && filled <= MAX_CENTS && (
-                  <button type="button" className={LINK} onClick={() => onAmountChange(fromCents(filled))}>
+                  <button type="button" className={LINK} onClick={() => onFillWithSvc(fromCents(itemsSum), fromCents(filled))}>
                     Use {money(filled)} (+ {ratesLabel(rates, taxWord(currency))})
                   </button>
                 )}
@@ -151,7 +153,7 @@ export function ItemsEditor({ currency, members, meId, items, result, onItemsCha
             )}
           </div>
           {result.shares.size > 0 && (
-            <p className="px-4 py-3 text-footnote text-subtitle tabular-nums">
+            <p className="px-4 py-3 text-footnote wrap-anywhere text-subtitle tabular-nums">
               {members.filter((m) => result.shares.has(m.id)).map((m) => `${nameOf(m)} ${money(result.shares.get(m.id)!)}`).join(' · ')}
             </p>
           )}

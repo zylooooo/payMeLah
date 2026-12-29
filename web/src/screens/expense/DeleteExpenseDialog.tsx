@@ -50,7 +50,7 @@ export function DeleteExpenseDialog({ open, onOpenChange, expense }: Props) {
         <AlertDialog.Popup className="fixed z-[60] top-1/2 left-1/2 w-[270px] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-2xl bg-section text-center text-text">
           <div className="px-4 pt-5 pb-4">
             <AlertDialog.Title className="font-display text-h3">Delete expense?</AlertDialog.Title>
-            <AlertDialog.Description className="mt-1 text-footnote">{deleteBody(expense)}</AlertDialog.Description>
+            <AlertDialog.Description className="mt-1 text-footnote wrap-anywhere">{deleteBody(expense)}</AlertDialog.Description>
             {expense.may_be_settled && <p className="mt-2 text-footnote text-subtitle">{MAY_BE_SETTLED}</p>}
             {failed && (
               <p role="alert" className="mt-2 text-footnote text-destructive">
@@ -59,7 +59,7 @@ export function DeleteExpenseDialog({ open, onOpenChange, expense }: Props) {
             )}
           </div>
           <div className="grid grid-cols-2 border-t border-separator">
-            <AlertDialog.Close disabled={del.isPending} className="py-3 text-body text-link disabled:opacity-50">
+            <AlertDialog.Close disabled={del.isPending} className="py-3 text-body text-link focus-visible:-outline-offset-2 disabled:opacity-50">
               Cancel
             </AlertDialog.Close>
             <button

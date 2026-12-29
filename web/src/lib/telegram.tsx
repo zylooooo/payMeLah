@@ -42,19 +42,20 @@ export type BottomButtonSpec = { text: string; onClick: () => void; enabled?: bo
 export const isMockEnv = (): boolean =>
   import.meta.env.VITE_TG_MOCK === '1' || import.meta.env.MODE === 'test'
 
-// Figma Telegram reference themes (Foundations variables, light 15:2 / dark 28:2562).
+// Figma Telegram reference themes (Foundations variables, light 15:2 / dark 28:2562), with hint, subtitle,
+// link and destructive moved to reach 4.5:1.
 const THEMES = {
   light: {
     bg_color: '#ffffff', secondary_bg_color: '#f1f1f4', section_bg_color: '#ffffff',
-    header_bg_color: '#ffffff', text_color: '#0f0f0f', hint_color: '#999da1',
-    subtitle_text_color: '#707579', link_color: '#2481cc', section_separator_color: '#e4e4e8',
-    button_color: '#2481cc', button_text_color: '#ffffff',
+    header_bg_color: '#ffffff', text_color: '#0f0f0f', hint_color: '#63686c',
+    subtitle_text_color: '#63686c', link_color: '#1b6aa8', section_separator_color: '#e4e4e8',
+    destructive_text_color: '#c62828', button_color: '#2481cc', button_text_color: '#ffffff',
   },
   dark: {
     bg_color: '#212121', secondary_bg_color: '#181818', section_bg_color: '#2a2a2a',
-    header_bg_color: '#212121', text_color: '#ffffff', hint_color: '#7d7d7d',
+    header_bg_color: '#212121', text_color: '#ffffff', hint_color: '#9a9a9a',
     subtitle_text_color: '#aaaaaa', link_color: '#62bcf9', section_separator_color: '#353535',
-    button_color: '#62bcf9', button_text_color: '#ffffff',
+    destructive_text_color: '#ff7a7a', button_color: '#62bcf9', button_text_color: '#ffffff',
   },
 } as const
 
@@ -375,12 +376,15 @@ const BAR_SLOTS = [
   { slot: 'main', tone: 'bg-brand text-on-brand' },
 ] as const
 
+const keepFocus = (e: { preventDefault: () => void }) => e.preventDefault()
+
 export function BottomBarStandIn(): JSX.Element | null {
   const s = useSyncExternalStore(subscribe, () => bar)
   if (!isMockEnv()) return null
   return (
     <>
-      <div className="fixed inset-x-0 top-0 z-50 [view-transition-name:pml-header] flex h-11 items-center border-b border-separator bg-bg-secondary/90 px-2 backdrop-blur">
+      {/* Telegram's buttons sit outside the page, so pressing a stand-in mustn't move focus to it. */}
+      <div onMouseDown={keepFocus} className="fixed inset-x-0 top-0 z-50 [view-transition-name:pml-header] flex h-11 items-center border-b border-separator bg-bg-secondary/90 px-2 backdrop-blur">
         {s.back && (
           <button type="button" data-testid="back-button" onClick={s.back} className="flex min-h-11 items-center rounded-lg px-2 text-body text-link underline-offset-2 hover:underline">
             ‹ Back
@@ -388,7 +392,7 @@ export function BottomBarStandIn(): JSX.Element | null {
         )}
       </div>
       {(s.main || s.secondary) && (
-        <div className="fixed inset-x-0 bottom-0 z-50 flex gap-2 bg-bg p-2 [view-transition-name:pml-bar] pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+        <div onMouseDown={keepFocus} className="fixed inset-x-0 bottom-0 z-50 flex gap-2 bg-bg p-2 [view-transition-name:pml-bar] pb-[max(0.5rem,env(safe-area-inset-bottom))]">
           {BAR_SLOTS.map(({ slot, tone }) => {
             const spec = s[slot]
             return (

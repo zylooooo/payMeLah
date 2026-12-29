@@ -131,6 +131,7 @@ export function CreateGroupScreen() {
 
   return (
     <Screen>
+      <h1 className="mb-3 px-1 font-display text-h2">New group</h1>
       <div className="flex justify-center">
         <Avatar name={name.trim() || '?'} id={0} size="xl" />
       </div>
@@ -145,7 +146,7 @@ export function CreateGroupScreen() {
             maxLength={255}
             autoComplete="off"
             placeholder="Bali Trip"
-            className="mt-1 min-h-6 w-full bg-transparent text-body outline-none focus-visible:ring-2 ring-brand placeholder:text-hint"
+            className="mt-1 min-h-6 w-full bg-transparent text-body outline-none focus-visible:ring-2 ring-focus placeholder:text-hint"
           />
         </div>
         <div className="px-4 py-3">
@@ -156,7 +157,7 @@ export function CreateGroupScreen() {
             onChange={(e) => setDescription(e.target.value)}
             maxLength={1000}
             rows={2}
-            className="mt-1 w-full resize-none bg-transparent text-body outline-none focus-visible:ring-2 ring-brand"
+            className="mt-1 w-full resize-none bg-transparent text-body outline-none focus-visible:ring-2 ring-focus"
           />
         </div>
       </Card>

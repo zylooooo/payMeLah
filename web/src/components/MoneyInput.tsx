@@ -1,6 +1,7 @@
-import { useEffect, useId, useState, type CSSProperties } from 'react'
+import { Fragment, useEffect, useId, useRef, useState, type CSSProperties } from 'react'
 import { commaChoice, evaluate, isExpression, THOUSANDS } from '../lib/billMath'
 import { amountSize, formatMoney, fromCents, MAX_CENTS, overLimitText, unitCents } from '../lib/money'
+import { afterPress } from '../lib/press'
 import { sanitizeMoney, toCents } from '../screens/expense/splitMath'
 
 type Props = {
@@ -50,8 +51,12 @@ export function MoneyInput({ value, currency, onChange, className, style, placeh
   // Only once typing pauses or the field is left: "1,2" is on the way to "1,234.50".
   const [paused, setPaused] = useState(true)
   useEffect(() => {
-    const t = setTimeout(() => setPaused(true), 800)
-    return () => clearTimeout(t)
+    let cancel: (() => void) | undefined
+    const t = setTimeout(() => (cancel = afterPress(() => setPaused(true))), 800)
+    return () => {
+      clearTimeout(t)
+      cancel?.()
+    }
   }, [raw])
   // yen: only readings that are whole amounts ("12,5" → ¥125, not ¥12.50)
   const readings = commaChoice(raw)?.filter((c) => c % unitCents(currency) === 0)
@@ -63,10 +68,19 @@ export function MoneyInput({ value, currency, onChange, className, style, placeh
   const wholeChoice = unit > 1 && typed !== null && typed % unit ? [Math.floor(typed / unit) * unit, Math.ceil(typed / unit) * unit].filter((c) => c > 0) : null
   const choice = paused ? (ambiguous ?? wholeChoice) : null
   const over = overLimit(raw) // said at once, no typing pause
+  // A row's narrow field: "100000.00" needs its padding tightened; "= S$1,000,000.00" or longer still needs it
+  // widened, which costs the name beside it
+  const wide = raw.length > 10 || (cents !== null && formatMoney(fromCents(cents), currency).length > 12)
+  // nothing while a choice or the limit shows: those widen the field already
+  const long = over || ambiguous || wholeChoice ? undefined : wide ? 'wide' : raw.length > 8 ? 'tight' : undefined
   const commit = () => {
     setPaused(true)
-    if (cents !== null) setRaw(fromCents(cents))
+    // only the text that was left: the press that blurred may set a new value before this runs
+    if (cents !== null) setRaw((now) => (now === raw ? fromCents(cents) : now))
   }
+  // Tidying moves what is below, so after a tap on something else it waits for that tap to land.
+  const cancelCommit = useRef<() => void>(undefined)
+  useEffect(() => () => cancelCommit.current?.(), [])
 
   const pick = (c: number) => {
     const money = fromCents(c)
@@ -106,9 +120,12 @@ export function MoneyInput({ value, currency, onChange, className, style, placeh
         autoComplete="off"
         placeholder={placeholder}
         value={raw}
-        onFocus={onFocus}
+        onFocus={() => {
+          cancelCommit.current?.() // back before the release: the next blur tidies
+          onFocus?.()
+        }}
         onChange={(e) => change(e.target.value)}
-        onBlur={commit}
+        onBlur={() => (cancelCommit.current = afterPress(commit))}
         onKeyDown={(e) => e.key === 'Enter' && commit()}
         // maxWidth: a long typed sum must shrink with the row and scroll inside the field, not run off screen
         style={autoWidth ? { ...style, width: `${Math.max(4, raw.length) + 0.5}ch`, maxWidth: '100%' } : style}
@@ -116,26 +133,28 @@ export function MoneyInput({ value, currency, onChange, className, style, placeh
       />
       {/* always mounted so aria-live announces; empty = zero height (and absolutely placed by the big-amount caller) */}
       {/* no text-subtitle while over: the a11y check skips theme classes and everything inside them */}
-      <span id={previewId} aria-live="polite" className={`${previewClassName} text-footnote tabular-nums ${over ? '' : 'text-subtitle'}`}>
+      {/* data-choice from the first keystroke, not when the question shows: callers make room for it, and
+          room made as the field loses focus would move the button being tapped */}
+      <span id={previewId} aria-live="polite" data-choice={!over && (ambiguous || wholeChoice) ? '' : undefined} data-long={long} className={`${previewClassName} text-footnote tabular-nums ${over ? '' : 'text-subtitle'}`}>
         {/* backing: red on the page or field grey is under 4.5:1. Narrow fields wrap it; the big amount's
             preview is absolute and would wrap onto the line below */}
         {over && <span data-over className={`rounded-md bg-section px-1 text-owe ${autoWidth ? '' : '-mx-1 whitespace-normal'}`}>{overLimitText(currency)}</span>}
         {!over && cents !== null && !wholeChoice && `= ${formatMoney(fromCents(cents), currency)}`}
         {!over && choice && (
-          <span className="inline-flex items-center gap-1">
+          <span className={`inline-flex flex-wrap items-center gap-1 ${autoWidth ? 'justify-center' : 'justify-end'}`}>
             {wholeChoice && !ambiguous ? `No decimals in ${currency}:` : 'Did you mean'}
             {choice.map((c, i) => (
-              <span key={c} className="inline-flex items-center gap-1">
-                {i > 0 && 'or'}
+              <Fragment key={c}>
+                {i > 0 && <span>or</span>}
                 <button
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => pick(c)}
-                  className="min-h-6 rounded-md bg-sunken px-2 font-semibold text-brand-text"
+                  className="min-h-6 rounded-md bg-brand-tint px-1.5 font-semibold text-brand-text"
                 >
                   {formatMoney(fromCents(c), currency)}
                 </button>
-              </span>
+              </Fragment>
             ))}
             <span className="-ml-1">?</span>
           </span>

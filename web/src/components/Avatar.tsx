@@ -2,8 +2,8 @@ import { TILE, type TileHue } from './tiles'
 
 // Group tiles cycle through these hues, picked deterministically by id.
 const GROUP_HUES: TileHue[] = ['teal', 'blue', 'violet', 'orange']
-// Figma "Avatar": Telegram's per-user fills with white initials (not a tile).
-const USER_FILLS = ['#ff845e', '#9ad164', '#5caffa', '#b694f9', '#ff8aac', '#5bcbe3', '#febb5b']
+// User fills (not tiles): each deep enough for white initials to reach 4.5:1.
+const USER_FILLS = ['#b8482a', '#2b6cb0', '#4d7c1f', '#6b4fc0', '#0f766e', '#b0306a', '#8a5a00', '#546070']
 
 // Array.from splits by code point, so an emoji-led name keeps its whole emoji.
 const first = (word: string | undefined): string => Array.from(word ?? '')[0] ?? ''
@@ -23,7 +23,6 @@ export function Avatar({ name, id, round = false, size }: { name: string; id: nu
   return round ? (
     <span
       aria-hidden
-      data-avatar
       style={{ backgroundColor: USER_FILLS[i % USER_FILLS.length] }}
       className={`grid shrink-0 place-items-center rounded-full text-white ${roundSize}`}
     >
