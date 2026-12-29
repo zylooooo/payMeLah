@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { a11yViolations, smallTargets } from '../support/a11y'
-import { BALI_MEMBERS, MEI, addExpenseApi, balances, expenseDetail, expenseItem, expensePage, groupDetail, homeApi, me, memberOut, paymentPage } from '../support/fixtures'
+import { BALI_MEMBERS, MEI, addExpenseApi, balances, expenseDetail, expenseItem, expensePage, groupDetail, homeApi, invitePreview, me, memberOut, payment, paymentPage } from '../support/fixtures'
 import { expect, openApp, test } from '../support/test'
 
 test('a11yViolations flags an unnamed icon button', async ({ page }) => {
@@ -254,3 +254,124 @@ for (const [name, path, api, row] of [
       await page.mouse.move(0, 0) // release off the row, so it isn't clicked
       await page.mouse.up()
     })
+
+/** Every route's fixtures at once. */
+const everyRoute = () => ({
+  ...homeApi(),
+  ...addExpenseApi(),
+  'GET /api/activity': homeApi()['GET /api/activity'],
+  'GET /api/groups/12/balances*': balances(),
+  'GET /api/groups/12/invite': invitePreview(),
+  'GET /api/expenses/7': expenseDetail(),
+  'GET /api/payments/55': payment(),
+})
+
+const heading = (page: Page) => page.locator('h1')
+
+/** The one heading holds focus, quietly: no ring, no scroll. So no field has it and no keyboard opens. */
+async function expectLanded(page: Page, name?: string) {
+  await expect(heading(page)).toHaveCount(1)
+  if (name) await expect(heading(page)).toHaveText(name)
+  await expect(heading(page)).toBeFocused()
+  await expect(heading(page)).toHaveCSS('outline-style', 'none')
+}
+
+for (const [path, title] of [
+  ['/'], ['/groups/new', 'New group'], ['/groups/12'], ['/groups/12/settings'], ['/groups/12/members', 'Members'],
+  ['/groups/12/balances'], ['/groups/12/settle', 'Settle up'], ['/groups/12/expenses/new', 'Add expense'], ['/join/12'],
+  ['/expenses/7'], ['/expenses/7/edit'], ['/payments/55'], ['/profile'], ['/archived'], ['/activity'],
+] as const)
+  test(`${path} opens on its one heading`, async ({ page }) => {
+    await openApp(page, { path, api: everyRoute() })
+    await expectLanded(page, title)
+    expect(await page.evaluate(() => window.scrollY)).toBe(0)
+    // Archived draws its title for screen readers only; the named ones are on screen.
+    if (title) expect((await heading(page).boundingBox())!.height).toBeGreaterThan(20)
+  })
+
+const LONG_GROUP = () => ({
+  'GET /api/me': me(),
+  'GET /api/groups/12': groupDetail(),
+  'GET /api/groups/12/members': BALI_MEMBERS,
+  'GET /api/groups/12/expenses*': expensePage(Array.from({ length: 20 }, (_, i) => expenseItem({ id: i + 1, description: `Item ${i + 1}` }))),
+  'GET /api/groups/12/payments*': paymentPage([]),
+  'GET /api/expenses/*': expenseDetail({ description: 'Villa' }),
+})
+
+for (const input of ['mouse', 'keyboard', 'touch'] as const)
+  test.describe(`by ${input}`, () => {
+    test.use({ hasTouch: input === 'touch' })
+
+    test('an expense and Back land on the heading, with no ring and the list where it was', async ({ page }) => {
+      await openApp(page, { path: '/groups/12', api: LONG_GROUP() })
+      await expectLanded(page, 'Bali Trip')
+      const row = page.getByTestId('expense-row').filter({ hasText: 'Item 15' })
+      await row.scrollIntoViewIfNeeded()
+      const y = await page.evaluate(() => window.scrollY)
+      expect(y).toBeGreaterThan(100)
+
+      if (input === 'mouse') await row.click()
+      else if (input === 'touch') await row.tap()
+      else {
+        await row.focus()
+        await page.keyboard.press('Enter')
+      }
+      await expectLanded(page, 'Villa')
+      expect(await page.evaluate(() => window.scrollY)).toBe(0)
+
+      const back = page.getByTestId('back-button')
+      if (input === 'mouse') await back.click()
+      else if (input === 'touch') await back.tap()
+      else {
+        // A button the person is on keeps focus: only the mock draws Back in the page, Telegram's is outside it.
+        await back.focus()
+        await page.keyboard.press('Enter')
+        await expect(heading(page)).toHaveText('Bali Trip')
+        await expect(back).toBeFocused()
+        await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(y)
+        return
+      }
+      await expectLanded(page, 'Bali Trip')
+      await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(y)
+    })
+  })
+
+test('a background refetch doesn’t take focus from Amount', async ({ page }) => {
+  await openApp(page, { path: '/groups/12/expenses/new', api: addExpenseApi() })
+  await expectLanded(page, 'Add expense')
+  const amount = page.getByLabel('Amount')
+  await amount.fill('84')
+  const again = page.waitForResponse('**/api/groups/12/members')
+  await page.clock.install({ time: Date.now() + 60_000 }) // past staleTime
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+  await again
+  await expect(amount).toBeFocused()
+})
+
+test('late data moves focus from the loading screen to the heading', async ({ page }) => {
+  await openApp(page, { path: '/expenses/7', api: { 'GET /api/me': me(), 'GET /api/expenses/7': expenseDetail() } })
+  let release = () => {}
+  const held = new Promise<void>((done) => (release = done))
+  await page.route('**/api/expenses/7', async (route) => {
+    await held
+    await route.fallback()
+  })
+  await page.reload()
+  await expect(page.locator('main')).toBeFocused()
+  await expect(page.locator('main')).toHaveCSS('outline-style', 'none')
+  await page.setViewportSize({ width: 390, height: 250 }) // short enough to scroll past where the heading will be
+  await page.evaluate(() => window.scrollTo(0, 200))
+  release()
+  await expectLanded(page, 'Villa (3 nights)')
+  expect(await page.evaluate(() => window.scrollY)).toBe(200)
+})
+
+test('Split focuses its heading, and leaving it focuses the form’s', async ({ page }) => {
+  await openApp(page, { path: '/groups/12/expenses/new', api: addExpenseApi() })
+  await page.getByLabel('Amount').fill('84.00')
+  await page.getByRole('button', { name: 'Split equally, change' }).click()
+  await expectLanded(page, 'Split')
+  expect(await page.evaluate(() => window.scrollY)).toBe(0)
+  await page.getByTestId('main-button').click()
+  await expectLanded(page, 'Add expense')
+})

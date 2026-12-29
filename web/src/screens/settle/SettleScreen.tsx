@@ -150,6 +150,7 @@ export function SettleScreen() {
         : ''
   return (
     <Screen>
+      <h1 className="mb-3 px-1 font-display text-h2">Settle up</h1>
       {/* Changing anything mid-send resets the mutation and drops its result. */}
       <LockedFieldset locked={record.isPending}>
       <div className="flex flex-col gap-4">

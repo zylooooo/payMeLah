@@ -131,6 +131,7 @@ export function CreateGroupScreen() {
 
   return (
     <Screen>
+      <h1 className="mb-3 px-1 font-display text-h2">New group</h1>
       <div className="flex justify-center">
         <Avatar name={name.trim() || '?'} id={0} size="xl" />
       </div>

@@ -135,6 +135,7 @@ input, textarea { caret-color: var(--pml-brand-text); }
 /* Keyboard focus in our blue, not the browser's. A base rule, so outline-none and offset utilities still win. */
 @layer base {
   :focus-visible { outline: 2px solid var(--pml-focus); }
+  :is(h1, main)[tabindex='-1'] { outline: none; } /* focused for screen readers only, not a control */
 }
 
 /* ---- Motion (lib/motion.ts). One ease family: expo-out arrivals, quicker exits. ---- */
