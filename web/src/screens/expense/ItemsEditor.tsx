@@ -153,7 +153,7 @@ export function ItemsEditor({ currency, members, meId, items, result, onItemsCha
             )}
           </div>
           {result.shares.size > 0 && (
-            <p className="px-4 py-3 text-footnote text-subtitle tabular-nums">
+            <p className="px-4 py-3 text-footnote wrap-anywhere text-subtitle tabular-nums">
               {members.filter((m) => result.shares.has(m.id)).map((m) => `${nameOf(m)} ${money(result.shares.get(m.id)!)}`).join(' · ')}
             </p>
           )}

@@ -372,7 +372,9 @@ test('late data moves focus from the loading screen to the heading', async ({ pa
   await page.evaluate(() => window.scrollTo(0, 200))
   release()
   await expectLanded(page, 'Villa (3 nights)')
-  expect(await page.evaluate(() => window.scrollY)).toBe(200)
+  // focusing it must not pull the page back up to it
+  const { y, height } = (await heading(page).boundingBox())!
+  expect(y + height).toBeLessThanOrEqual(0)
 })
 
 test('Split focuses its heading, and leaving it focuses the form’s', async ({ page }) => {
