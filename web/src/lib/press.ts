@@ -12,9 +12,9 @@ const start = () => {
 const end = (e: Event) => {
   clearTimeout(timer)
   if (e.type === 'keydown') down = false // a key can't be moved from under: Tab tidies at once
-  // Tidy a task after the release, so the click is delivered first. A finger's mouse events and click
+  // Tidy a task after the release, so the click is delivered first. A finger's or pen's mouse events and click
   // follow a moment after it lifts: mousedown cancels this wait, and a scroll or long press runs it out.
-  const lifted = e.type === 'pointerup' && (e as PointerEvent).pointerType === 'touch'
+  const lifted = e.type === 'pointerup' && (e as PointerEvent).pointerType !== 'mouse'
   timer = setTimeout(
     () => {
       down = false

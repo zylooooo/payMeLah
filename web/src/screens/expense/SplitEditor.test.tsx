@@ -36,7 +36,7 @@ function Harness({ start, amount: initialAmount = '84.00', onPending }: { start:
       amount={amount} currency="SGD" members={MEMBERS} meId={1001} type={type} values={type === 'items' ? {} : values[type]} items={items}
       result={result} status={itemsResult ? itemsStatus(amount, 'SGD', itemsResult) : splitStatus(type as SplitType, amount, 'SGD', result)}
       onTypeChange={setType} onValuesChange={(v) => setValues((s) => ({ ...s, [type]: v }))}
-      onItemsChange={setItems} onAmountChange={setAmount} onPendingChange={onPending}
+      onItemsChange={setItems} onAmountChange={setAmount} onFillWithSvc={(_, total) => setAmount(total)} onPendingChange={onPending}
     />
   )
 }
@@ -218,7 +218,7 @@ test('exact: an unreadable field is described by the status bar, on top of its o
     <SplitEditor
       amount="84.00" currency="SGD" members={MEMBERS} meId={1001} type="exact" values={{}} items={[]}
       result={result} status={splitStatus('exact', '84.00', 'SGD', result)}
-      onTypeChange={() => {}} onValuesChange={() => {}} onItemsChange={() => {}} onAmountChange={() => {}}
+      onTypeChange={() => {}} onValuesChange={() => {}} onItemsChange={() => {}} onAmountChange={() => {}} onFillWithSvc={() => {}}
     />,
   )
   const you = screen.getByLabelText('Amount for You')

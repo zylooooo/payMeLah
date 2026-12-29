@@ -115,8 +115,9 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
   const [pendingName, setPendingName] = useState<string | null>(null) // an Exact row with unfinished text
   const [nudgeItems, setNudgeItems] = useState(() => nudgeAllowed && !itemsTried())
   const set = (patch: Partial<ExpenseFormValues>) => {
-    if ('amount' in patch || 'currency' in patch) setFillFrom(null)
-    if (patch.currency !== undefined && patch.currency !== form.currency) setRates(loadRates(groupId, patch.currency))
+    const currency = patch.currency !== form.currency ? patch.currency : undefined // picking the same one changes nothing
+    if ('amount' in patch || currency) setFillFrom(null)
+    if (currency) setRates(loadRates(groupId, currency))
     if (patch.splitType === 'items') {
       markItemsTried()
       setNudgeItems(false)
@@ -124,11 +125,14 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
     setForm((f) => ({ ...f, ...patch }))
   }
   const unit = unitCents(form.currency)
+  const fillWithSvc = (base: string, total: string) => {
+    set({ amount: total })
+    setFillFrom({ base, prev: fillFrom?.prev ?? form.amount }) // after set(): it clears fillFrom on any amount change
+  }
   const applySvcTax = (subtotal: string, total: string, used: Rates) => {
     saveRates(groupId, form.currency, used)
     setRates(used)
-    set({ amount: total })
-    setFillFrom({ base: subtotal, prev: fillFrom?.prev ?? form.amount }) // after set(): it clears fillFrom on any amount change
+    fillWithSvc(subtotal, total)
     setSheet(null)
   }
   const undoFill = () => {
@@ -225,6 +229,7 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
           onValuesChange={(v) => set({ values: { ...form.values, [form.splitType]: v } })}
           onItemsChange={(items) => set({ items })}
           onAmountChange={(amount) => set({ amount })}
+          onFillWithSvc={fillWithSvc}
           onPendingChange={setPendingName}
           rates={rates}
         />

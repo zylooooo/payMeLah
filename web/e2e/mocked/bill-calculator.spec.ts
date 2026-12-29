@@ -76,7 +76,7 @@ for (const theme of ['light', 'dark'] as const) {
       // left open so the auto axe fixture checks the question in this theme
     })
 
-    test('changing the service charge later starts from the amount before it, never adds it twice', async ({ page }) => {
+    test('changing the service charge later starts from the amount before it', async ({ page }) => {
       await openApp(page, { path: PATH, theme, api: addExpenseApi() })
       const amount = page.getByLabel('Amount', { exact: true })
       const pill = page.getByRole('button', { name: 'Calculator, service charge & GST' })
@@ -109,6 +109,40 @@ for (const theme of ['light', 'dark'] as const) {
       for (const k of ['plus', '1']) await page.getByRole('button', { name: k, exact: true }).click()
       await add.click()
       await expect(page.getByLabel('Subtotal before service & tax')).toHaveValue('96.92')
+    })
+
+    test('service charge already in the total isn’t added again', async ({ page }) => {
+      await openApp(page, { path: PATH, theme, api: addExpenseApi() })
+      const pill = page.getByRole('button', { name: 'Calculator, service charge & GST' })
+      const add = page.getByRole('button', { name: 'Add service charge & GST' })
+      const subtotal = page.getByLabel('Subtotal before service & tax')
+      const line = page.getByText('Incl. 10% service + 9% GST on S$100.00')
+
+      // filled in from Split > Items
+      await page.getByRole('button', { name: 'Split equally, change' }).click()
+      await page.getByRole('radio', { name: 'Items' }).check({ force: true }) // sr-only radio inside its label chip
+      await page.getByRole('button', { name: '+ Add item' }).click()
+      await page.getByLabel('Price of Item 1').fill('100')
+      await page.getByRole('group', { name: 'Who had Item 1' }).getByRole('button', { name: 'All' }).click()
+      await page.getByRole('button', { name: 'Use S$119.90 (+ 10% service + 9% GST)' }).click()
+      await page.getByTestId('main-button').click()
+      await expect(line).toBeVisible()
+
+      // the same currency picked again
+      await page.getByRole('button', { name: 'Currency SGD, change' }).click()
+      await page.getByRole('dialog').getByRole('button', { name: /SGD/ }).first().click()
+      await expect(line).toBeVisible()
+
+      // the last zero rubbed out: still S$119.90
+      await pill.click()
+      await page.getByRole('button', { name: 'backspace' }).click()
+      await expect(page.getByTestId('calc-expression')).toHaveText('119.9')
+      await add.click()
+      await expect(subtotal).toHaveValue('100.00')
+      await page.keyboard.press('Escape')
+
+      await page.getByRole('button', { name: 'Undo' }).click()
+      await expect(page.getByLabel('Amount', { exact: true })).toHaveValue('')
     })
 
     test('Enter twice on Use still undoes to the amount from before', async ({ page }) => {

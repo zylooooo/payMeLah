@@ -198,7 +198,7 @@ function Views({ currency, initial, beforeSvc, onUse, rates, onUseSvc }: Omit<Pr
         {subtotal === null ? 'Calculator' : `Service charge & ${taxWord(currency)}`}
       </SheetTitle>
       {subtotal === null ? (
-        <Keypad currency={currency} initial={initial} onUse={onUse} onSvcTax={(sum) => setSubtotal(sum === initial ? (beforeSvc ?? sum) : sum)} />
+        <Keypad currency={currency} initial={initial} onUse={onUse} onSvcTax={(sum) => setSubtotal(toCents(sum) === toCents(initial) ? (beforeSvc ?? sum) : sum)} />
       ) : (
         <SvcTaxReceipt currency={currency} subtotal={subtotal} rates={rates} onUse={onUseSvc} />
       )}

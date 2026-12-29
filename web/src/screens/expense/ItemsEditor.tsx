@@ -19,6 +19,8 @@ type Props = {
   result: ItemsResult
   onItemsChange: (items: Item[]) => void
   onAmountChange: (amount: string) => void
+  /** the items with service charge & tax added, and what they came to before */
+  onFillWithSvc: (base: string, total: string) => void
   rates?: Rates
 }
 
@@ -29,7 +31,7 @@ const CHIP =
 const newItem = (): Item => ({ id: Math.random().toString(36).slice(2), name: '', price: '', people: [] })
 
 /** Spec §5: items, who had each, then tax/service/discount spread in proportion. */
-export function ItemsEditor({ currency, members, meId, items, result, onItemsChange, onAmountChange, rates = defaultRates(currency) }: Props) {
+export function ItemsEditor({ currency, members, meId, items, result, onItemsChange, onAmountChange, onFillWithSvc, rates = defaultRates(currency) }: Props) {
   const [added, setAdded] = useState<string | null>(null)
   const nameRefs = useRef(new Map<string, HTMLInputElement>())
   const addRef = useRef<HTMLButtonElement>(null)
@@ -130,7 +132,7 @@ export function ItemsEditor({ currency, members, meId, items, result, onItemsCha
                   </button>
                 )}
                 {filled !== null && filled <= MAX_CENTS && (
-                  <button type="button" className={LINK} onClick={() => onAmountChange(fromCents(filled))}>
+                  <button type="button" className={LINK} onClick={() => onFillWithSvc(fromCents(itemsSum), fromCents(filled))}>
                     Use {money(filled)} (+ {ratesLabel(rates, taxWord(currency))})
                   </button>
                 )}
