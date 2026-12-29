@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type CSSProperties } from 'react'
+import { Fragment, useEffect, useId, useState, type CSSProperties } from 'react'
 import { commaChoice, evaluate, isExpression, THOUSANDS } from '../lib/billMath'
 import { amountSize, formatMoney, fromCents, MAX_CENTS, overLimitText, unitCents } from '../lib/money'
 import { sanitizeMoney, toCents } from '../screens/expense/splitMath'
@@ -122,11 +122,11 @@ export function MoneyInput({ value, currency, onChange, className, style, placeh
         {over && <span data-over className={`rounded-md bg-section px-1 text-owe ${autoWidth ? '' : '-mx-1 whitespace-normal'}`}>{overLimitText(currency)}</span>}
         {!over && cents !== null && !wholeChoice && `= ${formatMoney(fromCents(cents), currency)}`}
         {!over && choice && (
-          <span className={`inline-flex items-center gap-1 ${autoWidth ? '' : 'flex-wrap justify-end'}`}>
+          <span data-choice className={`inline-flex flex-wrap items-center gap-1 ${autoWidth ? 'justify-center' : 'justify-end'}`}>
             {wholeChoice && !ambiguous ? `No decimals in ${currency}:` : 'Did you mean'}
             {choice.map((c, i) => (
-              <span key={c} className="inline-flex items-center gap-1">
-                {i > 0 && 'or'}
+              <Fragment key={c}>
+                {i > 0 && <span>or</span>}
                 <button
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
@@ -135,7 +135,7 @@ export function MoneyInput({ value, currency, onChange, className, style, placeh
                 >
                   {formatMoney(fromCents(c), currency)}
                 </button>
-              </span>
+              </Fragment>
             ))}
             <span className="-ml-1">?</span>
           </span>

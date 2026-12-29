@@ -53,7 +53,7 @@ Set in `web/.env` (dev bot, `payMeLahzDevBot`) and `web/.env.production` (prod b
 
 ## Mocked e2e checks
 Axe and a target-size check run after every mocked test (`web/e2e/support/a11y.ts`, wired in `web/e2e/support/test.ts`).
-- Axe runs the wcag2a/2aa/21a/21aa/22aa tags and fails on serious/critical violations. Colour contrast skips Telegram-theme colours (`.text-hint`, `.text-subtitle`, `.text-destructive`, `.text-link`) and decorative `[data-avatar]` initials; everything else we colour is checked. The mock bottom-bar stand-ins are excluded.
+- Axe runs the wcag2a/2aa/21a/21aa/22aa tags and fails on serious/critical violations. On Auto, colour contrast skips Telegram-theme colours (`.text-hint`, `.text-subtitle`, `.text-destructive`, `.text-link`); a forced Appearance checks those too. Everything else we colour is always checked. The mock bottom-bar stand-ins are excluded.
 - Target size is WCAG 2.2 AA 2.5.8: focusable controls must be at least 24x24 px (controls inside a `<p>` are exempt, per the inline exception). 44px (Apple HIG) is a manual review item, not automated.
 - Opt out with the `skip-axe` test annotation (`test.info().annotations.push({ type: 'skip-axe' })`). It needs a stated reason.
 - `test-results/figma-compare/*.png` holds the dark-frame screenshots for comparing against Figma.

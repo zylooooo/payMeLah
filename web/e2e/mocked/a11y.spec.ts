@@ -211,6 +211,26 @@ test('“Did you mean” choices sit on the brand tint', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'S$12.50' })).toHaveCSS('background-color', 'rgb(255, 244, 230)')
 })
 
+test('a pressed expense row keeps its red text readable in light', async ({ page }) => {
+  await forcePalette(page, 'light')
+  await openApp(page, {
+    path: '/groups/12',
+    api: {
+      'GET /api/me': me(),
+      'GET /api/groups/12': groupDetail(),
+      'GET /api/groups/12/members': BALI_MEMBERS,
+      'GET /api/groups/12/expenses*': expensePage([expenseItem({ id: 1, my_net: '-12.00' })]),
+      'GET /api/groups/12/payments*': paymentPage([]),
+    },
+  })
+  const row = page.getByTestId('expense-row')
+  await row.hover()
+  await page.mouse.down()
+  expect(await a11yViolations(page)).toEqual([])
+  await page.mouse.move(0, 0)
+  await page.mouse.up()
+})
+
 // Rows carrying faint text: a member's @handle and the archived count (hint), a group row (subtitle, owe).
 for (const [name, path, api, row] of [
   ['member', '/groups/12/members', { ...homeApi(), 'GET /api/groups/12': groupDetail(), 'GET /api/groups/12/members': { ...BALI_MEMBERS, members: [memberOut(MEI, 'member', { actions: ['remove'] })] } }, 'member-row'],

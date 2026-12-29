@@ -211,7 +211,7 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
       {/* The body was read at the tap: an edit made while it saves would be lost without a word. */}
       <LockedFieldset locked={saving}>
       <div className="flex flex-col items-center gap-1 py-6">
-        <div className="mb-5 flex max-w-full min-w-0 items-center gap-2">
+        <div className="relative mb-5 flex max-w-full min-w-0 items-center gap-2 has-data-choice:mb-14">
           <button
             type="button"
             onClick={() => setSheet('currency')}
@@ -220,9 +220,9 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
           >
             {form.currency} <AltArrowDownIcon size={16} aria-hidden />
           </button>
-          <div className="relative min-w-0">
+          <div className="min-w-0">
             <MoneyInput
-              previewClassName="absolute top-full left-1/2 mt-1 -translate-x-1/2 whitespace-nowrap"
+              previewClassName="absolute top-full left-1/2 mt-1 w-max max-w-[calc(100vw-32px)] -translate-x-1/2 text-center whitespace-nowrap"
               aria-label="Amount"
               placeholder="0.00"
               value={form.amount}

@@ -8,7 +8,7 @@ export function PaymentRow({ p, meId, subtitle }: { p: Payment; meId: number; su
   const mine = p.from_user.id === meId || p.to_user.id === meId
   const label = p.to_user.id === meId ? 'you received' : p.from_user.id === meId ? 'you sent' : 'payment'
   return (
-    <Link href={`/payments/${p.id}`} data-testid="payment-row" className="hover-row flex items-center gap-3 px-4 py-3 active:bg-bg-secondary">
+    <Link href={`/payments/${p.id}`} data-testid="payment-row" className="hover-row flex items-center gap-3 px-4 py-3">
       <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-xl bg-owed/15 text-owed">
         <HandMoneyIcon size={24} />
       </span>

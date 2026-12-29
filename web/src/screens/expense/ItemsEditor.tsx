@@ -22,7 +22,7 @@ type Props = {
   rates?: Rates
 }
 
-const FIELD = 'flex w-32 has-data-over:w-40 shrink-0 flex-wrap items-center gap-1 gap-y-0 rounded-lg bg-sunken px-3 py-2 focus-within:ring-2 focus-within:ring-focus'
+const FIELD = 'flex w-32 has-data-over:w-40 has-data-choice:w-40 shrink-0 flex-wrap items-center gap-1 gap-y-0 rounded-lg bg-sunken px-3 py-2 focus-within:ring-2 focus-within:ring-focus'
 const LINK = 'min-h-11 rounded-lg px-3 underline-offset-2 hover:underline font-display text-callout text-brand-text'
 const CHIP =
   'pressable inline-flex min-h-8 items-center gap-1.5 rounded-full py-0.5 pr-3 pl-0.5 text-footnote ring-1 ring-separator ring-inset aria-pressed:bg-brand-tint aria-pressed:text-brand-text aria-pressed:ring-brand'

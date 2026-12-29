@@ -172,14 +172,32 @@ for (const width of [390, 320])
       await page.getByRole('radio', { name: mode }).check({ force: true })
       if (mode === 'Items') await page.getByRole('button', { name: '+ Add item' }).click()
       const input = page.getByLabel(field)
-      await input.fill('12,5')
-      const label = (await input.locator('xpath=..').boundingBox())!
-      for (const choice of ['S$12.50', 'S$125.00']) {
-        const box = (await page.getByRole('button', { name: choice, exact: true }).boundingBox())!
-        expect(box.x).toBeGreaterThanOrEqual(label.x)
-        expect(box.x + box.width).toBeLessThanOrEqual(label.x + label.width + 0.5)
+      for (const [typed, ...choices] of [['12,5', 'S$12.50', 'S$125.00'], ['12345678,5', 'S$12,345,678.50', 'S$123,456,785.00']]) {
+        await input.fill(typed)
+        for (const choice of choices) {
+          const button = page.getByRole('button', { name: choice, exact: true })
+          await expect(button).toBeVisible()
+          const label = (await input.locator('xpath=..').boundingBox())!
+          const box = (await button.boundingBox())!
+          expect(box.x).toBeGreaterThanOrEqual(label.x)
+          expect(box.x + box.width).toBeLessThanOrEqual(label.x + label.width + 0.5)
+        }
       }
     })
+
+test('both “Did you mean” choices for the big amount stay on a 320px screen', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 })
+  await openApp(page, { path: PATH, api: addExpenseApi() })
+  await page.getByLabel('Amount').fill('12345678,5')
+  for (const choice of ['S$12,345,678.50', 'S$123,456,785.00']) {
+    const button = page.getByRole('button', { name: choice, exact: true })
+    await expect(button).toBeVisible()
+    const box = (await button.boundingBox())!
+    expect(box.x).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width).toBeLessThanOrEqual(320)
+    expect(box.y + box.height).toBeLessThanOrEqual((await page.getByText(/^Split /).first().boundingBox())!.y)
+  }
+})
 
 for (const width of [390, 320])
   for (const count of [4, 5, 12])

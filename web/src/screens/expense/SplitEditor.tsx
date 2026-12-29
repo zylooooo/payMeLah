@@ -102,7 +102,7 @@ export function SplitEditor({ amount, currency, members, meId, type, values, res
     }
     if (type === 'exact') {
       return (
-        <label className={`${field} w-32 flex-wrap gap-y-0 has-data-over:w-40`}>
+        <label className={`${field} w-32 flex-wrap gap-y-0 has-data-over:w-40 has-data-choice:w-40`}>
           <span aria-hidden className="text-hint">{currencySymbol(currency)}</span>
           <MoneyInput
             placeholder="0.00" aria-label={`Amount for ${nameOf(m)}`} currency={currency}
