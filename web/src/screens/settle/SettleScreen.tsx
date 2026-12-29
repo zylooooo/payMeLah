@@ -47,7 +47,8 @@ export function SettleScreen() {
   const [since, setSince] = useState<Balances | null>(null)
   const run = useGuardedRun()
   const hintId = useId()
-  const view = search.get('view') === 'all' ? false : null
+  const asked = search.get('view')
+  const view = asked === 'all' ? false : asked === 'simplified' ? true : null // null = the server's default
   const q = useBalances(groupId, view, valid)
   const qc = useQueryClient()
   const me = useMe()

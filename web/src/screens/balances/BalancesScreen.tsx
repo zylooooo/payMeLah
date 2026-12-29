@@ -229,11 +229,13 @@ function NudgeRow({ d, b, motion }: { d: Debt; b: Balances; motion: ReturnType<t
 /** One "you owe" row with its Settle up link. */
 function OweRow({ d, b, motion }: { d: Debt; b: Balances; motion: ReturnType<typeof rise> }) {
   const pair = usePair(b, d.to_user.id)
+  // No view named = the server's default, so Settle up opens on the balances already fetched.
+  const view = b.simplified === b.default_simplified ? '' : `&view=${b.simplified ? 'simplified' : 'all'}`
   return (
     <DebtRow motion={motion}>
       <Person b={b} user={d.to_user} label="you owe" tone="owe" amount={d.amount} panelId={pair.panelId} open={pair.open} onToggle={pair.toggle}>
         <Link
-          href={`/groups/${b.group_id}/settle?to=${d.to_user.id}${b.simplified ? '' : '&view=all'}`}
+          href={`/groups/${b.group_id}/settle?to=${d.to_user.id}${view}`}
           aria-label={`Settle up with ${d.to_user.display_name}`}
           className={ACTION}
         >

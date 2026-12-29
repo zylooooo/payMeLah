@@ -536,6 +536,39 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(main(page)).toHaveText('Record S$10.00 payment')
     })
 
+    test('Settle up opens the view that was tapped when the default is All debts', async ({ page }) => {
+      const ALL = balances({
+        group_name: 'Flat 12-34',
+        simplified: false,
+        default_simplified: false,
+        members: [memberBalance(ASH, '-10.00'), memberBalance(MEI, '10.00'), memberBalance(WEN, '0.00')],
+        debts: [debt(ASH, MEI, '10.00')],
+      })
+      const SIMPLE = balances({ ...ALL, simplified: true, debts: [debt(ASH, WEN, '18.20')] })
+      await openApp(page, {
+        path: '/groups/12/balances', theme,
+        api: api({
+          'GET /api/groups/12/balances': ALL,
+          'GET /api/groups/12/balances?simplified=false': ALL,
+          'GET /api/groups/12/balances?simplified=true': SIMPLE,
+        }),
+      })
+      const amount = page.getByRole('textbox', { name: 'Amount' })
+      await page.getByRole('button', { name: 'Change it here' }).click()
+      await page.getByRole('dialog').getByText('Simplified', { exact: true }).click()
+      await page.getByRole('link', { name: 'Settle up with Wen' }).click()
+      await expect(amount).toHaveValue('18.20')
+      await expect(page).toHaveURL(/\/settle\?to=\d+&view=simplified$/)
+      await expect(page.getByRole('radio', { name: /^Wen/ })).toBeChecked()
+      await expect(main(page)).toHaveText('Record S$18.20 payment')
+
+      // From the default view the link names none, so Settle up reuses what Balances already has.
+      await page.getByTestId('back-button').click()
+      await page.getByRole('link', { name: 'Settle up with Mei' }).click()
+      await expect(amount).toHaveValue('10.00')
+      await expect(page).toHaveURL(/\/settle\?to=\d+$/)
+    })
+
     test('invalid amounts disable the button', async ({ page }) => {
       let posts = 0
       page.on('request', (r) => {
