@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type Schemas, client, unwrap } from '../../lib/api'
 import { UnconfirmedError, matchPayment, sendOnce } from '../../lib/confirmSave'
 import { isNotFound, retryUnlessNotFound } from '../../lib/notFound'
@@ -7,6 +7,11 @@ import { haptic } from '../../lib/telegram'
 
 type PaymentIn = Schemas['PaymentIn']
 type PaymentOut = Schemas['PaymentOut']
+
+// Awaited, so callers' onSuccess sees refetched balances (Figma 14's "all square" line). Capped: a hung or
+// offline refetch must not keep the screen locked. It carries on, and the screen catches up.
+const refreshGroup = (qc: QueryClient, groupId: number) =>
+  Promise.race([invalidateGroup(qc, groupId), new Promise((done) => setTimeout(done, 3_000))])
 
 export function usePayment(id: number, enabled = true) {
   return useQuery({
@@ -30,11 +35,9 @@ export function useRecordPayment(groupId: number) {
           return matchPayment(page.items, body, since)
         },
       ),
-    // Awaited, so callers' onSuccess sees refetched balances (Figma 14's "all square" line). Capped: a hung
-    // or offline refetch must not keep the form locked. It carries on, and the screen catches up.
     onSuccess: async () => {
       haptic.notify('success')
-      await Promise.race([invalidateGroup(qc, groupId), new Promise((done) => setTimeout(done, 3_000))])
+      await refreshGroup(qc, groupId)
     },
     onError: (e) => {
       haptic.notify('error')
@@ -54,7 +57,7 @@ export function useUndoPayment() {
         if (!isNotFound(e)) throw e // 404: someone already undid it; that's the goal anyway
       }
     },
-    onSuccess: (_, { groupId }) => invalidateGroup(qc, groupId),
+    onSuccess: (_, { groupId }) => refreshGroup(qc, groupId),
     onError: () => haptic.notify('error'),
   })
 }

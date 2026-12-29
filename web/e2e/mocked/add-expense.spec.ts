@@ -10,20 +10,106 @@ const PATH = '/groups/12/expenses/new'
 const CREATED = { 'POST /api/groups/12/expenses': { status: 201, body: { id: 99, group_id: 12 } } }
 const isPost = (r: { method(): string; url(): string }) => r.method() === 'POST' && r.url().endsWith('/api/groups/12/expenses')
 
-test('a member who joined 6 minutes ago is in the split', async ({ page }) => {
+/** Opens Add from Group home (so members are cached), then goes back. */
+async function visitAddThenLeave(page: Page) {
   await page.clock.install()
   const app = await openApp(page, { path: '/groups/12', api: addExpenseApi() })
   await page.getByTestId('main-button').click()
   await expect(page.getByRole('button', { name: 'Between 4 people' })).toBeVisible()
   await page.getByTestId('back-button').click()
   await expect(page).toHaveURL(/\/groups\/12$/)
+  return app
+}
+const WITH_WEN = { ...BALI_MEMBERS, members: [...BALI_MEMBERS.members, memberOut(WEN)] }
 
-  app.setApi('GET /api/groups/12/members', { ...BALI_MEMBERS, members: [...BALI_MEMBERS.members, memberOut(WEN)] })
-  await page.clock.fastForward('06:00')
+for (const [when, away] of [['1 minute', '01:00'], ['6 minutes', '06:00']] as const)
+  test(`a member who joined ${when} ago is in the split`, async ({ page }) => {
+    const app = await visitAddThenLeave(page)
+    app.setApi('GET /api/groups/12/members', WITH_WEN)
+    await page.clock.fastForward(away)
+    await page.getByTestId('main-button').click()
+
+    await expect(page.getByRole('button', { name: 'Between 5 people' })).toBeVisible()
+    await expect(page.getByText('Split 5 ways')).toBeVisible()
+  })
+
+test('the form opens when the group goes stale while members are still loading', async ({ page }) => {
+  await page.clock.install()
+  await openApp(page, { path: '/groups/12', api: addExpenseApi() })
+  await expect(page.getByTestId('main-button')).toBeVisible()
+  let release = () => {}
+  const held = new Promise<void>((done) => (release = done))
+  await page.route('**/api/groups/12/members', async (route) => {
+    await held
+    return route.fallback()
+  })
+  await page.clock.fastForward('00:25') // the group is still fresh, so opening Add doesn't refetch it
+  const asked = page.waitForRequest((r) => r.url().endsWith('/api/groups/12/members'))
   await page.getByTestId('main-button').click()
+  await asked
+  await page.clock.fastForward('00:10') // now it is stale, and nothing will fetch it again
+  release()
+  await expect(page.getByRole('button', { name: 'Between 4 people' })).toBeVisible()
+})
 
+test('offline with a stale member list shows loading, Back works, and reconnecting opens the form', async ({ page, context }) => {
+  const app = await visitAddThenLeave(page)
+  app.setApi('GET /api/groups/12/members', WITH_WEN)
+  await page.clock.fastForward('01:00')
+  await context.setOffline(true)
+  await page.getByTestId('main-button').click()
+  await expect(page.getByRole('status', { name: 'Loading' })).toBeVisible()
+  await expect(page.getByLabel('Amount')).toHaveCount(0)
+  await page.getByTestId('back-button').click()
+  await expect(page).toHaveURL(/\/groups\/12$/)
+  await page.getByTestId('main-button').click()
+  await expect(page.getByRole('status', { name: 'Loading' })).toBeVisible()
+  await context.setOffline(false)
   await expect(page.getByRole('button', { name: 'Between 5 people' })).toBeVisible()
-  await expect(page.getByText('Split 5 ways')).toBeVisible()
+})
+
+test('the form waits for a stale member list, and Back works meanwhile', async ({ page }) => {
+  await visitAddThenLeave(page)
+  await page.clock.fastForward('01:00')
+  await page.route('**/api/groups/12/members', () => new Promise<void>(() => {}))
+  await page.getByTestId('main-button').click()
+  await expect(page.getByRole('status', { name: 'Loading' })).toBeVisible()
+  await expect(page.getByLabel('Amount')).toHaveCount(0)
+  await page.getByTestId('back-button').click()
+  await expect(page).toHaveURL(/\/groups\/12$/)
+})
+
+test('a stale member list that cannot be refreshed shows the error, not the form', async ({ page }) => {
+  const app = await visitAddThenLeave(page)
+  await page.clock.fastForward('01:00')
+  app.setApi('GET /api/groups/12/members', apiError(500, 'internal'))
+  await page.getByTestId('main-button').click()
+  await expect(page.getByRole('status', { name: 'Loading' })).toBeVisible()
+  await page.clock.runFor(2_000) // the one retry
+  await expect(page.getByRole('heading', { name: 'Alamak, something broke' })).toBeVisible()
+  await expect(page.getByLabel('Amount')).toHaveCount(0)
+
+  app.setApi('GET /api/groups/12/members', WITH_WEN)
+  await page.getByTestId('main-button').click() // Try again
+  await expect(page.getByRole('button', { name: 'Between 5 people' })).toBeVisible()
+})
+
+test('an open form keeps what was typed when a later refetch fails', async ({ page }) => {
+  await page.clock.install()
+  const app = await openApp(page, { path: PATH, api: addExpenseApi() })
+  await page.getByLabel('Amount').fill('84')
+  app.setApi('GET /api/groups/12/members', apiError(500, 'internal'))
+  await page.clock.fastForward('00:31')
+  let failed = 0
+  page.on('response', (r) => {
+    if (r.status() === 500) failed += 1
+  })
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange'))) // back to the app: refetch
+  await expect.poll(() => failed).toBe(1)
+  await page.clock.runFor(2_000)
+  await expect.poll(() => failed).toBe(2)
+  await expect(page.getByRole('heading', { name: 'Add expense' })).toBeVisible()
+  await expect(page.getByLabel('Amount')).toHaveValue('84')
 })
 
 for (const [width, value] of [[390, '1000000000.00'], [320, '1000000000']] as const)
@@ -404,10 +490,28 @@ test.describe('a failed save on a short screen', () => {
   }
 
   test('scrolls its message into view and leaves focus alone', async ({ page }) => {
-    await failSave(page)
+    await openApp(page, { path: PATH, api: failing() })
+    let release = () => {}
+    const held = new Promise<void>((done) => (release = done))
+    await page.route('**/api/groups/12/expenses', async (route) => {
+      if (route.request().method() === 'POST') await held
+      return route.fallback()
+    })
+    const amount = page.getByLabel('Amount')
+    await amount.fill('84')
+    await page.evaluate(() => window.scrollTo(0, 0))
+    // Telegram's native Save leaves focus in the field; a click on the stand-in would move it.
+    await page.getByTestId('main-button').dispatchEvent('click')
+    const lock = page.locator('fieldset[role="none"]')
+    await expect(amount).toBeDisabled()
+    await expect(lock).toHaveCSS('opacity', '0.6')
+    await expect(amount).not.toBeFocused() // the lock took it
+    release()
     await expectSeen(page)
     expect(await scrollY(page)).toBeGreaterThan(0)
-    await expect(page.getByRole('alert')).not.toBeFocused() // scrolling must not move focus there
+    await expect(amount).toBeFocused() // given back, without scrolling away from the message
+    await expect(lock).toHaveCSS('opacity', '1')
+    await expectSeen(page)
   })
 
   test('the same failure again is a new message, scrolled to again', async ({ page }) => {

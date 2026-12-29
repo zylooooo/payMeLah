@@ -127,7 +127,7 @@ export const relevantDebt = (c: Candidate, d: Direction) => (d === 'paid' ? c.yo
 
 export function amountHint(c: Candidate | null, d: Direction, raw: string, currency = ''): string | null {
   if (raw.trim() && !parseAmountInput(raw, currency)) {
-    const t = raw.trim()
+    const t = raw.replace(/\s/g, '') // "1 000 000 001" is over the limit, not badly formed
     // same shape as parseAmountInput without its length and range limits, to name the real reason
     const n = /^(\d+|\d{1,3}(,\d{3})+)(\.\d+)?$/.test(t) ? Number(t.replaceAll(',', '')) : 0
     if (Math.round(n * 100) > MAX_CENTS) return overLimitText(currency)

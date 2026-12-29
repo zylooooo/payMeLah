@@ -90,7 +90,7 @@ for (const theme of ['light', 'dark'] as const) {
       await name.fill('Bali 2026')
       const sent = page.waitForRequest((r) => r.method() === 'PATCH' && r.url().endsWith('/api/groups/12'))
       await page.getByTestId('main-button').click()
-      expect((await sent).postDataJSON()).toEqual({ name: 'Bali 2026', description: 'Villa, beach club, too much nasi goreng.' })
+      expect((await sent).postDataJSON()).toEqual({ name: 'Bali 2026' })
       await expect(page.getByLabel('Group name', { exact: true })).toHaveCount(0) // sheet closed
     })
 
@@ -274,6 +274,30 @@ test.describe('errors on a short screen', () => {
     await name.fill('Bali')
     await expect(name).not.toHaveAttribute('aria-describedby')
     await expect(live).toHaveText('')
+  })
+
+  test('saving the description alone never sends the name, even after someone renamed the group', async ({ page }) => {
+    await page.clock.install()
+    const app = await openApp(page, { path: '/groups/12/settings', api: { ...api('owner'), 'PATCH /api/groups/12': noContent } })
+    await page.getByRole('button', { name: 'Edit group name and description' }).click()
+    await page.getByLabel('Description (optional)').fill('Now with more satay')
+    app.setApi('GET /api/groups/12', { ...bali, name: 'Bali Reloaded' })
+    await page.clock.fastForward('00:31')
+    await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange'))) // back to the app: refetch
+    await expect(page.getByText('Bali Reloaded')).toBeAttached()
+    const sent = page.waitForRequest((r) => r.method() === 'PATCH')
+    await page.getByTestId('main-button').click()
+    expect((await sent).postDataJSON()).toEqual({ description: 'Now with more satay' })
+  })
+
+  test('clearing the description sends it empty, and an untouched sheet cannot be saved', async ({ page }) => {
+    await openApp(page, { path: '/groups/12/settings', api: { ...api('owner'), 'PATCH /api/groups/12': noContent } })
+    await page.getByRole('button', { name: 'Edit group name and description' }).click()
+    await expect(page.getByTestId('main-button')).toBeDisabled()
+    await page.getByLabel('Description (optional)').fill('')
+    const sent = page.waitForRequest((r) => r.method() === 'PATCH')
+    await page.getByTestId('main-button').click()
+    expect((await sent).postDataJSON()).toEqual({ description: '' })
   })
 
   test('a failed rename shows its message inside the sheet', async ({ page }) => {

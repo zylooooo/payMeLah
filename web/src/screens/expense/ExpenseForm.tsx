@@ -5,6 +5,7 @@ import { Avatar } from '../../components/Avatar'
 import { CalculatorSheet } from '../../components/CalculatorSheet'
 import { Card } from '../../components/Card'
 import { InlineAlert } from '../../components/InlineAlert'
+import { LockedFieldset } from '../../components/LockedFieldset'
 import { MoneyInput } from '../../components/MoneyInput'
 import { CategoryIcon } from '../../components/CategoryIcon'
 import { CurrencyPicker } from '../../components/CurrencyPicker'
@@ -38,6 +39,8 @@ type Props = {
   saving: boolean
   error: string | null
   onSave: (body: Schemas['ExpenseIn']) => void
+  /** Edit only: a save got no clear answer and none has succeeded since, so it may have gone through. */
+  maySaved?: boolean
   /** Add only: the one-time "Split by items" line. Editing a saved expense isn't the moment to discover a mode. */
   nudgeItems?: boolean
 }
@@ -63,7 +66,7 @@ const markItemsTried = () => {
 }
 
 /** Figma 03, with 04–07 as the `?step=split` sub-step of the same route (so state survives). */
-export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, members, meId, initial, saveLabel, saving, error, onSave, nudgeItems: nudgeAllowed = false }: Props) {
+export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, members, meId, initial, saveLabel, saving, error, onSave, maySaved, nudgeItems: nudgeAllowed = false }: Props) {
   const [first] = useState(initial) // the parent builds a new `initial` on every render
   const [form, setForm] = useState(first)
   const [sheet, setSheet] = useState<'currency' | 'payer' | 'calc' | 'svc' | null>(null)
@@ -127,13 +130,21 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
   const editing = basePath.endsWith('/edit')
   const mayDiscard = () =>
     confirmPopup({
-      title: editing ? 'Discard your changes?' : 'Discard this expense?',
-      message: editing ? 'This expense will stay as it was.' : 'What you’ve typed will be lost.',
-      confirm: 'Discard',
+      ...(maySaved
+        ? {
+            title: 'Leave this expense?',
+            message: 'Your last save may have gone through. Check the expense after you leave.',
+            confirm: 'Leave',
+          }
+        : {
+            title: editing ? 'Discard your changes?' : 'Discard this expense?',
+            message: editing ? 'This expense will stay as it was.' : 'What you’ve typed will be lost.',
+            confirm: 'Discard',
+          }),
       destructive: true,
     })
   // While saving, Back stays: the request is already sent, and leaving would lose the draft if it fails.
-  const mayLeave = saving ? async () => false : changed ? mayDiscard : undefined
+  const mayLeave = saving ? async () => false : changed || maySaved ? mayDiscard : undefined
   useBackButton(splitStep ? basePath : parentPath, splitStep ? undefined : mayLeave)
   // A sheet owns the screen while open: no Save button to mis-tap under it (Telegram's native Save
   // sits outside the WebView, so the sheet can't cover it). It also keeps sheet edits out of a running save.
@@ -194,7 +205,7 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
       </header>
 
       {/* The body was read at the tap: an edit made while it saves would be lost without a word. */}
-      <fieldset disabled={saving} className="min-w-0">
+      <LockedFieldset locked={saving}>
       <div className="flex flex-col items-center gap-1 py-6">
         <div className="mb-5 flex max-w-full min-w-0 items-center gap-2">
           <button
@@ -339,7 +350,7 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
         </p>
       )}
       {error && <InlineAlert className="mt-3">{error}</InlineAlert>}
-      </fieldset>
+      </LockedFieldset>
 
       <CalculatorSheet
         open={sheet === 'calc'}

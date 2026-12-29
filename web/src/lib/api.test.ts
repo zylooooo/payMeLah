@@ -36,7 +36,7 @@ test('unwrap throws ApiError with the envelope fields', async () => {
 
 test('unwrap tolerates a non-envelope error body (e.g. proxy 502 HTML)', async () => {
   const p = unwrap(Promise.resolve({ error: 'Bad Gateway', response: new Response('x', { status: 502, statusText: 'Bad Gateway' }) }))
-  await expect(p).rejects.toMatchObject({ status: 502, code: 'internal' })
+  await expect(p).rejects.toMatchObject({ status: 502, code: 'internal', message: 'Something went wrong. Please try again.' })
 })
 
 describe('timedFetch', () => {

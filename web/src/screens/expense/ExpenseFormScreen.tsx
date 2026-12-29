@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
 import { Redirect, useLocation, useParams } from 'wouter'
 import { LoadingView } from '../../components/LoadingView'
 import { NotFoundView } from '../../components/NotFoundView'
@@ -30,7 +31,42 @@ function useSave(mutationFn: (body: Schemas['ExpenseIn']) => Promise<unknown>, o
   return { save, saving: m.isPending, error: m.error ? saveErrorCopy(m.error) : null }
 }
 
+/** Anything but a refusal (or never sending it) may have committed. rate_unavailable is raised before storing. */
+const mayHaveSaved = (e: unknown) =>
+  !(e instanceof OfflineError || (e instanceof ApiError && (e.status < 500 || e.code === 'rate_unavailable')))
+
+type Seed = { data: unknown; error: unknown; isStale: boolean; isFetching: boolean }
+
+/**
+ * The form is seeded once, so it opens only on data fetched within staleTime. Each query counts once it has
+ * been seen fresh on this screen: waiting for all to be fresh at the same moment can wait forever, since
+ * nothing refetches one that goes stale while another loads. `ready` then stays true, so later staleness or
+ * refetches never swap an open form out.
+ */
+function useSeed(queries: Seed[], usable = true) {
+  const [latch, setLatch] = useState<{ seen: boolean[]; open: boolean }>({ seen: [], open: false })
+  const seen = queries.map((q, i) => latch.seen[i] || (q.data !== undefined && !q.isStale))
+  // Stale here means invalidated or aged: not to be opened on while it is refreshing, or once that failed.
+  const settled = !queries.some((q) => q.isStale && (q.isFetching || q.error))
+  const ready = latch.open || (usable && settled && seen.every(Boolean))
+  if (ready !== latch.open || seen.some((s, i) => s !== Boolean(latch.seen[i]))) setLatch({ seen, open: ready })
+  // A stale copy that can't be refreshed is an error here, though other screens would keep showing it.
+  const failed = ready ? null : (queries.find((q) => q.error && q.isStale && !q.isFetching)?.error ?? null)
+  return { ready, seen, failed }
+}
+
+// The router keeps a screen mounted when only the id changes. The key starts the seed and the form afresh.
 export function AddExpenseScreen() {
+  const { id } = useParams<{ id: string }>()
+  return <AddExpense key={id} />
+}
+
+export function EditExpenseScreen() {
+  const { id } = useParams<{ id: string }>()
+  return <EditExpense key={id} />
+}
+
+function AddExpense() {
   const groupId = Number(useParams<{ id: string }>().id)
   const valid = Number.isSafeInteger(groupId) && groupId > 0
   const qc = useQueryClient()
@@ -38,7 +74,8 @@ export function AddExpenseScreen() {
   const me = useMe()
   const group = useGroup(groupId, valid)
   const members = useMembers(valid ? groupId : undefined)
-  const loaded = Boolean(me.data && group.data && members.data)
+  const seed = useSeed([group, members])
+  const loaded = Boolean(me.data && seed.ready)
   // Once loaded, ExpenseForm owns Back (its split step overrides it); until then this wrapper does.
   useBackButton(loaded ? null : `/groups/${groupId}`)
   const { save, saving, error } = useSave(
@@ -61,7 +98,7 @@ export function AddExpenseScreen() {
   )
 
   if (!valid || isNotFound(group.error) || isNotFound(members.error)) return <NotFoundView subject="group" />
-  const failed = loadError(me, group, members)
+  const failed = loadError(me, group, members) ?? seed.failed
   if (failed) {
     return (
       <QueryErrorView
@@ -71,7 +108,7 @@ export function AddExpenseScreen() {
       />
     )
   }
-  if (!me.data || !group.data || !members.data) return <LoadingView />
+  if (!loaded || !me.data || !group.data || !members.data) return <LoadingView />
   return (
     <ExpenseForm
       title="Add expense"
@@ -91,7 +128,7 @@ export function AddExpenseScreen() {
   )
 }
 
-export function EditExpenseScreen() {
+function EditExpense() {
   const expenseId = Number(useParams<{ id: string }>().id)
   const valid = Number.isSafeInteger(expenseId) && expenseId > 0
   const qc = useQueryClient()
@@ -100,14 +137,19 @@ export function EditExpenseScreen() {
   const groupId = expense.data?.group_id
   const me = useMe()
   const members = useMembers(groupId)
-  const loaded = Boolean(expense.data && me.data && members.data)
+  // A read-only copy doesn't open the form; once open, a later can_edit=false leaves it (the server refuses).
+  const seed = useSeed([expense, members], expense.data?.can_edit !== false)
+  const loaded = Boolean(me.data && seed.ready)
   useBackButton(loaded ? null : `/expenses/${expenseId}`)
+  // Stays on through later refusals or offline tries: only a save that succeeds settles what the server holds.
+  const [maySaved, setMaySaved] = useState(false)
   const { save, saving, error } = useSave(
     (body) =>
       unwrap(client.PATCH('/api/expenses/{expense_id}', { params: { path: { expense_id: expenseId } }, body })).catch(
         (e: unknown) => {
-          // Anything but a refusal may have committed: don't keep showing the cached old amount.
-          if (!(e instanceof OfflineError || (e instanceof ApiError && e.status < 500))) {
+          // It may have committed: don't keep showing the cached old amount.
+          if (mayHaveSaved(e)) {
+            setMaySaved(true)
             void invalidateGroup(qc, groupId!)
             void qc.invalidateQueries({ queryKey: qk.expense(expenseId) })
           }
@@ -123,7 +165,7 @@ export function EditExpenseScreen() {
 
   // members 404s when the group is gone, which must show even over an already loaded form.
   if (!valid || isNotFound(expense.error) || isNotFound(members.error)) return <NotFoundView subject="expense" />
-  const failed = loadError(expense, me, members)
+  const failed = loadError(expense, me, members) ?? seed.failed
   if (failed) {
     return (
       <QueryErrorView
@@ -133,11 +175,12 @@ export function EditExpenseScreen() {
       />
     )
   }
-  if (!expense.data || !me.data || !members.data) return <LoadingView />
+  // The server sets can_edit=false when someone in the expense left the group, too.
+  if (!seed.ready && seed.seen[0] && !(expense.isStale && expense.isFetching) && expense.data?.can_edit === false)
+    return <Redirect to={`/expenses/${expenseId}`} replace />
+  if (!loaded || !expense.data || !me.data || !members.data) return <LoadingView />
   const e = expense.data
   const memberIds = members.data.members.map((m) => m.id)
-  // The server sets can_edit=false when someone in the expense left the group, too.
-  if (!e.can_edit) return <Redirect to={`/expenses/${expenseId}`} replace />
   return (
     <ExpenseForm
       title="Edit expense"
@@ -151,6 +194,7 @@ export function EditExpenseScreen() {
       saveLabel="Save changes"
       saving={saving}
       error={error}
+      maySaved={maySaved}
       onSave={save}
     />
   )

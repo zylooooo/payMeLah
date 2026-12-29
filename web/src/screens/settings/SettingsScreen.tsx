@@ -78,7 +78,7 @@ export function SettingsScreen() {
     onError: fail,
   })
   const rename = useMutation({
-    mutationFn: (body: { name: string; description: string }) => unwrap(client.PATCH('/api/groups/{group_id}', { ...path, body })),
+    mutationFn: (body: { name?: string; description?: string }) => unwrap(client.PATCH('/api/groups/{group_id}', { ...path, body })),
     onSuccess: () => {
       setEditing(false)
       haptic.notify('success')

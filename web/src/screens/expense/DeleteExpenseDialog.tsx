@@ -4,7 +4,7 @@ import { useLocation } from 'wouter'
 import type { Schemas } from '../../lib/api'
 import { MAY_BE_SETTLED, deleteBody } from '../../lib/expenseView'
 import { isNotFound } from '../../lib/notFound'
-import { haptic } from '../../lib/telegram'
+import { haptic, useBackLayer } from '../../lib/telegram'
 import { useGuardedRun } from '../../lib/useGuardedRun'
 import { useDeleteExpense } from './queries'
 
@@ -16,6 +16,10 @@ export function DeleteExpenseDialog({ open, onOpenChange, expense }: Props) {
   const [, navigate] = useLocation()
   const [failed, setFailed] = useState(false)
   const run = useGuardedRun()
+  // Back closes the dialog, not the screen under it; mid-delete it does nothing, like Cancel.
+  useBackLayer(open, () => {
+    if (!del.isPending) onOpenChange(false)
+  })
 
   const leave = () => {
     onOpenChange(false)

@@ -5,12 +5,14 @@ import { Avatar } from '../../components/Avatar'
 import { Card } from '../../components/Card'
 import { InlineAlert } from '../../components/InlineAlert'
 import { LoadingView } from '../../components/LoadingView'
+import { LockedFieldset } from '../../components/LockedFieldset'
 import { NotFoundView } from '../../components/NotFoundView'
 import { QueryErrorView } from '../../components/QueryErrorView'
 import { Screen } from '../../components/Screen'
 import { SectionHeader } from '../../components/SectionHeader'
 import { Segmented } from '../../components/Segmented'
 import {
+  type Balances,
   type Candidate,
   type Direction,
   type Payment,
@@ -41,6 +43,8 @@ export function SettleScreen() {
   const [picked, setPicked] = useState<number | null>(prefillTo ?? prefillFrom)
   const [amountText, setAmountText] = useState<string | null>(null) // null = prefill from the debt
   const [recorded, setRecorded] = useState<Payment | null>(null)
+  // The last balances fetched since this payment, kept while a later refetch runs.
+  const [since, setSince] = useState<Balances | null>(null)
   const run = useGuardedRun()
   const hintId = useId()
   const view = search.get('view') === 'all' ? false : null
@@ -66,6 +70,7 @@ export function SettleScreen() {
 
   const submit = () => {
     if (!person || !amount || !meId) return
+    setSince(null)
     setPicked(person.user.id) // freeze the form so Undo brings back the same values
     setAmountText(amount)
     setDirection(direction) // else Undo re-derives it from the now-settled balances and can flip it
@@ -119,8 +124,9 @@ export function SettleScreen() {
   if (!q.data || !me.data) return <LoadingView />
   if (recorded) {
     // Still invalidated = not refetched since the payment: those balances would claim it is still owed.
-    const old = qc.getQueryState(qk.balances(groupId, view))?.isInvalidated
-    return <PaymentRecorded payment={recorded} after={old ? null : q.data} meId={me.data.id} error={undo.error?.message} />
+    const fresh = qc.getQueryState(qk.balances(groupId, view))?.isInvalidated ? null : q.data
+    if (fresh && fresh !== since) setSince(fresh)
+    return <PaymentRecorded payment={recorded} after={fresh ?? since} meId={me.data.id} error={undo.error?.message} />
   }
 
   const hint = amountHint(person, direction, raw, currency)
@@ -134,11 +140,17 @@ export function SettleScreen() {
   const themName = person?.user.display_name ?? '?'
   const them = { name: themName, label: themName, id: person?.user.id ?? 0 }
   const [payer, payee] = direction === 'paid' ? [you, them] : [them, you]
+  const status = record.isPending
+    ? ''
+    : q.isFetching
+      ? 'Checking the latest balances…'
+      : q.isRefetchError
+        ? 'We couldn’t refresh balances, so this may be out of date.'
+        : ''
   return (
     <Screen>
-      {/* Changing anything mid-send resets the mutation and drops its result. The div does the layout:
-          older WebViews can't flex a fieldset. */}
-      <fieldset disabled={record.isPending} className="min-w-0">
+      {/* Changing anything mid-send resets the mutation and drops its result. */}
+      <LockedFieldset locked={record.isPending}>
       <div className="flex flex-col gap-4">
         <Segmented
           label="Who paid"
@@ -216,6 +228,7 @@ export function SettleScreen() {
           <SectionHeader>Amount</SectionHeader>
           <Card>
             <div className="flex flex-col items-center gap-3 p-5">
+              <div className="w-full">
               <div className="flex w-full items-center gap-3">
                 <span className="rounded-full bg-sunken px-3 py-1.5 text-callout">{currency}</span>
                 <input
@@ -233,7 +246,11 @@ export function SettleScreen() {
                   className={`min-w-0 flex-1 bg-transparent font-display leading-[48px] font-bold tabular-nums outline-none ${amountSize(raw)}`}
                 />
               </div>
-              {hint && <p id={hintId} className="text-center text-footnote text-subtitle">{hint}</p>}
+              {/* always mounted so aria-live announces; empty = no height */}
+              <p id={hintId} aria-live="polite" className={hint ? 'mt-3 text-center text-footnote text-subtitle' : undefined}>
+                {hint}
+              </p>
+              </div>
               {record.error && <InlineAlert>{record.error.message}</InlineAlert>}
             </div>
           </Card>
@@ -241,7 +258,11 @@ export function SettleScreen() {
 
         {person && <p className="px-1 text-footnote text-hint">{settleFooter(person.user.display_name, direction)}</p>}
       </div>
-      </fieldset>
+      {/* Last, so nothing above moves; always mounted so it is announced. text-text: it must pass 4.5:1. */}
+      <p role="status" className={status ? 'mt-2 px-1 text-footnote' : undefined}>
+        {status}
+      </p>
+      </LockedFieldset>
     </Screen>
   )
 }

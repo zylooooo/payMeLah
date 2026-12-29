@@ -88,7 +88,7 @@ export async function unwrap<T>(p: Promise<{ data?: T; error?: unknown; response
   throw new ApiError(
     response.status,
     e?.code ?? 'internal',
-    e?.message ?? (response.statusText || 'Request failed'),
+    e?.message ?? 'Something went wrong. Please try again.', // never the raw statusText ("Bad Gateway")
     e?.details ?? null,
   )
 }

@@ -11,6 +11,38 @@ const api = (o: Record<string, unknown> = {}) => ({
   ...o,
 })
 
+// The dialog covers the mock header, so press the stand-in Back with a synthetic click.
+const pressBack = (page: import('@playwright/test').Page) => page.getByTestId('back-button').dispatchEvent('click')
+
+test('Back with the delete dialog open closes it and stays on the expense', async ({ page }) => {
+  await openApp(page, { path: '/expenses/7', api: api() })
+  await page.getByRole('button', { name: 'Delete' }).click()
+  await expect(page.getByRole('alertdialog')).toBeVisible()
+  await pressBack(page)
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
+  await expect(page).toHaveURL(/\/expenses\/7$/)
+})
+
+test('Back while the delete is running does nothing', async ({ page }) => {
+  await openApp(page, { path: '/expenses/7', api: api() })
+  let release = () => {}
+  const held = new Promise<void>((done) => (release = done))
+  await page.route('**/api/expenses/7', async (route) => {
+    if (route.request().method() === 'DELETE') await held
+    return route.fallback()
+  })
+  await page.getByRole('button', { name: 'Delete' }).click()
+  const dialog = page.getByRole('alertdialog')
+  await dialog.getByRole('button', { name: 'Delete' }).click()
+  await expect(dialog.getByRole('button', { name: 'Delete' })).toBeDisabled()
+  await pressBack(page)
+  await page.waitForTimeout(500) // give a wrong navigation time to happen
+  await expect(dialog).toBeVisible()
+  await expect(page).toHaveURL(/\/expenses\/7$/)
+  release()
+  await expect(page).toHaveURL(/\/groups\/12$/)
+})
+
 for (const theme of ['light', 'dark'] as const) {
   test.describe(`Delete expense (${theme})`, () => {
     test('confirm dialog copy, cancel does nothing (10)', async ({ page }) => {

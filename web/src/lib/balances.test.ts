@@ -210,6 +210,9 @@ describe('settle up (13)', () => {
     ['0', 'IDR', 'Use a whole number like 1820.'],
     ['abc', 'SGD', 'Use a number like 18.20.'],
     ['1.234', 'SGD', 'Use a number like 18.20.'],
+    ['1 000 000 001', 'IDR', 'Max Rp1,000,000,000 a bill'],
+    ['2 000 000 000', 'SGD', 'Max S$1,000,000,000.00 a bill'],
+    ['18 20', 'SGD', 'Use a number like 18.20.'],
   ])('amountHint names the real reason: %s %s', (raw, currency, hint) => {
     expect(amountHint(null, 'paid', raw, currency)).toBe(hint)
   })

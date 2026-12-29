@@ -10,13 +10,18 @@ export function EditGroupSheet(props: {
   description: string | null
   saving: boolean
   error: string | null
-  onSave: (patch: { name: string; description: string }) => void
+  onSave: (patch: { name?: string; description?: string }) => void
   onClose: () => void
 }) {
   const ids = { name: useId(), description: useId(), nameError: useId() }
-  const [name, setName] = useState(props.name)
-  const [description, setDescription] = useState(props.description ?? '')
-  const changed = name.trim() !== props.name || description.trim() !== (props.description ?? '')
+  // As opened: a refetch may change the props, and an untouched field must not overwrite someone else's edit.
+  const [opened] = useState(() => ({ name: props.name, description: props.description ?? '' }))
+  const [name, setName] = useState(opened.name)
+  const [description, setDescription] = useState(opened.description)
+  const patch: { name?: string; description?: string } = {}
+  if (name.trim() !== opened.name.trim()) patch.name = name.trim()
+  if (description.trim() !== opened.description.trim()) patch.description = description.trim()
+  const changed = Object.keys(patch).length > 0
   const valid = name.trim().length > 0
 
   useSecondaryButton({ text: 'Cancel', onClick: props.onClose })
@@ -24,7 +29,7 @@ export function EditGroupSheet(props: {
     text: 'Save',
     enabled: valid && changed,
     loading: props.saving,
-    onClick: () => props.onSave({ name: name.trim(), description: description.trim() }),
+    onClick: () => props.onSave(patch),
   })
 
   return (
