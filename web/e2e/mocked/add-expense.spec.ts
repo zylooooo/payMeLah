@@ -193,9 +193,9 @@ test('a tap straight after an unclear amount still lands', async ({ page }) => {
   // by hand: click() would re-aim if the prompt, shown as the field loses focus, moved the button
   await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2)
   await page.mouse.down()
-  await expect(page.getByRole('button', { name: 'S$12.50' })).toBeVisible()
   await page.mouse.up()
   await expect(page.getByRole('dialog')).toBeVisible()
+  await expect(page.getByText('Did you mean')).toBeVisible() // asked once the tap is through
 })
 
 test('both “Did you mean” choices for the big amount stay on a 320px screen', async ({ page }) => {

@@ -1,6 +1,7 @@
-import { Fragment, useEffect, useId, useState, type CSSProperties } from 'react'
+import { Fragment, useEffect, useId, useRef, useState, type CSSProperties } from 'react'
 import { commaChoice, evaluate, isExpression, THOUSANDS } from '../lib/billMath'
 import { amountSize, formatMoney, fromCents, MAX_CENTS, overLimitText, unitCents } from '../lib/money'
+import { afterPress } from '../lib/press'
 import { sanitizeMoney, toCents } from '../screens/expense/splitMath'
 
 type Props = {
@@ -50,8 +51,12 @@ export function MoneyInput({ value, currency, onChange, className, style, placeh
   // Only once typing pauses or the field is left: "1,2" is on the way to "1,234.50".
   const [paused, setPaused] = useState(true)
   useEffect(() => {
-    const t = setTimeout(() => setPaused(true), 800)
-    return () => clearTimeout(t)
+    let cancel: (() => void) | undefined
+    const t = setTimeout(() => (cancel = afterPress(() => setPaused(true))), 800)
+    return () => {
+      clearTimeout(t)
+      cancel?.()
+    }
   }, [raw])
   // yen: only readings that are whole amounts ("12,5" → ¥125, not ¥12.50)
   const readings = commaChoice(raw)?.filter((c) => c % unitCents(currency) === 0)
@@ -70,8 +75,12 @@ export function MoneyInput({ value, currency, onChange, className, style, placeh
   const long = over || ambiguous || wholeChoice ? undefined : wide ? 'wide' : raw.length > 8 ? 'tight' : undefined
   const commit = () => {
     setPaused(true)
-    if (cents !== null) setRaw(fromCents(cents))
+    // only the text that was left: the press that blurred may set a new value before this runs
+    if (cents !== null) setRaw((now) => (now === raw ? fromCents(cents) : now))
   }
+  // Tidying moves what is below, so after a tap on something else it waits for that tap to land.
+  const cancelCommit = useRef<() => void>(undefined)
+  useEffect(() => () => cancelCommit.current?.(), [])
 
   const pick = (c: number) => {
     const money = fromCents(c)
@@ -111,9 +120,12 @@ export function MoneyInput({ value, currency, onChange, className, style, placeh
         autoComplete="off"
         placeholder={placeholder}
         value={raw}
-        onFocus={onFocus}
+        onFocus={() => {
+          cancelCommit.current?.() // back before the release: the next blur tidies
+          onFocus?.()
+        }}
         onChange={(e) => change(e.target.value)}
-        onBlur={commit}
+        onBlur={() => (cancelCommit.current = afterPress(commit))}
         onKeyDown={(e) => e.key === 'Enter' && commit()}
         // maxWidth: a long typed sum must shrink with the row and scroll inside the field, not run off screen
         style={autoWidth ? { ...style, width: `${Math.max(4, raw.length) + 0.5}ch`, maxWidth: '100%' } : style}

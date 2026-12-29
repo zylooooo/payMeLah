@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { useState } from 'react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MoneyInput } from './MoneyInput'
 
 function setup(initial = '', currency = 'SGD') {
@@ -201,5 +201,65 @@ describe('MoneyInput', () => {
     fireEvent.change(input, { target: { value: '12+3' } })
     fireEvent.click(screen.getByText('reset'))
     expect(input).toHaveValue('')
+  })
+
+  // Tidying moves what sits below the field, so a press that left it has to finish first.
+  describe('left by a press', () => {
+    const pressAway = (input: HTMLInputElement, text = '12+3') => {
+      vi.useFakeTimers()
+      fireEvent.focus(input)
+      fireEvent.change(input, { target: { value: text } })
+      fireEvent.mouseDown(document.body)
+      fireEvent.blur(input)
+    }
+    const release = (end: () => void = () => fireEvent.mouseUp(document.body)) => {
+      end()
+      act(() => vi.runOnlyPendingTimers())
+    }
+    afterEach(() => {
+      release()
+      vi.useRealTimers()
+    })
+
+    it.each([
+      ['release', () => fireEvent.mouseUp(document.body)],
+      ['cancelled pointer', () => fireEvent.pointerCancel(document.body)],
+      ['window losing focus', () => fireEvent.blur(window)],
+    ])('tidies only after the %s', (_, end) => {
+      const { input } = setup()
+      pressAway(input)
+      act(() => vi.advanceTimersByTime(2000))
+      expect(input).toHaveValue('12+3')
+      release(end)
+      expect(input).toHaveValue('15.00')
+    })
+
+    it('leaves newer text alone when typed again before the release', () => {
+      const { input } = setup()
+      pressAway(input)
+      fireEvent.focus(input)
+      fireEvent.change(input, { target: { value: '12+4' } })
+      release()
+      expect(input).toHaveValue('12+4')
+    })
+
+    it('leaves a value that the click itself set', () => {
+      const { input } = setup()
+      pressAway(input)
+      fireEvent.click(screen.getByText('reset'))
+      release()
+      expect(input).toHaveValue('')
+    })
+
+    it('tidies at once on Tab, even if a release was never seen', () => {
+      const { input } = setup()
+      vi.useFakeTimers()
+      fireEvent.mouseDown(document.body)
+      fireEvent.focus(input)
+      fireEvent.change(input, { target: { value: '12+3' } })
+      fireEvent.keyDown(input, { key: 'Tab' })
+      fireEvent.blur(input)
+      expect(input).toHaveValue('15.00')
+    })
   })
 })
