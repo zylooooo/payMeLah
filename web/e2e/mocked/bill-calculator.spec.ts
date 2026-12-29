@@ -1,7 +1,14 @@
+import type { Page } from '@playwright/test'
 import { addExpenseApi } from '../support/fixtures'
 import { expect, openApp, test } from '../support/test'
 
 const PATH = '/groups/12/expenses/new'
+
+/** Service charge is the calculator sheet's second view. */
+async function openSvcTax(page: Page, tax: 'GST' | 'tax') {
+  await page.getByRole('button', { name: `Calculator, service charge & ${tax}` }).click()
+  await page.getByRole('button', { name: `Add service charge & ${tax}` }).click()
+}
 
 for (const theme of ['light', 'dark'] as const) {
   test.describe(`Bill calculator (${theme})`, () => {
@@ -73,7 +80,7 @@ for (const theme of ['light', 'dark'] as const) {
       await openApp(page, { path: PATH, theme, api: addExpenseApi() })
       await page.getByLabel('Amount').fill('88')
       await page.screenshot({ path: `test-results/svc-tax-closed-${theme}.png` })
-      await page.getByRole('button', { name: 'Calculate with service charge & GST' }).click()
+      await openSvcTax(page, 'GST')
       const sheet = page.getByRole('dialog', { name: 'Service charge & GST' })
       await expect(sheet.getByLabel('Subtotal before service & tax')).toHaveValue('88')
       await expect(page.getByRole('button', { name: 'Save expense' })).toHaveCount(0) // no Save to mis-tap under the sheet
@@ -97,7 +104,7 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page.getByLabel('Amount')).toHaveValue('88')
 
       // A subtotal changed inside the sheet: the line shows it, Undo brings back the amount from before
-      await page.getByRole('button', { name: 'Calculate with service charge & GST' }).click()
+      await openSvcTax(page, 'GST')
       await sheet.getByLabel('Subtotal before service & tax').fill('80')
       await sheet.getByRole('button', { name: 'Use S$95.92' }).click()
       await expect(page.getByText('Incl. 10% service + 9% GST on S$80.00')).toBeVisible()
@@ -105,7 +112,7 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page.getByLabel('Amount')).toHaveValue('88')
 
       // 0% rates: nothing to add, and the button says so
-      await page.getByRole('button', { name: 'Calculate with service charge & GST' }).click()
+      await openSvcTax(page, 'GST')
       await sheet.getByLabel('Service charge %').fill('')
       await sheet.getByLabel('GST %').fill('0')
       await expect(sheet.getByRole('button', { name: 'Add a rate' })).toBeDisabled()
@@ -114,7 +121,7 @@ for (const theme of ['light', 'dark'] as const) {
       // Yen has no sen: the sheet's subtotal offers the two whole amounts
       await page.getByRole('button', { name: 'Currency SGD, change' }).click()
       await page.getByRole('dialog').getByRole('button', { name: /JPY/ }).first().click()
-      await page.getByRole('button', { name: 'Calculate with service charge & tax' }).click()
+      await openSvcTax(page, 'tax')
       const jpy = page.getByRole('dialog', { name: 'Service charge & tax' })
       await jpy.getByLabel('Subtotal before service & tax').fill('333.33')
       await jpy.getByLabel('Subtotal before service & tax').blur()
@@ -127,7 +134,7 @@ for (const theme of ['light', 'dark'] as const) {
       await page.getByRole('button', { name: 'Currency JPY, change' }).click()
       await page.getByRole('dialog').getByRole('button', { name: /MYR/ }).first().click()
       await page.getByLabel('Amount').fill('100')
-      await page.getByRole('button', { name: 'Calculate with service charge & tax' }).click()
+      await openSvcTax(page, 'tax')
       const myr = page.getByRole('dialog', { name: 'Service charge & tax' })
       await expect(myr.getByLabel('Service charge %')).toHaveValue('')
       await myr.getByLabel('Service charge %').fill('10')
@@ -137,7 +144,7 @@ for (const theme of ['light', 'dark'] as const) {
       await page.reload()
       await page.getByRole('button', { name: 'Currency SGD, change' }).click()
       await page.getByRole('dialog').getByRole('button', { name: /MYR/ }).first().click()
-      await page.getByRole('button', { name: 'Calculate with service charge & tax' }).click()
+      await openSvcTax(page, 'tax')
       await expect(page.getByRole('dialog', { name: 'Service charge & tax' }).getByLabel('Tax %')).toHaveValue('6')
     })
   })

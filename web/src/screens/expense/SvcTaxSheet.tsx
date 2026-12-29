@@ -1,6 +1,5 @@
 import { useId, useState } from 'react'
 import { MoneyInput } from '../../components/MoneyInput'
-import { Sheet } from '../../components/Sheet'
 import { svcTaxParts } from '../../lib/billMath'
 import { currencySymbol, formatMoney, fromCents, MAX_CENTS, unitCents } from '../../lib/money'
 import { pctMilli, rateTyping, rateValid, taxWord, type Rates } from '../../lib/svcTax'
@@ -8,19 +7,18 @@ import { amountIsValid } from './expenseFormState'
 import { toCents } from './splitMath'
 
 type Props = {
-  open: boolean
-  onOpenChange: (open: boolean) => void
   currency: string
-  /** the form's amount, taken as the subtotal (before service & tax) */
+  /** the calculator's sum, taken as the subtotal (before service & tax) */
   subtotal: string
   rates: Rates
   onUse: (subtotal: string, total: string, rates: Rates) => void
 }
 
-const LINE = 'flex min-h-12 items-center gap-3 px-4'
+// tighter on a 320px phone, so a six-figure service charge stays inside its row
+const LINE = 'flex min-h-12 items-center gap-3 px-4 max-[359px]:gap-2 max-[359px]:px-3'
 
-/** Mounted only while open, so each opening starts from the form's amount and the remembered rates. */
-function Receipt({ currency, subtotal: initialSubtotal, rates: initialRates, onUse }: Omit<Props, 'open' | 'onOpenChange'>) {
+/** The calculator sheet's second view. Mounted on the way in, so it starts from the sum and the remembered rates. */
+export function SvcTaxReceipt({ currency, subtotal: initialSubtotal, rates: initialRates, onUse }: Props) {
   const [subtotal, setSubtotal] = useState(initialSubtotal)
   const [rates, setRates] = useState(initialRates)
   const tax = taxWord(currency)
@@ -51,7 +49,7 @@ function Receipt({ currency, subtotal: initialSubtotal, rates: initialRates, onU
         />
         <span aria-hidden className="text-subtitle">%</span>
       </span>
-      <span className="w-24 text-right text-callout text-subtitle tabular-nums">{cents === undefined ? '—' : `+${money(cents)}`}</span>
+      <span className="min-w-24 shrink-0 text-right text-callout max-[359px]:min-w-20 max-[359px]:text-footnote text-subtitle tabular-nums">{cents === undefined ? '—' : `+${money(cents)}`}</span>
     </label>
   )
 
@@ -96,13 +94,5 @@ function Receipt({ currency, subtotal: initialSubtotal, rates: initialRates, onU
         {ok ? `Use ${money(parts.total)}` : base === null ? 'Enter the subtotal' : !ratesOk ? 'Use' : parts && parts.total > MAX_CENTS ? 'Total is over the limit' : 'Add a rate'}
       </button>
     </div>
-  )
-}
-
-export function SvcTaxSheet({ open, onOpenChange, currency, ...rest }: Props) {
-  return (
-    <Sheet open={open} onOpenChange={onOpenChange} title={`Service charge & ${taxWord(currency)}`}>
-      <Receipt currency={currency} {...rest} />
-    </Sheet>
   )
 }

@@ -85,15 +85,13 @@ export function toExpenseIn(f: ExpenseFormValues, split: SplitResult): Schemas['
   }
 }
 
-/** The line under the amount (Figma 03: "Split 4 ways ≈ S$21.00 each"). */
+/** The line under the sentence: what each person pays, or that it doesn't add up. The sentence says the rest. */
 export function splitPhrase(f: ExpenseFormValues, split: SplitResult): string {
   if (split.issue) return 'Split doesn’t add up yet'
-  const n = split.participants.length
-  const ways = `Split ${n} ${n === 1 ? 'way' : 'ways'}`
-  if (f.splitType === 'exact') return `${ways} · exact amounts`
-  if (f.splitType !== 'equal') return `${ways} · ${SPLIT_WORD[f.splitType]}`
-  if (!amountIsValid(f.amount, f.currency)) return ways
-  return `${ways} ≈ ${formatMoney(fromCents(Math.min(...split.shares.values())), f.currency)} each`
+  if (f.splitType !== 'equal' || !amountIsValid(f.amount, f.currency)) return ''
+  const shares = [...split.shares.values()]
+  const low = Math.min(...shares)
+  return `${low === Math.max(...shares) ? '' : '≈ '}${formatMoney(fromCents(low), f.currency)} each`
 }
 
 export function saveErrorCopy(err: unknown): string {

@@ -389,3 +389,18 @@ test('Split focuses its heading, and leaving it focuses the form’s', async ({ 
   await expectLanded(page, 'Add expense')
   await expect(page.locator('body')).toHaveAttribute('data-heard', 'Add expense')
 })
+
+for (const appearance of ['light', 'dark'] as const)
+  test(`the form and both calculator views keep contrast on forced ${appearance}`, async ({ page }) => {
+    await forcePalette(page, appearance)
+    await openApp(page, { path: '/groups/12/expenses/new', theme: appearance, api: addExpenseApi() })
+    await page.getByLabel('Amount').fill('84')
+    expect(await a11yViolations(page), 'form').toEqual([])
+    await page.getByRole('button', { name: /^Calculator/ }).click()
+    for (const name of ['Calculator', 'Service charge & GST']) {
+      await expect(page.getByRole('dialog', { name })).toBeVisible()
+      await page.waitForTimeout(500) // sheet slide-in
+      expect(await a11yViolations(page), name).toEqual([])
+      if (name === 'Calculator') await page.getByRole('button', { name: 'Add service charge & GST' }).click()
+    }
+  })

@@ -29,8 +29,7 @@ for (const [when, away] of [['1 minute', '01:00'], ['6 minutes', '06:00']] as co
     await page.clock.fastForward(away)
     await page.getByTestId('main-button').click()
 
-    await expect(page.getByRole('button', { name: 'Between 5 people' })).toBeVisible()
-    await expect(page.getByText('Split 5 ways')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Between 5 people' })).toHaveText('5 people')
   })
 
 test('the form opens when the group goes stale while members are still loading', async ({ page }) => {
@@ -128,8 +127,8 @@ test('the over-limit message fits under the amount at 320px', async ({ page }) =
   await page.getByLabel('Amount').fill('1000000001')
   await page.evaluate(() => document.fonts.ready)
   const message = (await page.getByText('Max S$1,000,000,000.00 a bill').boundingBox())!
-  const phrase = (await page.getByText(/^Split /).first().boundingBox())!
-  expect(message.y + message.height).toBeLessThanOrEqual(phrase.y)
+  const below = (await page.getByRole('button', { name: /^Calculator/ }).boundingBox())!
+  expect(message.y + message.height).toBeLessThanOrEqual(below.y)
   expect(message.x).toBeGreaterThanOrEqual(0)
   expect(message.x + message.width).toBeLessThanOrEqual(320)
   await expect(page.getByTestId('main-button')).toBeDisabled()
@@ -187,7 +186,7 @@ for (const width of [390, 320])
 
 test('a tap straight after an unclear amount still lands', async ({ page }) => {
   await openApp(page, { path: PATH, api: addExpenseApi() })
-  const pill = page.getByRole('button', { name: /^Calculate with service charge/ })
+  const pill = page.getByRole('button', { name: /^Calculator/ })
   await page.getByLabel('Amount').fill('12,5')
   const before = (await pill.boundingBox())!
   // by hand: click() would re-aim if the prompt, shown as the field loses focus, moved the button
@@ -208,29 +207,20 @@ test('both “Did you mean” choices for the big amount stay on a 320px screen'
     const box = (await button.boundingBox())!
     expect(box.x).toBeGreaterThanOrEqual(0)
     expect(box.x + box.width).toBeLessThanOrEqual(320)
-    expect(box.y + box.height).toBeLessThanOrEqual((await page.getByText(/^Split /).first().boundingBox())!.y)
+    expect(box.y + box.height).toBeLessThanOrEqual((await page.getByRole('button', { name: /^Calculator/ }).boundingBox())!.y)
   }
 })
 
 for (const width of [390, 320])
   for (const count of [4, 5, 12])
-    test(`the Between row fits ${count} people at ${width}px`, async ({ page }) => {
+    test(`the sentence’s people count fits ${count} people at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 700 })
       const extra = Array.from({ length: count - 4 }, (_, i) => memberOut(userRef(1005 + i, `Friend ${i + 1}`)))
       const members = { ...BALI_MEMBERS, members: [...BALI_MEMBERS.members, ...extra] }
       await openApp(page, { path: PATH, api: addExpenseApi({ 'GET /api/groups/12/members': members }) })
-      const row = page.getByRole('button', { name: `Between ${count} people`, exact: true })
-      await expect(row.getByText(`${count} people`, { exact: true })).toBeVisible()
-      // Very narrow screens drop the faces and keep the count.
-      await expect(row.locator('span.rounded-full').filter({ visible: true })).toHaveCount(width < 360 ? 0 : 4)
-      const more = row.getByText(/^\+\d+$/)
-      if (count === 4) await expect(more).toHaveCount(0)
-      else {
-        await expect(more).toHaveText(`+${count - 4}`)
-        await expect(more).toBeVisible({ visible: width >= 360 })
-        await expect(row.locator('[aria-hidden="true"]').filter({ has: page.getByText(`+${count - 4}`, { exact: true }) })).toHaveCount(1)
-      }
-      expect(await row.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0)
+      const part = page.getByRole('button', { name: `Between ${count} people`, exact: true })
+      await expect(part).toHaveText(`${count} people`)
+      expect(await part.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0)
       expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false)
     })
 
@@ -296,8 +286,7 @@ test('nothing can be changed while a save is running; a failure unlocks it all',
     page.getByLabel('What was it for?'),
     page.getByRole('button', { name: 'Paid by you, change' }),
     page.getByRole('button', { name: 'Currency SGD, change' }),
-    page.getByRole('button', { name: 'Calculator' }),
-    page.getByRole('button', { name: /^Calculate with service charge/ }),
+    page.getByRole('button', { name: /^Calculator/ }),
     page.getByRole('radio', { name: 'Food & Drink' }),
     page.getByLabel('Date'),
   ]
@@ -361,7 +350,7 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page.locator('html')).toHaveAttribute('data-closing-confirmation', 'false')
 
       await page.getByLabel('Amount').fill('84')
-      await expect(page.getByText('Split 4 ways ≈ S$21.00 each')).toBeVisible()
+      await expect(page.getByText('S$21.00 each', { exact: true })).toBeVisible()
       await expect(main).toBeEnabled()
       await expect(page.locator('html')).toHaveAttribute('data-closing-confirmation', 'true')
       await page.screenshot({ path: `test-results/03-add-expense-${theme}.png`, fullPage: true })

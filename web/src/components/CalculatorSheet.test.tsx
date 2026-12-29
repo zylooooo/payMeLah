@@ -5,9 +5,12 @@ import { CalculatorSheet } from './CalculatorSheet'
 const NAMES: Record<string, string> = { '.': 'point', '+': 'plus', '÷': 'divide', '×': 'times' }
 function setup(initial = '', currency = 'SGD') {
   const onUse = vi.fn()
-  render(<CalculatorSheet open onOpenChange={() => {}} currency={currency} initial={initial} onUse={onUse} />)
+  const onUseSvc = vi.fn()
+  render(
+    <CalculatorSheet open onOpenChange={() => {}} currency={currency} initial={initial} onUse={onUse} rates={{ svc: '10', tax: '9' }} onUseSvc={onUseSvc} />,
+  )
   const tap = (keys: string) => [...keys].forEach((k) => fireEvent.click(screen.getByRole('button', { name: NAMES[k] ?? k })))
-  return { onUse, tap }
+  return { onUse, onUseSvc, tap }
 }
 
 describe('CalculatorSheet', () => {
@@ -163,5 +166,39 @@ describe('CalculatorSheet', () => {
     for (const key of ['5', '(', '2', ')']) fireEvent.keyDown(window, { key })
     expect(screen.getByTestId('calc-expression')).toHaveTextContent('5×(2)')
     expect(screen.getByRole('button', { name: 'Use S$10.00' })).toBeEnabled()
+  })
+
+  const svcButton = () => screen.getByRole('button', { name: 'Add service charge & GST' })
+  const subtotal = () => screen.getByLabelText('Subtotal before service & tax')
+
+  it('carries the sum into service charge & GST', () => {
+    const { onUseSvc, tap } = setup()
+    tap('80+8')
+    fireEvent.click(svcButton())
+    expect(subtotal()).toHaveValue('88.00')
+    expect(screen.getByText('Service charge & GST')).toHaveFocus()
+    fireEvent.click(screen.getByRole('button', { name: 'Use S$105.51' }))
+    expect(onUseSvc).toHaveBeenCalledWith('88.00', '105.51', { svc: '10', tax: '9' })
+  })
+
+  it('a plain amount arrives as typed, and no sum arrives empty', () => {
+    setup('88')
+    fireEvent.click(svcButton())
+    expect(subtotal()).toHaveValue('88')
+  })
+
+  it('works from an empty sum', () => {
+    setup()
+    fireEvent.click(svcButton())
+    expect(subtotal()).toHaveValue('')
+    expect(screen.getByRole('button', { name: 'Enter the subtotal' })).toBeDisabled()
+  })
+
+  it('an unfinished sum is not passed on', () => {
+    const { tap } = setup()
+    tap('12+')
+    expect(svcButton()).toBeDisabled()
+    tap('1')
+    expect(svcButton()).toBeEnabled()
   })
 })

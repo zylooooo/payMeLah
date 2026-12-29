@@ -1,11 +1,13 @@
 import { BackspaceIcon } from '@solar-icons/react/linear'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { evaluate } from '../lib/billMath'
 import { formatMoney, fromCents, unitCents } from '../lib/money'
+import { taxWord, type Rates } from '../lib/svcTax'
 import { haptic } from '../lib/telegram'
 import { amountIsValid } from '../screens/expense/expenseFormState'
-import { halfUp } from '../screens/expense/splitMath'
-import { Sheet } from './Sheet'
+import { halfUp, toCents } from '../screens/expense/splitMath'
+import { SvcTaxReceipt } from '../screens/expense/SvcTaxSheet'
+import { Sheet, SheetTitle } from './Sheet'
 
 type Props = {
   open: boolean
@@ -14,6 +16,8 @@ type Props = {
   /** plain money string to start from ('' = empty) */
   initial: string
   onUse: (money: string) => void
+  rates: Rates
+  onUseSvc: (subtotal: string, total: string, rates: Rates) => void
 }
 
 type Key = { label: string; add: string; name: string; kind: 'num' | 'op' | 'fn' }
@@ -32,7 +36,8 @@ const KIND = {
   op: 'bg-brand-tint font-display text-[24px] font-semibold text-brand-text',
   fn: 'bg-sunken font-display text-[24px] font-semibold',
 }
-const KEY = 'pressable hover-fill flex h-14 items-center justify-center rounded-2xl outline-focus focus-visible:outline-2 focus-visible:outline-offset-2 motion-reduce:active:scale-100'
+// shorter on a short phone, so both buttons under the keys stay on screen
+const KEY = 'pressable hover-fill flex h-14 [@media(max-height:700px)]:h-11 items-center justify-center rounded-2xl outline-focus focus-visible:outline-2 focus-visible:outline-offset-2 motion-reduce:active:scale-100'
 // A mouse click must not leave focus on a key: Chromium then treats it as :focus-visible and Enter re-presses it
 // ("7", then "+3" typed, Enter → "7+37"). Tab still focuses keys for keyboard users.
 const keepFocus = (e: { preventDefault: () => void }) => {
@@ -48,7 +53,7 @@ const bracket = (e: string) => {
 }
 
 /** The sheet body is only mounted while open, so each opening starts fresh from `initial`. */
-function Keypad({ currency, initial, onUse }: Omit<Props, 'open' | 'onOpenChange'>) {
+function Keypad({ currency, initial, onUse, onSvcTax }: Pick<Props, 'currency' | 'initial' | 'onUse'> & { onSvcTax: (subtotal: string) => void }) {
   const [expr, setExpr] = useState(initial)
   // Like a phone calculator: after opening or "=", a digit/bracket starts a new sum; an operator continues.
   const [fresh, setFresh] = useState(true)
@@ -112,6 +117,9 @@ function Keypad({ currency, initial, onUse }: Omit<Props, 'open' | 'onOpenChange
     return () => window.removeEventListener('keydown', on)
   })
 
+  const result = cents === null ? '0.00' : formatMoney(fromCents(cents), currency)
+  // a long result shrinks, so the largest bill fits a 320px sheet
+  const size = result.length <= 11 ? 'text-[40px]' : result.length <= 15 ? 'text-[40px] max-[359px]:text-[32px]' : 'text-[32px] max-[359px]:text-[28px]'
   return (
     <div className="pb-1">
       {/* Stable live region; only the inner wrapper remounts to replay the shake. */}
@@ -122,14 +130,14 @@ function Keypad({ currency, initial, onUse }: Omit<Props, 'open' | 'onOpenChange
         </div>
         <div
           key={pops}
-          className={`origin-right font-display text-[40px] leading-tight font-extrabold tabular-nums transition-colors duration-200 ${cents === null ? 'text-hint' : ''} ${pops ? 'animate-calc-pop' : ''}`}
+          className={`origin-right font-display ${size} leading-tight font-extrabold tabular-nums transition-colors duration-200 ${cents === null ? 'text-hint' : ''} ${pops ? 'animate-calc-pop' : ''}`}
         >
-          {cents === null ? '0.00' : formatMoney(fromCents(cents), currency)}
+          {result}
         </div>
         </div>
         <p className="min-h-[18px] text-footnote text-subtitle">{bad ? 'Finish the sum first (max 1,000,000,000.00)' : ''}</p>
       </div>
-      <div className="grid grid-cols-4 gap-2">
+      <div className="grid grid-cols-4 gap-2 [@media(max-height:700px)]:gap-1.5">
         {KEYS.map((k) =>
           k === 'clear' ? (
             <button onMouseDown={keepFocus} key="clear" type="button" aria-label="AC, clear" onClick={() => edit(() => '')} className={`${KEY} ${KIND.fn}`}>
@@ -154,11 +162,20 @@ function Keypad({ currency, initial, onUse }: Omit<Props, 'open' | 'onOpenChange
           ),
         )}
       </div>
+      {/* an unfinished sum isn't passed on; a finished plain number arrives as typed */}
+      <button
+        type="button"
+        disabled={expr !== '' && !ok}
+        onClick={() => onSvcTax(!ok ? '' : toCents(expr) === cents ? expr : fromCents(cents))}
+        className="pressable hover-fill mt-3 h-12 w-full rounded-2xl bg-brand-tint text-callout font-semibold text-brand-text outline-focus focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-40"
+      >
+        Add service charge & {taxWord(currency)}
+      </button>
       <button
         type="button"
         disabled={!ok}
         onClick={() => ok && onUse(fromCents(cents))}
-        className="pressable hover-fill mt-3 h-14 w-full rounded-2xl bg-brand text-button text-on-brand outline-focus focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-40"
+        className="pressable hover-fill mt-2 h-14 [@media(max-height:700px)]:h-12 w-full rounded-2xl bg-brand text-button text-on-brand outline-focus focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-40"
       >
         {ok ? `Use ${formatMoney(fromCents(cents), currency)}` : 'Use'}
       </button>
@@ -166,10 +183,35 @@ function Keypad({ currency, initial, onUse }: Omit<Props, 'open' | 'onOpenChange
   )
 }
 
-export function CalculatorSheet({ open, onOpenChange, ...rest }: Props) {
+function Views({ currency, initial, onUse, rates, onUseSvc }: Omit<Props, 'open' | 'onOpenChange'>) {
+  const [subtotal, setSubtotal] = useState<string | null>(null) // set on moving to service charge & tax
+  const title = useRef<HTMLHeadingElement>(null)
+  // the pressed button is gone, so focus would fall out of the sheet; the new title also says where they are
+  useEffect(() => {
+    if (subtotal !== null) title.current?.focus()
+  }, [subtotal])
   return (
-    <Sheet open={open} onOpenChange={onOpenChange} title="Calculator">
-      <Keypad {...rest} />
+    <>
+      <SheetTitle ref={title} tabIndex={-1} className="py-3 text-center font-display text-h3 outline-none [@media(max-height:700px)]:py-2">
+        {subtotal === null ? 'Calculator' : `Service charge & ${taxWord(currency)}`}
+      </SheetTitle>
+      {subtotal === null ? (
+        <Keypad currency={currency} initial={initial} onUse={onUse} onSvcTax={setSubtotal} />
+      ) : (
+        <SvcTaxReceipt currency={currency} subtotal={subtotal} rates={rates} onUse={onUseSvc} />
+      )}
+    </>
+  )
+}
+
+/** One sheet, two views: the keypad, then service charge & tax on its sum. */
+export function CalculatorSheet({ open, onOpenChange, ...rest }: Props) {
+  // A new key each opening starts at the keypad, even if the closing sheet hasn't unmounted yet.
+  const [opening, setOpening] = useState({ open, n: 0 })
+  if (opening.open !== open) setOpening({ open, n: open ? opening.n + 1 : opening.n })
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <Views key={opening.n} {...rest} />
     </Sheet>
   )
 }

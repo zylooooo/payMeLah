@@ -200,6 +200,16 @@ const THEN: Record<string, (page: Page) => Promise<void>> = {
     await fits(page, 'who paid sheet')
     await page.getByRole('dialog').getByRole('button', { name: WORD }).click()
     await expect(page.getByRole('dialog')).toBeHidden()
+    await fits(page, 'long payer in the sentence')
+    await page.getByRole('button', { name: /^Calculator/ }).click()
+    await expect(page.getByRole('dialog', { name: 'Calculator' })).toBeVisible()
+    await fits(page, 'calculator sheet')
+    await page.getByRole('button', { name: 'Add service charge & GST' }).click()
+    await expect(page.getByRole('dialog', { name: 'Service charge & GST' })).toBeVisible()
+    await fits(page, 'service charge sheet')
+    await page.getByRole('button', { name: /^Use / }).click()
+    await expect(page.getByRole('dialog')).toBeHidden()
+    await expect(page.getByText(/^Incl\. /)).toBeVisible()
   },
   settle: async (page) => {
     await page.getByRole('textbox', { name: 'Amount' }).fill('1000000')

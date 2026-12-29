@@ -15,7 +15,7 @@ test('add an expense in Bali Trip, see my share in the feed, then edit it', asyn
   await page.getByLabel('What was it for?').fill('Grab to airport')
   await page.locator('label').filter({ hasText: /^Transport$/ }).click() // tap the chip, like a user
   await expect(page.getByRole('radio', { name: 'Transport' })).toBeChecked()
-  await expect(page.getByText('Split 3 ways ≈ S$10.80 each')).toBeVisible()
+  await expect(page.getByText('S$10.80 each', { exact: true })).toBeVisible()
   await main.click()
 
   // Back on Group home: I paid 32.40 for three, so I lent 21.60.
