@@ -23,14 +23,19 @@ export function MemberRow({ member, currency, onSelect }: { member: Member; curr
   const body = (
     <>
       <Avatar name={member.display_name} id={member.id} round />
-      <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-2">
-          <span className="truncate text-body">{member.display_name}</span>
-          <RoleBadge role={member.role} />
+      {/* A long balance drops under the name instead of squeezing it away. */}
+      <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="min-w-20 flex-1">
+          <span className="flex flex-wrap items-center gap-x-2">
+            <span className="truncate text-body">{member.display_name}</span>
+            <RoleBadge role={member.role} />
+          </span>
+          {handle && <span className="block truncate text-footnote text-hint">{handle}</span>}
         </span>
-        {handle && <span className="block truncate text-footnote text-hint">{handle}</span>}
+        <span className="ml-auto">
+          <Amount amount={member.balance} currency={currency} labels={MEMBER_LABELS} />
+        </span>
       </span>
-      <Amount amount={member.balance} currency={currency} labels={MEMBER_LABELS} />
       {onSelect && <AltArrowRightIcon aria-hidden size={18} className="text-hint" />}
     </>
   )

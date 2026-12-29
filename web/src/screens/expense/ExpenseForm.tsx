@@ -301,8 +301,8 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
       {/* Grouped label/value rows (iOS Settings, Tricount): each row is one full-width tap target. */}
       <Card className="divide-y divide-separator">
         <button type="button" className={ROW} onClick={() => setSheet('payer')} aria-label={`Paid by ${nameOf(form.payerId)}, change`}>
-          <span className="flex-1">Paid by</span>{' '}
-          <span className="text-subtitle">{cap(nameOf(form.payerId))}</span>
+          <span className="flex-1 whitespace-nowrap">Paid by</span>{' '}
+          <span className="min-w-0 truncate text-subtitle">{cap(nameOf(form.payerId))}</span>
           <AltArrowRightIcon size={18} aria-hidden className="text-hint" />
         </button>
         <button type="button" className={ROW} onClick={openSplit} aria-label={`Split ${SPLIT_WORD[form.splitType]}, change`}>
@@ -404,7 +404,7 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
                 className="hover-row flex min-h-12 w-full items-center gap-3 px-4 py-2 text-left"
               >
                 <Avatar name={m.display_name} id={m.id} round />
-                <span className="flex-1 text-body">{m.id === meId ? 'You' : m.display_name}</span>
+                <span className="min-w-0 flex-1 truncate text-body">{m.id === meId ? 'You' : m.display_name}</span>
                 {m.id === form.payerId && <CheckCircleIcon size={22} aria-hidden className="text-brand-text" />}
               </button>
             </li>

@@ -102,7 +102,7 @@ export function SplitEditor({ amount, currency, members, meId, type, values, res
     }
     if (type === 'exact') {
       return (
-        <label className={`${field} w-32 flex-wrap gap-y-0 has-data-over:w-40 has-data-choice:w-40`}>
+        <label className={`${field} w-32 flex-wrap gap-y-0 has-data-over:w-40 has-data-choice:w-40 has-data-[long=tight]:w-36 has-data-[long=tight]:px-2 has-data-[long=wide]:w-40`}>
           <span aria-hidden className="text-hint">{currencySymbol(currency)}</span>
           <MoneyInput
             placeholder="0.00" aria-label={`Amount for ${nameOf(m)}`} currency={currency}
@@ -125,7 +125,7 @@ export function SplitEditor({ amount, currency, members, meId, type, values, res
       )
     }
     const n = Number.parseInt(values[m.id] ?? '', 10) || 0
-    const step = 'grid size-11 place-items-center text-h3 text-brand-text disabled:text-hint'
+    const step = 'grid size-11 max-[359px]:w-9 place-items-center text-h3 text-brand-text disabled:text-hint'
     return (
       <div className="flex items-center rounded-lg bg-sunken">
         <button type="button" aria-label={`Fewer shares for ${nameOf(m)}`} disabled={n <= 0} onClick={() => set(m.id, String(n - 1))} className={step}>−</button>
@@ -179,7 +179,7 @@ export function SplitEditor({ amount, currency, members, meId, type, values, res
               {trailing(m)}
             </label>
           ) : (
-            <div key={m.id} className="flex min-h-14 items-center gap-3 px-4 py-2">
+            <div key={m.id} className="flex min-h-14 items-center gap-3 px-4 py-2 max-[359px]:gap-2 max-[359px]:px-3">
               {person}
               {trailing(m)}
             </div>
@@ -207,11 +207,12 @@ export function SplitEditor({ amount, currency, members, meId, type, values, res
         id={statusId}
         role="status"
         aria-atomic="true"
-        className={`sticky bottom-0 -mx-4 flex items-center gap-2 px-4 py-3 text-callout bg-section ${status.tone === 'ok' ? 'text-owed' : 'text-owe'}`}
+        className={`sticky bottom-0 -mx-4 flex flex-wrap items-center gap-2 px-4 py-3 text-callout bg-section ${status.tone === 'ok' ? 'text-owed' : 'text-owe'}`}
       >
         {status.tone === 'ok' ? <CheckCircleIcon size={20} aria-hidden /> : <DangerTriangleIcon size={20} aria-hidden />}
-        <span className="flex-1">{status.text}</span>
-        <span className="font-display tabular-nums">{status.aside}</span>
+        {/* a long name or two long sums: the text keeps room to read and the aside drops a line */}
+        <span className="min-w-0 flex-1 basis-40 wrap-anywhere">{status.text}</span>
+        <span className="ml-auto font-display tabular-nums">{status.aside}</span>
       </div>
     </div>
   )

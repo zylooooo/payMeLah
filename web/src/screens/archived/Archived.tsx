@@ -85,7 +85,7 @@ function ArchivedCard({ group: g, restoring, error, onRestore }: {
             {restoring ? 'Restoring…' : 'Restore to Home'}
           </button>
         ) : (
-          <p className="px-1 text-footnote text-hint">
+          <p className="px-1 text-footnote wrap-anywhere text-hint">
             {g.owner_name ? `Only the owner (${g.owner_name}) can restore this.` : 'Only the owner can restore this.'}
           </p>
         )}

@@ -216,7 +216,7 @@ function BalanceHero({ g }: { g: Group }) {
       <div className="flex items-start justify-between gap-3 p-4">
         <div className="min-w-0">
           <p className={`text-callout ${TONE_CLASS[hero.tone]}`}>{hero.title}</p>
-          <p className={`relative inline-block font-display text-amount-l tabular-nums ${empty ? 'text-hint' : 'text-text'}`}>
+          <p className={`relative inline-block font-display text-amount-l max-[359px]:text-h1 tabular-nums ${empty ? 'text-hint' : 'text-text'}`}>
             {shown === g.my_net ? (
               formatMoney(g.my_net, g.currency)
             ) : (

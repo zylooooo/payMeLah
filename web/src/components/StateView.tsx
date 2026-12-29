@@ -20,7 +20,7 @@ export function StateView({
       <div className="flex flex-col items-center pt-10 text-center">
         <img src={`/emoji/${image}.png`} alt="" width={160} height={160} className="size-40" />
         <h1 className="mt-4 font-display text-h1">{title}</h1>
-        {body && <p className="mt-2 text-body text-subtitle">{body}</p>}
+        {body && <p className="mt-2 max-w-full text-body wrap-anywhere text-subtitle">{body}</p>}
         {children}
         {footnote && <p className="mt-6 text-footnote text-hint">{footnote}</p>}
       </div>

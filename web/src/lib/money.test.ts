@@ -6,7 +6,8 @@ test('overLimitText names the limit in the currency', () => {
 })
 
 test.each([
-  ['', 'text-[44px]'], ['1234.50', 'text-[44px]'], ['12345.50', 'text-[32px]'], ['123456.50', 'text-[32px]'],
+  ['', 'text-[44px]'], ['12.50', 'text-[44px]'], ['1234.50', 'text-[44px] max-[359px]:text-[32px]'],
+  ['12345.50', 'text-[32px]'], ['123456.50', 'text-[32px] max-[359px]:text-[24px]'],
   ['1000000000', 'text-[24px]'], ['1000000000.00', 'text-[24px]'],
 ])('amountSize(%j) = %s', (raw, size) => expect(amountSize(raw)).toBe(size))
 

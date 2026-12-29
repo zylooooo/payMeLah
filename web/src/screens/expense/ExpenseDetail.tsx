@@ -61,7 +61,7 @@ function ExpenseDetailView({ e, meId }: { e: Detail; meId: number }) {
       <Card>
         <div className="flex flex-col items-center gap-2 px-4 py-6 text-center">
           <CategoryIcon category={e.category} size="lg" />
-          <h1 className="mt-2 font-display text-h2 break-words">{e.description || 'Untitled expense'}</h1>
+          <h1 className="mt-2 max-w-full font-display text-h2 break-words">{e.description || 'Untitled expense'}</h1>
           <p className="font-display text-amount-l tabular-nums">{formatMoney(e.amount, e.currency)}</p>
           {fx && (
             <p className="flex items-center gap-1 rounded-full bg-brand-tint px-3 py-1 text-caption text-brand-text">

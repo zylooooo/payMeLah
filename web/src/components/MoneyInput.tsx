@@ -63,6 +63,11 @@ export function MoneyInput({ value, currency, onChange, className, style, placeh
   const wholeChoice = unit > 1 && typed !== null && typed % unit ? [Math.floor(typed / unit) * unit, Math.ceil(typed / unit) * unit].filter((c) => c > 0) : null
   const choice = paused ? (ambiguous ?? wholeChoice) : null
   const over = overLimit(raw) // said at once, no typing pause
+  // A row's narrow field: "100000.00" needs its padding tightened; "= S$1,000,000.00" or longer still needs it
+  // widened, which costs the name beside it
+  const wide = raw.length > 10 || (cents !== null && formatMoney(fromCents(cents), currency).length > 12)
+  // nothing while a choice or the limit shows: those widen the field already
+  const long = over || ambiguous || wholeChoice ? undefined : wide ? 'wide' : raw.length > 8 ? 'tight' : undefined
   const commit = () => {
     setPaused(true)
     if (cents !== null) setRaw(fromCents(cents))
@@ -118,7 +123,7 @@ export function MoneyInput({ value, currency, onChange, className, style, placeh
       {/* no text-subtitle while over: the a11y check skips theme classes and everything inside them */}
       {/* data-choice from the first keystroke, not when the question shows: callers make room for it, and
           room made as the field loses focus would move the button being tapped */}
-      <span id={previewId} aria-live="polite" data-choice={!over && (ambiguous || wholeChoice) ? '' : undefined} className={`${previewClassName} text-footnote tabular-nums ${over ? '' : 'text-subtitle'}`}>
+      <span id={previewId} aria-live="polite" data-choice={!over && (ambiguous || wholeChoice) ? '' : undefined} data-long={long} className={`${previewClassName} text-footnote tabular-nums ${over ? '' : 'text-subtitle'}`}>
         {/* backing: red on the page or field grey is under 4.5:1. Narrow fields wrap it; the big amount's
             preview is absolute and would wrap onto the line below */}
         {over && <span data-over className={`rounded-md bg-section px-1 text-owe ${autoWidth ? '' : '-mx-1 whitespace-normal'}`}>{overLimitText(currency)}</span>}

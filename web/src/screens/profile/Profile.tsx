@@ -100,7 +100,7 @@ export function Profile() {
           <div className="flex flex-col items-center gap-1.5 px-4 py-6 text-center">
             <Avatar name={u.display_name} id={u.id} size="lg" round />
             <h1 className="mt-2 max-w-full break-words font-display text-h2">{u.display_name}</h1>
-            <p className="text-callout text-subtitle">
+            <p className="max-w-full text-callout wrap-anywhere text-subtitle">
               {u.username ? `@${u.username} · from your Telegram account` : 'From your Telegram account'}
             </p>
           </div>

@@ -171,9 +171,9 @@ export function SettleScreen() {
         />
 
         <Card>
-          <div className="flex items-center justify-center gap-4 py-6">
+          <div className="flex items-start justify-center gap-4 px-4 py-6 max-[359px]:gap-2">
             <Party {...payer} />
-            <svg aria-hidden viewBox="0 0 80 32" fill="none" className="h-8 w-20 text-doodle">
+            <svg aria-hidden viewBox="0 0 80 32" fill="none" className="mt-3 h-8 w-20 shrink-0 text-doodle max-[359px]:w-12">
               <path
                 d="M6 16h66m-10-9 10 9-10 9"
                 stroke="currentColor"
@@ -186,7 +186,8 @@ export function SettleScreen() {
           </div>
         </Card>
 
-        <fieldset>
+        {/* min-w-0: a fieldset otherwise grows to its longest name */}
+        <fieldset className="min-w-0">
           <legend className="contents">
             <SectionHeader>{direction === 'paid' ? 'Paying' : 'Paid by'}</SectionHeader>
           </legend>
@@ -271,9 +272,9 @@ export function SettleScreen() {
 
 function Party({ name, label, id }: { name: string; label: string; id: number }) {
   return (
-    <span className="flex flex-col items-center gap-2">
+    <span className="flex min-w-14 flex-col items-center gap-2">
       <Avatar name={name} id={id} size="lg" round />
-      <span className="text-callout">{label}</span>
+      <span className="max-w-full text-center text-callout wrap-anywhere">{label}</span>
     </span>
   )
 }

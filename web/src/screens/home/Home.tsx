@@ -201,7 +201,7 @@ export function Home() {
       <div className="flex flex-col gap-7">
         <header className="flex flex-col gap-3 pt-1">
           <div className="flex items-center justify-between gap-3">
-            <p className="text-callout text-subtitle">Hey {me.data.first_name || me.data.display_name},</p>
+            <p className="min-w-0 text-callout wrap-anywhere text-subtitle">Hey {me.data.first_name || me.data.display_name},</p>
             <Link href="/profile" aria-label="Your profile" className="pressable -my-1.5 grid min-h-11 min-w-11 shrink-0 place-items-center rounded-full [&>span]:transition-shadow hover:[&>span]:ring-4 hover:[&>span]:ring-brand/35">
               <Avatar name={me.data.display_name} id={me.data.id} round />
             </Link>
