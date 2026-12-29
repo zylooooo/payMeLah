@@ -128,7 +128,7 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
     saveRates(groupId, form.currency, used)
     setRates(used)
     set({ amount: total })
-    setFillFrom({ base: subtotal, prev: form.amount }) // after set(): it clears fillFrom on any amount change
+    setFillFrom({ base: subtotal, prev: fillFrom?.prev ?? form.amount }) // after set(): it clears fillFrom on any amount change
     setSheet(null)
   }
   const undoFill = () => {
@@ -371,8 +371,9 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
         onOpenChange={closeSheet}
         currency={form.currency}
         initial={form.amount}
+        beforeSvc={fillFrom?.base}
         onUse={(amount) => {
-          set({ amount })
+          if (amount !== form.amount) set({ amount }) // the same total keeps its Undo
           setSheet(null)
         }}
         rates={rates}

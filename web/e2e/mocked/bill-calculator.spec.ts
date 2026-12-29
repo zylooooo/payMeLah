@@ -76,6 +76,57 @@ for (const theme of ['light', 'dark'] as const) {
       // left open so the auto axe fixture checks the question in this theme
     })
 
+    test('changing the service charge later starts from the amount before it, never adds it twice', async ({ page }) => {
+      await openApp(page, { path: PATH, theme, api: addExpenseApi() })
+      const amount = page.getByLabel('Amount', { exact: true })
+      const pill = page.getByRole('button', { name: 'Calculator, service charge & GST' })
+      const add = page.getByRole('button', { name: 'Add service charge & GST' })
+      await amount.fill('88')
+      await pill.click()
+      await add.click()
+      await page.getByRole('button', { name: 'Use S$105.51' }).click()
+      await expect(amount).toHaveValue('105.51')
+
+      // Using the same total again changes nothing: the line and Undo stay
+      await pill.click()
+      await page.getByRole('button', { name: 'Use S$105.51' }).click()
+      await expect(page.getByText('Incl. 10% service + 9% GST on S$88.00')).toBeVisible()
+
+      await pill.click()
+      await add.click()
+      await expect(page.getByLabel('Subtotal before service & tax')).toHaveValue('88')
+      await page.getByLabel('Service charge %').fill('0')
+      await page.getByRole('button', { name: 'Use S$95.92' }).click()
+      await expect(amount).toHaveValue('95.92')
+      await page.getByRole('button', { name: 'Undo' }).click()
+      await expect(amount).toHaveValue('88')
+
+      // A new sum is a new subtotal
+      await pill.click()
+      await add.click()
+      await page.getByRole('button', { name: 'Use S$95.92' }).click()
+      await pill.click()
+      for (const k of ['plus', '1']) await page.getByRole('button', { name: k, exact: true }).click()
+      await add.click()
+      await expect(page.getByLabel('Subtotal before service & tax')).toHaveValue('96.92')
+    })
+
+    test('Enter twice on Use still undoes to the amount from before', async ({ page }) => {
+      await openApp(page, { path: PATH, theme, api: addExpenseApi() })
+      const amount = page.getByLabel('Amount', { exact: true })
+      await amount.fill('50')
+      await page.getByRole('button', { name: 'Calculator, service charge & GST' }).click()
+      await page.getByRole('button', { name: 'Add service charge & GST' }).click()
+      await page.getByRole('button', { name: 'Use S$59.95' }).evaluate((b: HTMLButtonElement) => {
+        b.click()
+        setTimeout(() => b.click(), 30) // while the sheet slides away
+      })
+      await expect(page.getByRole('dialog')).toBeHidden()
+      await expect(amount).toHaveValue('59.95')
+      await page.getByRole('button', { name: 'Undo' }).click()
+      await expect(amount).toHaveValue('50')
+    })
+
     test('service & tax sheet: receipt lines, Undo, custom rates kept per currency', async ({ page }) => {
       await openApp(page, { path: PATH, theme, api: addExpenseApi() })
       await page.getByLabel('Amount').fill('88')

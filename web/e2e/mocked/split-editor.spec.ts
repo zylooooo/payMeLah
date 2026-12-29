@@ -53,7 +53,6 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page).toHaveURL(/\/expenses\/new$/)
       await expect(page.getByRole('button', { name: 'Split by exact amounts, change' })).toBeVisible()
       await expect(page.getByRole('button', { name: 'Between 4 people' })).toBeVisible()
-      await expect(page.getByRole('button', { name: 'Split by exact amounts, change' })).toBeVisible()
 
       await page.getByLabel('Amount', { exact: true }).fill('90') // "Split by exact amounts" also matches loosely
       await expect(page.getByText('Split doesn’t add up yet')).toBeVisible()

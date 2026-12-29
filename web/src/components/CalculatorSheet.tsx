@@ -6,7 +6,7 @@ import { taxWord, type Rates } from '../lib/svcTax'
 import { haptic } from '../lib/telegram'
 import { amountIsValid } from '../screens/expense/expenseFormState'
 import { halfUp, toCents } from '../screens/expense/splitMath'
-import { SvcTaxReceipt } from '../screens/expense/SvcTaxSheet'
+import { SvcTaxReceipt } from '../screens/expense/SvcTaxReceipt'
 import { Sheet, SheetTitle } from './Sheet'
 
 type Props = {
@@ -15,6 +15,8 @@ type Props = {
   currency: string
   /** plain money string to start from ('' = empty) */
   initial: string
+  /** what `initial` was before service charge & tax, if it already includes them: they mustn't be added twice */
+  beforeSvc?: string
   onUse: (money: string) => void
   rates: Rates
   onUseSvc: (subtotal: string, total: string, rates: Rates) => void
@@ -183,7 +185,7 @@ function Keypad({ currency, initial, onUse, onSvcTax }: Pick<Props, 'currency' |
   )
 }
 
-function Views({ currency, initial, onUse, rates, onUseSvc }: Omit<Props, 'open' | 'onOpenChange'>) {
+function Views({ currency, initial, beforeSvc, onUse, rates, onUseSvc }: Omit<Props, 'open' | 'onOpenChange'>) {
   const [subtotal, setSubtotal] = useState<string | null>(null) // set on moving to service charge & tax
   const title = useRef<HTMLHeadingElement>(null)
   // the pressed button is gone, so focus would fall out of the sheet; the new title also says where they are
@@ -196,7 +198,7 @@ function Views({ currency, initial, onUse, rates, onUseSvc }: Omit<Props, 'open'
         {subtotal === null ? 'Calculator' : `Service charge & ${taxWord(currency)}`}
       </SheetTitle>
       {subtotal === null ? (
-        <Keypad currency={currency} initial={initial} onUse={onUse} onSvcTax={setSubtotal} />
+        <Keypad currency={currency} initial={initial} onUse={onUse} onSvcTax={(sum) => setSubtotal(sum === initial ? (beforeSvc ?? sum) : sum)} />
       ) : (
         <SvcTaxReceipt currency={currency} subtotal={subtotal} rates={rates} onUse={onUseSvc} />
       )}
