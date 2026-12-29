@@ -45,6 +45,9 @@ type Props = {
   nudgeItems?: boolean
 }
 
+/** Faces shown in the Between row before "+N", so a big group can't push the row off screen. */
+const MAX_FACES = 4
+
 const ROW = 'hover-row flex min-h-13 w-full items-center gap-2 px-4 py-3 text-left text-body'
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
@@ -196,6 +199,7 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
 
   const people = split.participants.length
   const peopleText = `${people} ${people === 1 ? 'person' : 'people'}`
+  const inSplit = members.filter((m) => split.participants.some((p) => p.user_id === m.id))
   const shown = shortDate(form.expenseDate) // Today, Yesterday, Mon…Sun, or "18 Sep"
   return (
     <Screen>
@@ -306,10 +310,13 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
         <button type="button" className={ROW} onClick={openSplit}>
           <span className="flex-1">Between</span>{' '}
           {people > 0 && (
-            <span aria-hidden className="flex -space-x-1 max-[359px]:hidden">
-              {members.filter((m) => split.participants.some((p) => p.user_id === m.id)).map((m) => (
-                <Avatar key={m.id} name={m.display_name} id={m.id} size="sm" round />
-              ))}
+            <span aria-hidden className="flex items-center gap-1.5 max-[359px]:hidden">
+              <span className="flex -space-x-1">
+                {inSplit.slice(0, MAX_FACES).map((m) => (
+                  <Avatar key={m.id} name={m.display_name} id={m.id} size="sm" round />
+                ))}
+              </span>
+              {inSplit.length > MAX_FACES && <span className="text-footnote text-subtitle tabular-nums">+{inSplit.length - MAX_FACES}</span>}
             </span>
           )}
           <span className="whitespace-nowrap text-subtitle">{peopleText}</span>

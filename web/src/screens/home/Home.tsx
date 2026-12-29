@@ -35,7 +35,7 @@ function DoodleUnderline() {
 
 /**
  * The greeting answers "who owes who?" directly. Nets are summed per currency, never converted,
- * so a two-currency user reads "S$40.00 + kr8.00" rather than a made-up total.
+ * so a two-currency user reads one amount per currency, stacked, rather than a made-up total.
  */
 function Standing({ groups }: { groups: Schemas['GroupSummary'][] }) {
   const byCurrency = new Map<string, string[]>()
@@ -47,16 +47,26 @@ function Standing({ groups }: { groups: Schemas['GroupSummary'][] }) {
   const open = groups.filter((g) => moneyTone(g.my_net) !== 'settled').length
 
   let line
+  let stacked = false
   if (nets.length === 0) line = <>you're all square.</>
   else if (tones.size > 1) line = <>here's who owes who.</> // owed in one currency, owing in another
   else {
     const owed = tones.has('owed')
+    stacked = nets.length > 1
     line = (
       <>
         {owed ? "you're owed " : 'you owe '}
-        <span data-testid="standing-amount" className={`relative inline-block whitespace-nowrap tabular-nums ${owed ? 'text-owed' : 'text-owe'}`}>
-          {nets.map((n) => formatMoney(n.net.replace('-', ''), n.currency)).join(' + ')}
-          <DoodleUnderline />
+        <span data-testid="standing-amount" className={`tabular-nums ${owed ? 'text-owed' : 'text-owe'}`}>
+          {nets.map((n, i) => (
+            <span key={n.currency} className={stacked ? 'block' : undefined}>
+              {/* Spoken only: without it the stacked amounts run together. */}
+              {i > 0 && <span className="sr-only"> and </span>}
+              <span className="relative inline-block whitespace-nowrap">
+                {formatMoney(n.net.replace('-', ''), n.currency)}
+                {i === nets.length - 1 && <DoodleUnderline />}
+              </span>
+            </span>
+          ))}
         </span>
       </>
     )
@@ -70,7 +80,7 @@ function Standing({ groups }: { groups: Schemas['GroupSummary'][] }) {
         : `Across ${open} ${open === 1 ? 'group' : 'groups'}${settled ? ` · ${settled} settled up` : ''}`
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-2">
-      <h1 className="font-display text-amount-l break-words text-balance">{line}</h1>
+      <h1 className={`font-display break-words text-balance ${stacked ? 'text-h1' : 'text-amount-l'}`}>{line}</h1>
       <p data-testid="standing-sub" className="text-callout text-subtitle">{sub}</p>
     </div>
   )

@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import { a11yViolations } from '../support/a11y'
 import {
-  BALI_MEMBERS, WEN, activityItem, addExpenseApi, apiError, expenseItem, expensePage, me, memberOut,
+  BALI_MEMBERS, WEN, activityItem, addExpenseApi, apiError, expenseItem, expensePage, me, memberOut, userRef,
 } from '../support/fixtures'
 import { expect, openApp, test } from '../support/test'
 import { compareShot, mangoOnWhite } from '../support/theme'
@@ -179,6 +179,28 @@ for (const width of [390, 320])
         expect(box.x).toBeGreaterThanOrEqual(label.x)
         expect(box.x + box.width).toBeLessThanOrEqual(label.x + label.width + 0.5)
       }
+    })
+
+for (const width of [390, 320])
+  for (const count of [4, 5, 12])
+    test(`the Between row fits ${count} people at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 700 })
+      const extra = Array.from({ length: count - 4 }, (_, i) => memberOut(userRef(1005 + i, `Friend ${i + 1}`)))
+      const members = { ...BALI_MEMBERS, members: [...BALI_MEMBERS.members, ...extra] }
+      await openApp(page, { path: PATH, api: addExpenseApi({ 'GET /api/groups/12/members': members }) })
+      const row = page.getByRole('button', { name: `Between ${count} people`, exact: true })
+      await expect(row.getByText(`${count} people`, { exact: true })).toBeVisible()
+      // Very narrow screens drop the faces and keep the count.
+      await expect(row.locator('span.rounded-full').filter({ visible: true })).toHaveCount(width < 360 ? 0 : 4)
+      const more = row.getByText(/^\+\d+$/)
+      if (count === 4) await expect(more).toHaveCount(0)
+      else {
+        await expect(more).toHaveText(`+${count - 4}`)
+        await expect(more).toBeVisible({ visible: width >= 360 })
+        await expect(row.locator('[aria-hidden="true"]').filter({ has: page.getByText(`+${count - 4}`, { exact: true }) })).toHaveCount(1)
+      }
+      expect(await row.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false)
     })
 
 // Sheets cover the mock header, so press the stand-in Back with a synthetic click.

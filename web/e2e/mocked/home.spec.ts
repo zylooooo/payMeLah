@@ -100,8 +100,46 @@ for (const theme of ['light', 'dark'] as const) {
           ]),
         },
       })
-      await expect(page.getByRole('heading', { level: 1 })).toHaveText('you owe S$10.00 + kr8.00')
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('you owe S$10.00 and kr8.00')
       await expect(page.getByTestId('standing-amount')).toHaveCSS('color', TONE_RGB.owe[theme])
+    })
+
+    for (const width of [390, 320])
+      test(`two currencies stack in the headline at ${width}px`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 844 })
+        await openApp(page, {
+          theme,
+          api: {
+            ...homeApi(),
+            'GET /api/groups': groupList([
+              groupSummary({ my_net: '1240.50' }),
+              groupSummary({ id: 14, name: 'Jakarta', currency: 'IDR', my_net: '7200000.00' }),
+            ]),
+          },
+        })
+        const h1 = page.getByRole('heading', { level: 1 })
+        // "and" is for screen readers only, so the stacked amounts never run together.
+        await expect(h1).toHaveText("you're owed S$1,240.50 and Rp7,200,000")
+        await expect(h1).toHaveAccessibleName("you're owed S$1,240.50 and Rp7,200,000")
+        await expect(h1).toHaveCSS('font-size', '28px')
+        await page.evaluate(() => document.fonts.ready)
+        const sgd = (await h1.getByText('S$1,240.50', { exact: true }).boundingBox())!
+        const idr = (await h1.getByText('Rp7,200,000', { exact: true }).boundingBox())!
+        expect(idr.y).toBeGreaterThanOrEqual(sgd.y + sgd.height - 1)
+        for (const box of [sgd, idr]) {
+          expect(box.x).toBeGreaterThanOrEqual(0)
+          expect(box.x + box.width).toBeLessThanOrEqual(width)
+        }
+        await expect(h1.locator('svg')).toHaveCount(1)
+        await expect(h1.locator('svg').locator('xpath=..')).toHaveText('Rp7,200,000')
+        expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false)
+      })
+
+    test('one currency keeps the large headline', async ({ page }) => {
+      await openApp(page, { theme, api: homeApi() })
+      const h1 = page.getByRole('heading', { level: 1 })
+      await expect(h1).toHaveCSS('font-size', '34px')
+      await expect(h1.locator('svg').locator('xpath=..')).toHaveText('S$108.20')
     })
 
     test('all settled reads as all square', async ({ page }) => {
