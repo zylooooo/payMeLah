@@ -8,7 +8,7 @@ export function PaymentRecorded({ payment, after, meId, error }: { payment: Paym
   const c = recordedCopy(payment, after, meId)
   return (
     <Screen>
-      <div role="status" className="flex flex-col items-center pt-10 text-center">
+      <div role="status" className="flex flex-col items-center pt-10 text-center wrap-anywhere">
         <div className="py-6">
           <TransferGraphic from={payment.from_user} to={payment.to_user} meId={meId} />
         </div>

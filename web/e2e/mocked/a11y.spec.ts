@@ -104,6 +104,15 @@ test('dark segmented controls mark the selection with a visible thumb', async ({
   await expect(page.getByRole('radio', { checked: true })).toHaveCSS('color', 'rgb(255, 255, 255)')
 })
 
+test('the light thumb follows Telegram on Auto, and is white once Light is forced', async ({ page }) => {
+  await openApp(page, { path: '/profile', api: { 'GET /api/me': me() } })
+  const thumb = page.getByRole('radiogroup').locator('span[aria-hidden]')
+  await page.evaluate(() => document.documentElement.style.setProperty('--tg-theme-section-bg-color', '#ffeedd'))
+  await expect(thumb).toHaveCSS('background-color', 'rgb(255, 238, 221)')
+  await page.getByRole('radio', { name: 'Light' }).click()
+  await expect(thumb).toHaveCSS('background-color', 'rgb(255, 255, 255)')
+})
+
 test('dark split tabs mark the selection, and the status bar is opaque', async ({ page }) => {
   await openSplit(page, 'dark')
   const tab = page.locator('label', { has: page.getByRole('radio', { name: 'Equal' }) })

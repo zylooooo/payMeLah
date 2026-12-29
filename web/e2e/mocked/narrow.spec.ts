@@ -6,8 +6,15 @@ import {
 import { SCREENS } from '../support/screens'
 import { expect, openApp, test } from '../support/test'
 
-/** The smallest phone we design for. */
-test.use({ viewport: { width: 320, height: 640 } })
+/** The smallest phone we design for, and the common small Android. */
+const WIDTHS = [320, 360]
+function narrow(title: string, body: (page: Page) => Promise<void>) {
+  for (const width of WIDTHS)
+    test(`narrow ${width}: ${title}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 640 })
+      await body(page)
+    })
+}
 
 const LONG = 'Bartholomew Chandrasekharan' // 27 letters
 const WORD = 'Wolfeschlegelsteinhausenbergerdorffwelch' // 40 letters, nowhere to break
@@ -124,6 +131,9 @@ async function overflows(page: Page): Promise<string[]> {
       if (el.closest(ignored)) continue
       const style = getComputedStyle(el)
       const box = el.getBoundingClientRect()
+      // A truncated name squeezed to nothing has no width, so the checks below would skip it.
+      if (el.matches('.truncate') && el.textContent?.trim() && el.scrollWidth > el.clientWidth && el.clientWidth < 40)
+        found.add(`${name(el)} squeezed to ${el.clientWidth}px`)
       if (box.width === 0 || box.height === 0 || style.visibility === 'hidden') continue
       // An amount may not be half hidden in its field. (A typed sum, or one over the limit, scrolls.)
       if (el instanceof HTMLInputElement && el.inputMode === 'decimal' && /^[\d.,]+$/.test(el.value) && !el.ariaInvalid)
@@ -202,7 +212,7 @@ const THEN: Record<string, (page: Page) => Promise<void>> = {
 }
 
 for (const [name, path, , content] of SCREENS)
-  test(`narrow: ${name} fits`, async ({ page }) => {
+  narrow(`${name} fits`, async (page) => {
     await open(page, path, DATA[name])
     await expect(content(page)).toBeVisible()
     await THEN[name]?.(page)
@@ -220,7 +230,7 @@ async function openSplit(page: Page, mode: string) {
 const nameOf = (i: number) => (i === 0 ? 'You' : PEOPLE[i].display_name)
 
 for (const mode of ['Equal', 'Percent', 'Shares'])
-  test(`narrow: split ${mode} fits`, async ({ page }) => {
+  narrow(`split ${mode} fits`, async (page) => {
     await openSplit(page, mode)
     if (mode === 'Percent') for (let i = 0; i < 10; i++) await page.getByLabel(`Percent for ${nameOf(i)}`).fill('100')
     if (mode === 'Shares')
@@ -228,7 +238,7 @@ for (const mode of ['Equal', 'Percent', 'Shares'])
     await fits(page, mode)
   })
 
-test('narrow: split Exact fits', async ({ page }) => {
+narrow('split Exact fits', async (page) => {
   await openSplit(page, 'Exact')
   for (let i = 0; i < 10; i++) await page.getByLabel(`Amount for ${nameOf(i)}`).fill(BIG)
   await page.getByLabel(`Amount for ${WORD}`).focus()
@@ -245,7 +255,7 @@ test('narrow: split Exact fits', async ({ page }) => {
   await fits(page, 'over the limit')
 })
 
-test('narrow: split Items fits', async ({ page }) => {
+narrow('split Items fits', async (page) => {
   await openSplit(page, 'Items')
   await page.getByRole('button', { name: '+ Add item' }).click()
   await page.getByLabel('Name of item 1').fill(WORD)
@@ -260,7 +270,7 @@ test('narrow: split Items fits', async ({ page }) => {
   await fits(page, 'both choices')
 })
 
-test('narrow: all debts, with the bills behind one, fits', async ({ page }) => {
+narrow('all debts, with the bills behind one, fits', async (page) => {
   await open(page, '/groups/12/balances', {
     'GET /api/me': me(),
     'GET /api/groups/12/balances': ledger(false),
@@ -278,13 +288,13 @@ test('narrow: all debts, with the bills behind one, fits', async ({ page }) => {
   await fits(page, 'view sheet')
 })
 
-test('narrow: settle, got paid, fits', async ({ page }) => {
+narrow('settle, got paid, fits', async (page) => {
   await open(page, '/groups/12/settle?from=1003', owing)
   await expect(page.getByRole('textbox', { name: 'Amount' })).toHaveValue(BIG)
   await fits(page, 'got paid')
 })
 
-test('narrow: group picker fits', async ({ page }) => {
+narrow('group picker fits', async (page) => {
   await open(page, '/', home)
   await page.getByTestId('main-button').click()
   await expect(page.getByRole('dialog')).toBeVisible()
@@ -295,16 +305,61 @@ for (const [name, path, content] of [
   ['activity', '/activity', 'activity-row'],
   ['archived', '/archived', 'group-card'],
 ] as const)
-  test(`narrow: ${name} fits`, async ({ page }) => {
+  narrow(`${name} fits`, async (page) => {
     await open(page, path, home)
     await expect(page.getByTestId(content).first()).toBeVisible()
     await fits(page, name)
   })
 
-test('narrow: invite fits', async ({ page }) => {
+narrow('invite fits', async (page) => {
   await open(page, '/join/12', {
     'GET /api/groups/12/invite': invitePreview({ name: WORD, owner_name: WORD, member_count: 10, members: PEOPLE }),
   })
   await expect(page.getByRole('heading', { name: 'You’re invited!' })).toBeVisible()
   await fits(page, 'invite')
+})
+
+narrow('payment detail fits', async (page) => {
+  for (const to of [BART, ME]) {
+    await open(page, '/payments/3', {
+      'GET /api/me': me(),
+      'GET /api/payments/3': payment({ id: 3, from_user: WOLF, to_user: to, amount: BIG, group_name: WORD }),
+    })
+    await expect(page.getByTestId('payment-amount')).toBeVisible()
+    await fits(page, `paid ${to.display_name}`)
+  }
+})
+
+narrow('payment recorded fits', async (page) => {
+  await open(page, '/groups/12/settle?to=1002', {
+    ...owing,
+    'POST /api/groups/12/payments': { status: 201, body: payment({ from_user: ME, to_user: WOLF, amount: BIG, group_name: WORD }) },
+  })
+  await expect(page.getByRole('textbox', { name: 'Amount' })).toHaveValue(BIG)
+  await page.getByTestId('main-button').click()
+  await expect(page.getByRole('heading', { name: 'Payment recorded' })).toBeVisible()
+  await fits(page, 'recorded')
+})
+
+narrow('member actions sheet fits', async (page) => {
+  const owner = { ...members, members: [members.members[0], memberOut(WOLF, 'admin', { balance: BIG, actions: ['role', 'owner', 'remove'] })] }
+  await open(page, '/groups/12/members', { ...inGroup, 'GET /api/groups/12/members': owner })
+  await page.getByRole('button', { name: WORD }).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await fits(page, 'member actions')
+})
+
+narrow('leave blocked sheet fits', async (page) => {
+  const owing = { ...members, members: [memberOut(ME, 'member', { balance: `-${BIG}`, is_me: true })] }
+  await open(page, '/groups/12/settings', { ...inGroup, 'GET /api/groups/12/members': owing })
+  await page.getByRole('button', { name: 'Leave group' }).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await fits(page, 'leave blocked')
+})
+
+narrow('delete expense dialog fits', async (page) => {
+  await open(page, '/expenses/7', DATA['expense detail'])
+  await page.getByRole('button', { name: 'Delete' }).click()
+  await expect(page.getByRole('alertdialog')).toBeVisible()
+  await fits(page, 'delete dialog')
 })

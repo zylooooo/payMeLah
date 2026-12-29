@@ -23,7 +23,7 @@ function Action(props: { icon: ReactNode; title: string; hint: string; onClick: 
         className="flex w-full items-start gap-3 py-3 text-left disabled:opacity-50"
       >
         <span aria-hidden className={`mt-0.5 ${props.danger ? 'text-destructive' : 'text-brand-text'}`}>{props.icon}</span>
-        <span className="flex-1">
+        <span className="min-w-0 flex-1 wrap-anywhere">
           <span className={`block text-body ${props.danger ? 'text-destructive' : ''}`}>{props.title}</span>
           <span id={hintId} className="block text-footnote text-subtitle">{props.hint}</span>
         </span>
@@ -105,7 +105,7 @@ export function MemberActionsSheet(props: { groupId: number; member: Schemas['Me
     >
       <div className="flex flex-col items-center gap-1 text-center">
         <Avatar name={member.display_name} id={member.id} round size="lg" />
-        <SheetTitle className="mt-2 flex items-center gap-2 font-display text-h2">
+        <SheetTitle className="mt-2 flex max-w-full flex-wrap items-center justify-center gap-x-2 font-display text-h2 wrap-anywhere">
           {member.display_name}
           <RoleBadge role={member.role} />
         </SheetTitle>

@@ -72,11 +72,11 @@ export function PaymentDetailScreen() {
     <Screen>
       <div className="flex flex-col gap-4">
         <Card>
-          <div className="flex flex-col items-center gap-1 px-4 py-6 text-center">
+          <div className="flex flex-col items-center gap-1 px-4 py-6 text-center max-[359px]:px-3">
             <div className="mb-4">
               <TransferGraphic from={p.from_user} to={p.to_user} meId={meId} />
             </div>
-            <h1 className="font-display text-h2">{paymentTitle(p, meId)}</h1>
+            <h1 className="max-w-full font-display text-h2 wrap-anywhere">{paymentTitle(p, meId)}</h1>
             <p data-testid="payment-amount" className="font-display text-amount-l tabular-nums">
               {money}
             </p>
@@ -94,7 +94,7 @@ export function PaymentDetailScreen() {
             ).map(([label, u, testId]) => (
               <li key={label} data-testid={testId} className="flex items-center gap-3 px-4 py-3">
                 <Avatar name={u.display_name} id={u.id} round />
-                <span>
+                <span className="min-w-0 wrap-anywhere">
                   <span className="block text-body font-medium">{label}</span>
                   <span className="block text-footnote text-subtitle">{who(u)}</span>
                 </span>

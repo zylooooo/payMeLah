@@ -32,7 +32,7 @@
   --pml-scrim: #00000066;
   --pml-shimmer: #ffffffa6;
   --pml-focus: #1b6aa8;
-  --pml-thumb: #ffffff; /* the picked segment in a segmented control */
+  --pml-thumb: var(--tg-theme-section-bg-color, #ffffff); /* the picked segment in a segmented control */
   /* owe red on a washed card stops reaching 4.5:1 above 5.4% */
   --pml-wash-hover: 4%;
   --pml-wash-press: 5%;
