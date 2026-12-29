@@ -358,3 +358,11 @@ for (const theme of ['light', 'dark'] as const) {
     })
   })
 }
+
+test('a slow form file on Edit shows loading, and Back goes to the expense', async ({ page }) => {
+  await page.route('**/src/screens/expense/ExpenseFormScreen.tsx*', () => new Promise<void>(() => {}))
+  await openApp(page, { path: '/expenses/7/edit', api: api() })
+  await expect(page.getByRole('status', { name: 'Loading' })).toBeVisible()
+  await page.getByTestId('back-button').click()
+  await expect(page).toHaveURL(/\/expenses\/7$/)
+})
