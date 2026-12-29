@@ -42,19 +42,20 @@ export type BottomButtonSpec = { text: string; onClick: () => void; enabled?: bo
 export const isMockEnv = (): boolean =>
   import.meta.env.VITE_TG_MOCK === '1' || import.meta.env.MODE === 'test'
 
-// Figma Telegram reference themes (Foundations variables, light 15:2 / dark 28:2562).
+// Figma Telegram reference themes (Foundations variables, light 15:2 / dark 28:2562), with hint, subtitle,
+// link and destructive moved to reach 4.5:1.
 const THEMES = {
   light: {
     bg_color: '#ffffff', secondary_bg_color: '#f1f1f4', section_bg_color: '#ffffff',
-    header_bg_color: '#ffffff', text_color: '#0f0f0f', hint_color: '#999da1',
-    subtitle_text_color: '#707579', link_color: '#2481cc', section_separator_color: '#e4e4e8',
-    button_color: '#2481cc', button_text_color: '#ffffff',
+    header_bg_color: '#ffffff', text_color: '#0f0f0f', hint_color: '#63686c',
+    subtitle_text_color: '#63686c', link_color: '#1b6aa8', section_separator_color: '#e4e4e8',
+    destructive_text_color: '#c62828', button_color: '#2481cc', button_text_color: '#ffffff',
   },
   dark: {
     bg_color: '#212121', secondary_bg_color: '#181818', section_bg_color: '#2a2a2a',
-    header_bg_color: '#212121', text_color: '#ffffff', hint_color: '#7d7d7d',
+    header_bg_color: '#212121', text_color: '#ffffff', hint_color: '#9a9a9a',
     subtitle_text_color: '#aaaaaa', link_color: '#62bcf9', section_separator_color: '#353535',
-    button_color: '#62bcf9', button_text_color: '#ffffff',
+    destructive_text_color: '#ff7a7a', button_color: '#62bcf9', button_text_color: '#ffffff',
   },
 } as const
 

@@ -8,6 +8,16 @@ test('a11yViolations flags an unnamed icon button', async ({ page }) => {
   expect(await a11yViolations(page)).toContainEqual(expect.stringMatching(/^button-name:/))
 })
 
+test('a11yViolations checks Telegram-coloured text only once Appearance forces our palette', async ({ page }) => {
+  test.info().annotations.push({ type: 'skip-axe' })
+  await page.setContent('<html lang="en"><title>t</title><main><p class="text-hint" style="color:#ccc">faint</p></main></html>')
+  expect(await a11yViolations(page)).toEqual([])
+  for (const appearance of ['light', 'dark']) {
+    await page.evaluate((a) => (document.documentElement.dataset.appearance = a), appearance)
+    expect(await a11yViolations(page)).toContainEqual(expect.stringMatching(/^color-contrast:/))
+  }
+})
+
 test('smallTargets flags small controls, not inline links, text-block buttons or a switch in a tall label', async ({ page }) => {
   test.info().annotations.push({ type: 'skip-axe' })
   await page.setContent(`

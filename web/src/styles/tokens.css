@@ -50,25 +50,25 @@
 }
 [data-theme=dark] { color-scheme: dark; } /* native date picker, scrollbars */
 
-/* Profile → Appearance forces a palette (Figma's Telegram reference themes, as in lib/telegram.tsx).
+/* Profile → Appearance forces a palette (the same values as THEMES in lib/telegram.tsx).
    !important is needed to beat the SDK's inline --tg-theme-* vars, which keep tracking Telegram. */
 :root[data-appearance=light] {
   --tg-theme-bg-color: #ffffff !important;
   --tg-theme-secondary-bg-color: #f1f1f4 !important;
   --tg-theme-section-bg-color: #ffffff !important;
   --tg-theme-text-color: #0f0f0f !important;
-  --tg-theme-hint-color: #999da1 !important;
-  --tg-theme-subtitle-text-color: #707579 !important;
-  --tg-theme-link-color: #2481cc !important;
+  --tg-theme-hint-color: #63686c !important;
+  --tg-theme-subtitle-text-color: #63686c !important;
+  --tg-theme-link-color: #1b6aa8 !important;
   --tg-theme-section-separator-color: #e4e4e8 !important;
-  --tg-theme-destructive-text-color: #e53935 !important;
+  --tg-theme-destructive-text-color: #c62828 !important;
 }
 :root[data-appearance=dark] {
   --tg-theme-bg-color: #212121 !important;
   --tg-theme-secondary-bg-color: #181818 !important;
   --tg-theme-section-bg-color: #2a2a2a !important;
   --tg-theme-text-color: #ffffff !important;
-  --tg-theme-hint-color: #7d7d7d !important;
+  --tg-theme-hint-color: #9a9a9a !important;
   --tg-theme-subtitle-text-color: #aaaaaa !important;
   --tg-theme-link-color: #62bcf9 !important;
   --tg-theme-section-separator-color: #353535 !important;
@@ -76,14 +76,14 @@
 }
 
 @theme inline {
-  /* Telegram theme vars (bound by the SDK); fallbacks = Figma light values for plain browsers. */
+  /* Telegram theme vars (bound by the SDK); fallbacks = the forced light palette, for plain browsers. */
   --color-bg: var(--tg-theme-bg-color, #ffffff);
   --color-bg-secondary: var(--tg-theme-secondary-bg-color, #f1f1f4);
   --color-section: var(--tg-theme-section-bg-color, #ffffff);
   --color-text: var(--tg-theme-text-color, #0f0f0f);
-  --color-hint: var(--tg-theme-hint-color, #999da1);
-  --color-subtitle: var(--tg-theme-subtitle-text-color, #707579);
-  --color-link: var(--tg-theme-link-color, #2481cc);
+  --color-hint: var(--tg-theme-hint-color, #63686c);
+  --color-subtitle: var(--tg-theme-subtitle-text-color, #63686c);
+  --color-link: var(--tg-theme-link-color, #1b6aa8);
   --color-separator: var(--tg-theme-section-separator-color, #e4e4e8);
   /* Brand */
   --color-brand: var(--pml-brand);
@@ -94,7 +94,7 @@
   --color-owe: var(--pml-owe);
   --color-sunken: var(--pml-bg-sunken);
   --color-doodle: var(--pml-doodle);
-  --color-destructive: var(--tg-theme-destructive-text-color, #e53935);
+  --color-destructive: var(--tg-theme-destructive-text-color, #c62828);
   --color-danger-tint: var(--pml-danger-tint);
   --color-scrim: var(--pml-scrim);
 }
