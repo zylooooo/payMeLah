@@ -1,11 +1,18 @@
-import { useEffect } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import { useLocation } from 'wouter'
-import { Snow } from './components/Snow'
 import { SNOW_ENABLED } from './lib/features'
 import { OfflineBanner } from './components/OfflineBanner'
 import { BottomBarStandIn, getStartParam } from './lib/telegram'
 import { startParamToPath } from './lib/startParam'
 import { AppRoutes } from './routes'
+
+// Its own file, so it doesn't slow the first load. Only decoration: if it can't load, there is no snow.
+const Snow = lazy(() =>
+  import('./components/Snow').then(
+    (m) => ({ default: m.Snow }),
+    () => ({ default: () => <></> }),
+  ),
+)
 
 export default function App() {
   const [location, navigate] = useLocation()
@@ -17,7 +24,11 @@ export default function App() {
   }, [])
   return (
     <>
-      {SNOW_ENABLED && <Snow />}
+      {SNOW_ENABLED && (
+        <Suspense fallback={null}>
+          <Snow />
+        </Suspense>
+      )}
       <OfflineBanner />
       <AppRoutes />
       <BottomBarStandIn />

@@ -29,3 +29,10 @@ test('no snow under reduced motion', async ({ page }) => {
   await page.waitForTimeout(1000)
   expect(await painted(page)).toBe(0)
 })
+
+test('the app works when the snow file fails to load', async ({ page }) => {
+  await page.route('**/src/components/Snow.tsx*', (r) => r.abort())
+  await openApp(page, { api: homeApi() })
+  await expect(page.getByText('Hey Ash,')).toBeVisible()
+  await expect(page.locator('canvas')).toHaveCount(0)
+})
