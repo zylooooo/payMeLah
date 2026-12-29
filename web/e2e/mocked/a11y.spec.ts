@@ -372,6 +372,11 @@ test('Split focuses its heading, and leaving it focuses the form’s', async ({ 
   await page.getByRole('button', { name: 'Split equally, change' }).click()
   await expectLanded(page, 'Split')
   expect(await page.evaluate(() => window.scrollY)).toBe(0)
+  // a screen reader only speaks on a new focus: the same heading with new words would stay silent
+  await page.evaluate(() => {
+    document.addEventListener('focusin', (e) => (document.body.dataset.heard = (e.target as HTMLElement).textContent ?? ''))
+  })
   await page.getByTestId('main-button').click()
   await expectLanded(page, 'Add expense')
+  await expect(page.locator('body')).toHaveAttribute('data-heard', 'Add expense')
 })

@@ -121,11 +121,8 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
     formY.current = window.scrollY
     navigate(`${basePath}?step=split`, { replace: true })
   }
-  const heading = useRef<HTMLHeadingElement>(null)
   useLayoutEffect(() => {
-    if (formY.current === null) return
-    window.scrollTo(0, splitStep ? 0 : formY.current)
-    heading.current?.focus({ preventScroll: true }) // both steps share one Screen, so it won't do this
+    if (formY.current !== null) window.scrollTo(0, splitStep ? 0 : formY.current)
   }, [splitStep])
   const closeSheet = (open: boolean) => {
     if (!open) setSheet(null)
@@ -170,10 +167,11 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
   )
 
   if (splitStep) {
+    // keyed: a screen of its own, so Screen moves focus to its heading, and to the form's on the way back
     return (
-      <Screen>
+      <Screen key="split">
         <header className="mb-3">
-          <h1 ref={heading} tabIndex={-1} className="font-display text-h2">Split</h1>
+          <h1 className="font-display text-h2">Split</h1>
           <p className="text-footnote text-hint">
             {formatMoney(form.amount || '0', form.currency)}
             {form.description.trim() && ` · ${form.description.trim()}`}
@@ -207,7 +205,7 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
   return (
     <Screen>
       <header>
-        <h1 ref={heading} tabIndex={-1} className="font-display text-h2">{title}</h1>
+        <h1 className="font-display text-h2">{title}</h1>
         <p className="text-footnote text-hint">{groupName}</p>
       </header>
 
