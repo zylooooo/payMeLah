@@ -116,13 +116,15 @@ export function MoneyInput({ value, currency, onChange, className, style, placeh
       />
       {/* always mounted so aria-live announces; empty = zero height (and absolutely placed by the big-amount caller) */}
       {/* no text-subtitle while over: the a11y check skips theme classes and everything inside them */}
-      <span id={previewId} aria-live="polite" className={`${previewClassName} text-footnote tabular-nums ${over ? '' : 'text-subtitle'}`}>
+      {/* data-choice from the first keystroke, not when the question shows: callers make room for it, and
+          room made as the field loses focus would move the button being tapped */}
+      <span id={previewId} aria-live="polite" data-choice={!over && (ambiguous || wholeChoice) ? '' : undefined} className={`${previewClassName} text-footnote tabular-nums ${over ? '' : 'text-subtitle'}`}>
         {/* backing: red on the page or field grey is under 4.5:1. Narrow fields wrap it; the big amount's
             preview is absolute and would wrap onto the line below */}
         {over && <span data-over className={`rounded-md bg-section px-1 text-owe ${autoWidth ? '' : '-mx-1 whitespace-normal'}`}>{overLimitText(currency)}</span>}
         {!over && cents !== null && !wholeChoice && `= ${formatMoney(fromCents(cents), currency)}`}
         {!over && choice && (
-          <span data-choice className={`inline-flex flex-wrap items-center gap-1 ${autoWidth ? 'justify-center' : 'justify-end'}`}>
+          <span className={`inline-flex flex-wrap items-center gap-1 ${autoWidth ? 'justify-center' : 'justify-end'}`}>
             {wholeChoice && !ambiguous ? `No decimals in ${currency}:` : 'Did you mean'}
             {choice.map((c, i) => (
               <Fragment key={c}>
