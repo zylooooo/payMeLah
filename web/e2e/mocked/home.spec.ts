@@ -1,4 +1,4 @@
-import { activityItem, expensePage, groupDetail, groupList, groupSummary, homeApi, hoursAgo, me, paymentPage, TONE_RGB } from '../support/fixtures'
+import { activityItem, addExpenseApi, expensePage, groupDetail, groupList, groupSummary, homeApi, hoursAgo, me, paymentPage, TONE_RGB } from '../support/fixtures'
 import { expect, openApp, test } from '../support/test'
 import { compareShot, expectToneColours, mangoOnWhite } from '../support/theme'
 
@@ -217,6 +217,16 @@ for (const theme of ['light', 'dark'] as const) {
   })
 }
 
+test('Back shows while the group picker is open, closes it, then hides', async ({ page }) => {
+  await openApp(page, { api: homeApi() })
+  await page.getByTestId('main-button').click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.getByTestId('back-button').dispatchEvent('click') // the sheet covers the mock header
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByTestId('back-button')).toHaveCount(0)
+  await expect(page.getByText('Hey Ash,')).toBeVisible()
+})
+
 test('tapping a group card opens Group home', async ({ page }) => {
   await openApp(page, {
     api: {
@@ -259,4 +269,54 @@ test('a failed background refresh keeps the loaded groups on screen', async ({ p
 
   await expect(card).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Alamak, something broke' })).toHaveCount(0)
+})
+
+const scrolled = (page: import('@playwright/test').Page) => page.evaluate(() => Math.round(window.scrollY))
+
+for (const motion of ['no-preference', 'reduce'] as const) {
+  test(`Add expense from the group picker opens the form at the top (motion: ${motion})`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: motion })
+    await page.setViewportSize({ width: 390, height: 400 })
+    await openApp(page, { api: { ...homeApi(), ...addExpenseApi() } })
+    await expect(page.getByTestId('activity-row').first()).toBeVisible()
+    await page.evaluate(() => window.scrollTo(0, 300))
+    await expect.poll(() => scrolled(page)).toBe(300)
+    await page.getByTestId('main-button').click()
+
+    await page.getByRole('dialog').getByRole('button', { name: /Bali Trip/ }).click()
+
+    await expect(page.getByLabel('What was it for?')).toBeVisible()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await page.waitForTimeout(300) // a sheet's scroll lock would restore Home's position late
+    expect(await scrolled(page)).toBe(0)
+  })
+}
+
+for (const away of ['00:00', '06:00']) test(`Back to Home returns to where I was (away ${away})`, async ({ page }) => {
+  await page.clock.install()
+  await page.setViewportSize({ width: 390, height: 400 })
+  await openApp(page, {
+    api: {
+      ...homeApi(),
+      'GET /api/groups/12': groupDetail(),
+      'GET /api/groups/12/expenses': expensePage([]),
+      'GET /api/groups/12/payments*': paymentPage([]),
+    },
+  })
+  await expect(page.getByTestId('activity-row').first()).toBeVisible()
+  await expect(page.getByTestId('group-card').first()).toBeVisible()
+  await expect(async () => {
+    await page.evaluate(() => window.scrollTo(0, 250))
+    await page.waitForTimeout(100) // late content above would shift it (scroll anchoring)
+    expect(await scrolled(page)).toBe(250)
+  }).toPass()
+
+  await page.getByTestId('group-card').filter({ hasText: 'Bali Trip' }).dispatchEvent('click')
+  await expect(page).toHaveURL(/\/groups\/12$/)
+  await expect.poll(() => scrolled(page)).toBe(0)
+  await page.clock.fastForward(away)
+  await page.getByTestId('back-button').click()
+
+  await expect(page).toHaveURL(/\/$/)
+  await expect.poll(() => scrolled(page)).toBe(250)
 })

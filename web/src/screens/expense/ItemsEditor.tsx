@@ -5,7 +5,7 @@ import { Card } from '../../components/Card'
 import { MoneyInput } from '../../components/MoneyInput'
 import type { Schemas } from '../../lib/api'
 import { gapHint, withSvcTax } from '../../lib/billMath'
-import { currencySymbol, formatMoney, fromCents, unitCents } from '../../lib/money'
+import { currencySymbol, formatMoney, fromCents, MAX_CENTS, unitCents } from '../../lib/money'
 import { defaultRates, pctMilli, rateValid, ratesLabel, taxWord, type Rates } from '../../lib/svcTax'
 import { itemLabel, type Item, type ItemsResult } from './itemsMath'
 import { toCents } from './splitMath'
@@ -22,12 +22,10 @@ type Props = {
   rates?: Rates
 }
 
-const FIELD = 'flex w-32 shrink-0 flex-wrap items-center gap-1 gap-y-0 rounded-lg bg-sunken px-3 py-2 focus-within:ring-2 focus-within:ring-brand'
+const FIELD = 'flex w-32 has-data-over:w-40 shrink-0 flex-wrap items-center gap-1 gap-y-0 rounded-lg bg-sunken px-3 py-2 focus-within:ring-2 focus-within:ring-brand'
 const LINK = 'min-h-11 rounded-lg px-3 underline-offset-2 hover:underline font-display text-callout text-brand-text'
 const CHIP =
   'pressable inline-flex min-h-8 items-center gap-1.5 rounded-full py-0.5 pr-3 pl-0.5 text-footnote ring-1 ring-separator ring-inset aria-pressed:bg-brand-tint aria-pressed:text-brand-text aria-pressed:ring-brand'
-const MAX = 100_000_000
-
 const newItem = (): Item => ({ id: Math.random().toString(36).slice(2), name: '', price: '', people: [] })
 
 /** Spec §5: items, who had each, then tax/service/discount spread in proportion. */
@@ -126,12 +124,12 @@ export function ItemsEditor({ currency, members, meId, items, result, onItemsCha
             </div>
             {totalMissing && (
               <div className="flex flex-wrap justify-center">
-                {itemsSum <= MAX && (
+                {itemsSum <= MAX_CENTS && (
                   <button type="button" className={LINK} onClick={() => onAmountChange(fromCents(itemsSum))}>
                     Use {money(itemsSum)} as total
                   </button>
                 )}
-                {filled !== null && filled <= MAX && (
+                {filled !== null && filled <= MAX_CENTS && (
                   <button type="button" className={LINK} onClick={() => onAmountChange(fromCents(filled))}>
                     Use {money(filled)} (+ {ratesLabel(rates, taxWord(currency))})
                   </button>

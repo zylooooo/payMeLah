@@ -26,6 +26,9 @@ export function CategoryDonut({ b, animate }: { b: Balances; animate: boolean })
   const { total, slices } = donutSlices(b.categories, mode)
   const groupTotal = donutSlices(b.categories, 'group').total
   const shown = useCountUp(total)
+  // the ring's hole is ~108px: step the centre figure down for long totals (sized by the final one, not the count-up)
+  const chars = formatMoney(total, b.currency).length
+  const centreSize = chars > 15 ? 'text-[11px]' : chars > 11 ? 'text-footnote' : 'text-amount-m'
 
   useEffect(() => {
     const el = box.current
@@ -110,7 +113,7 @@ export function CategoryDonut({ b, animate }: { b: Balances; animate: boolean })
                   data-testid="donut-centre"
                   className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center"
                 >
-                  <span className="font-display text-amount-m tabular-nums">{formatMoney(shown, b.currency)}</span>
+                  <span className={`font-display tabular-nums ${centreSize}`}>{formatMoney(shown, b.currency)}</span>
                   <span className="text-footnote text-subtitle">{mode === 'group' ? 'group spend' : 'your share'}</span>
                 </div>
               </div>

@@ -110,6 +110,30 @@ async def test_create_expense_passes_split_values():
     assert svc["create_expense"].await_args.args[1]["split_data"] == {"shares": [2, 1]}
 
 
+async def test_create_expense_accepts_the_limit():
+    with as_member(GroupMemberRole.MEMBER), services() as (svc, _):
+        async with api_client() as c:
+            r = await c.post("/api/groups/12/expenses", json=body(amount="1000000000"))
+
+    assert r.status_code == 201
+    assert svc["create_expense"].await_args.args[1]["amount"] == Decimal("1000000000")
+
+
+async def test_create_expense_exact_share_as_large_as_the_bill():
+    whole_bill = body(
+        amount="1000000000",
+        split_type="exact",
+        participants=[{"user_id": 1001, "value": "1000000000"}],
+    )
+    with as_member(GroupMemberRole.MEMBER), services() as (svc, _):
+        async with api_client() as c:
+            r = await c.post("/api/groups/12/expenses", json=whole_bill)
+
+    assert r.status_code == 201
+    data = svc["create_expense"].await_args.args[1]
+    assert data["split_data"] == {"amounts": [Decimal("1000000000")]}
+
+
 async def test_create_expense_non_member_404():
     with as_member(None), services() as (svc, sent):
         async with api_client() as c:
@@ -127,7 +151,7 @@ async def test_create_expense_non_member_404():
         {"amount": "0"},
         {"amount": "-1"},
         {"amount": "1.234"},
-        {"amount": "1000000.01"},
+        {"amount": "1000000000.01"},
         {"currency": "ZZZ"},
         {"category": "snacks"},
         {"surprise": True},

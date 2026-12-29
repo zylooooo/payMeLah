@@ -151,7 +151,7 @@ async def test_create_payment_recipient_not_in_group_404(svc):
         {"amount": "0"},
         {"amount": "-1"},
         {"amount": "1.234"},
-        {"amount": "1000000.01"},
+        {"amount": "1000000000.01"},
         {"currency": "ZZZ"},
         {"note": "hi"},
     ],

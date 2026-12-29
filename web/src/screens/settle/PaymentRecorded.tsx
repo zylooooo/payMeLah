@@ -4,7 +4,7 @@ import { TransferGraphic } from '../../components/TransferGraphic'
 import { type Balances, type Payment, recordedCopy } from '../../lib/balances'
 
 /** Figma 14. Buttons (Undo / Back to <group>) are owned by SettleScreen. */
-export function PaymentRecorded({ payment, after, meId, error }: { payment: Payment; after: Balances; meId: number; error?: string }) {
+export function PaymentRecorded({ payment, after, meId, error }: { payment: Payment; after: Balances | null; meId: number; error?: string }) {
   const c = recordedCopy(payment, after, meId)
   return (
     <Screen>

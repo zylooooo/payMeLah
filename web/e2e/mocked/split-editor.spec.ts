@@ -18,13 +18,13 @@ for (const theme of ['light', 'dark'] as const) {
 
     test('equal: untick, clear (04)', async ({ page }) => {
       const main = page.getByTestId('main-button')
-      await expect(page.getByRole('status')).toContainText('4 people · S$84.00 covered')
+      await expect(page.getByRole('status').filter({ hasText: /\S/ })).toContainText('4 people · S$84.00 covered')
       await page.getByRole('checkbox', { name: /Kai/ }).uncheck()
-      await expect(page.getByRole('status')).toContainText('S$28.00 each')
+      await expect(page.getByRole('status').filter({ hasText: /\S/ })).toContainText('S$28.00 each')
       await expect(main).toHaveText('Done')
       await page.screenshot({ path: `test-results/04-split-equal-${theme}.png`, fullPage: true })
       await page.getByRole('button', { name: 'Clear' }).click()
-      await expect(page.getByRole('status')).toContainText('Nobody’s in this one yet')
+      await expect(page.getByRole('status').filter({ hasText: /\S/ })).toContainText('Nobody’s in this one yet')
       await expect(main).toHaveText('Pick at least one person')
       await expect(main).toBeDisabled()
     })
@@ -35,8 +35,8 @@ for (const theme of ['light', 'dark'] as const) {
       await page.getByLabel('Amount for You').fill('30')
       await page.getByLabel('Amount for Mei Ling').fill('20')
       await page.getByLabel('Amount for Jun Wei').fill('21.60')
-      await expect(page.getByRole('status')).toContainText('S$71.60 of S$84.00 assigned')
-      await expect(page.getByRole('status')).toContainText('S$12.40 left')
+      await expect(page.getByRole('status').filter({ hasText: /\S/ })).toContainText('S$71.60 of S$84.00 assigned')
+      await expect(page.getByRole('status').filter({ hasText: /\S/ })).toContainText('S$12.40 left')
       await expect(main).toHaveText('Assign S$12.40 more')
       await expect(main).toBeDisabled()
       await page.getByLabel('Amount for Kai').focus()
@@ -64,7 +64,7 @@ for (const theme of ['light', 'dark'] as const) {
       await page.getByLabel('Percent for You').fill('40')
       await page.getByLabel('Percent for Mei Ling').fill('30')
       await page.getByLabel('Percent for Jun Wei').fill('30')
-      await expect(page.getByRole('status')).toContainText('100% · S$84.00 covered')
+      await expect(page.getByRole('status').filter({ hasText: /\S/ })).toContainText('100% · S$84.00 covered')
       await expect(page.getByText('= S$33.60')).toBeVisible()
       await expect(page.getByText('skipped')).toBeVisible()
       await page.screenshot({ path: `test-results/06-split-percent-${theme}.png`, fullPage: true })
@@ -80,7 +80,7 @@ for (const theme of ['light', 'dark'] as const) {
     test('shares (07) saves whole shares', async ({ page }) => {
       await page.getByRole('radio', { name: 'Shares' }).check({ force: true }) // sr-only radio inside its label chip
       await page.getByRole('button', { name: 'More shares for You' }).click()
-      await expect(page.getByRole('status')).toContainText('5 shares · S$16.80 per share')
+      await expect(page.getByRole('status').filter({ hasText: /\S/ })).toContainText('5 shares · S$16.80 per share')
       await expect(page.getByText('= S$33.60')).toBeVisible()
       await page.screenshot({ path: `test-results/07-split-shares-${theme}.png`, fullPage: true })
       await page.getByTestId('main-button').click()
@@ -100,5 +100,26 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page).toHaveURL(/\/expenses\/new$/)
       await expect(page.getByLabel('Amount')).toHaveValue('84.00')
     })
+  })
+}
+
+for (const leave of ['main-button', 'back-button'] as const) {
+  test(`Split opens at the top, and the form returns to where it was (${leave})`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 400 }) // both steps scroll
+    await openApp(page, { path: PATH, api: addExpenseApi(CREATED) })
+    await page.getByLabel('Amount').fill('84.00')
+    const y = () => page.evaluate(() => Math.round(window.scrollY))
+    await page.evaluate(() => window.scrollTo(0, 300))
+    await expect.poll(y).toBe(300)
+
+    await page.getByRole('button', { name: 'Split equally, change' }).dispatchEvent('click') // no scroll into view
+    await expect(page.getByRole('heading', { name: 'Split' })).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollHeight > window.innerHeight + 50)).toBe(true)
+    await expect.poll(y).toBe(0)
+
+    await page.getByTestId(leave).click()
+
+    await expect(page).toHaveURL(/\/expenses\/new$/)
+    await expect.poll(y).toBe(300)
   })
 }

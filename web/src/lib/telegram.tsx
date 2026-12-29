@@ -284,24 +284,88 @@ export const useMainButton = (spec: BottomButtonSpec | null): void => useBottomB
 export const useSecondaryButton = (spec: BottomButtonSpec | null): void =>
   useBottomButton('secondary', spec, nativeSecondary)
 
-/** `to` = this screen's parent path. Back always goes up one level, even after a deep link. */
-export function useBackButton(to: string | null): void {
+// Back has one handler: it closes the newest open layer (a sheet), else runs the screen's way up.
+const layers: (() => void)[] = []
+let screenBack: (() => void) | null = null
+let offNativeBack: (() => void) | null = null
+
+function pressBack() {
+  const close = layers[layers.length - 1] ?? screenBack // no .at(): older WebViews lack it
+  close?.()
+}
+
+/** Shows Back while anything wants it. The native handler is registered only when it first appears. */
+function syncBack() {
+  const wanted = layers.length > 0 || screenBack !== null
+  if (isMockEnv()) return setBar({ back: wanted ? pressBack : null })
+  if (wanted === (offNativeBack !== null)) return
+  if (wanted) {
+    backButton.show()
+    offNativeBack = backButton.onClick(pressBack)
+  } else {
+    offNativeBack?.()
+    offNativeBack = null
+    backButton.hide()
+  }
+}
+
+/** While `active`, Back calls the newest layer's `close` and does not navigate. */
+export function useBackLayer(active: boolean, close: () => void): void {
+  const latest = useRef(close)
+  useEffect(() => {
+    latest.current = close
+  })
+  useEffect(() => {
+    if (!active) return
+    const layer = () => latest.current()
+    layers.push(layer)
+    syncBack()
+    return () => {
+      layers.splice(layers.indexOf(layer), 1)
+      syncBack()
+    }
+  }, [active])
+}
+
+/**
+ * `to` = this screen's parent path. Back always goes up one level, even after a deep link.
+ * With `mayLeave`, it goes only if that resolves true.
+ */
+export function useBackButton(to: string | null, mayLeave?: () => Promise<boolean>): void {
   const [, navigate] = useLocation()
+  const latest = useRef(mayLeave)
+  useEffect(() => {
+    latest.current = mayLeave
+  })
   useEffect(() => {
     if (to === null) return
-    const go = () => {
+    let asking = false // presses are ignored while the question is open, and after a yes
+    let gone = false // a save can finish behind the popup: then this screen's Back is void
+    const leave = () => {
       markBack()
       navigate(to, { replace: true })
     }
-    if (isMockEnv()) {
-      setBar({ back: go })
-      return () => setBar({ back: null })
+    const go = () => {
+      if (asking) return
+      const ask = latest.current
+      if (!ask) return leave()
+      asking = true
+      void ask().then(
+        (ok) => {
+          if (ok && !gone) leave()
+          else asking = false
+        },
+        () => {
+          asking = false // a failed question means stay; the next press asks again
+        },
+      )
     }
-    backButton.show()
-    const off = backButton.onClick(go)
+    screenBack = go
+    syncBack()
     return () => {
-      off()
-      backButton.hide()
+      gone = true
+      if (screenBack === go) screenBack = null
+      syncBack()
     }
   }, [to, navigate])
 }

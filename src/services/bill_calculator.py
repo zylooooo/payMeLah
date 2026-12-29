@@ -9,7 +9,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from fractions import Fraction
 
 MAX_LEN = 100
-MAX_CENTS = 100_000_000  # 1,000,000.00
+MAX_CENTS = 100_000_000_000  # 1,000,000,000.00
 
 _THOUSANDS = re.compile(r"[0-9]{1,3}(,[0-9]{3})+(\.[0-9]*)?")
 _DECIMAL_COMMA = re.compile(r"[0-9]+,[0-9]{1,2}")
@@ -77,7 +77,7 @@ def evaluate(expr: str, bounded: bool = True) -> Decimal | None:
     """Money as Decimal(0.01), or None if incomplete/invalid/negative/over the limit.
 
     bounded=False skips the sign and size checks, so the bot can give its usual
-    "less than 0.01" / "greater than" messages and its own (higher) cap.
+    "less than 0.01" / "greater than" messages.
     """
     if len(expr) > MAX_LEN:
         return None
@@ -199,7 +199,9 @@ def is_expression(s: str) -> bool:
     return bool(_EXPR_CHARS.search(s))
 
 
-def scale_to_total(bases: list[Decimal], total: Decimal, unit: Decimal = Decimal("0.01")) -> list[Decimal] | None:
+def scale_to_total(
+    bases: list[Decimal], total: Decimal, unit: Decimal = Decimal("0.01")
+) -> list[Decimal] | None:
     """Largest-remainder allocation: sum(result) == total. None when sum(bases) <= 0.
 
     Ties go to the earlier index. Negative bases/total -> None, so floor `//` can never differ

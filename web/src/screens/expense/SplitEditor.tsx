@@ -63,6 +63,7 @@ export function SplitEditor({ amount, currency, members, meId, type, values, res
     return () => onPendingChange?.(null) // leaving the split step must not leave Done stuck on "Finish …"
   }, [firstPending?.id]) // eslint-disable-line react-hooks/exhaustive-deps -- parent passes an inline callback
   const noteId = useId()
+  const statusId = useId()
   const ids = members.map((m) => m.id)
   const money = (cents: number) => formatMoney(fromCents(cents), currency)
   const nameOf = (m: Member) => (m.id === meId ? 'You' : m.display_name)
@@ -101,11 +102,11 @@ export function SplitEditor({ amount, currency, members, meId, type, values, res
     }
     if (type === 'exact') {
       return (
-        <label className={`${field} w-32 flex-wrap gap-y-0`}>
+        <label className={`${field} w-32 flex-wrap gap-y-0 has-data-over:w-40`}>
           <span aria-hidden className="text-hint">{currencySymbol(currency)}</span>
           <MoneyInput
             placeholder="0.00" aria-label={`Amount for ${nameOf(m)}`} currency={currency}
-            invalid={invalid} value={values[m.id] ?? ''} onFocus={() => setFocused(m.id)}
+            invalid={invalid} aria-describedby={invalid ? statusId : undefined} value={values[m.id] ?? ''} onFocus={() => setFocused(m.id)}
             onChange={(v) => set(m.id, v)} onPendingChange={(on) => markPending(m.id, on)} className={`${INPUT} min-w-0 flex-1`} previewClassName="flex basis-full justify-end whitespace-nowrap"
           />
         </label>
@@ -116,7 +117,7 @@ export function SplitEditor({ amount, currency, members, meId, type, values, res
         <label className={`${field} w-24`}>
           <input
             inputMode="decimal" autoComplete="off" placeholder="0" aria-label={`Percent for ${nameOf(m)}`}
-            aria-invalid={invalid || undefined} value={values[m.id] ?? ''}
+            aria-invalid={invalid || undefined} aria-describedby={invalid ? statusId : undefined} value={values[m.id] ?? ''}
             onChange={(e) => set(m.id, sanitizeMoney(e.target.value))} className={INPUT}
           />
           <span aria-hidden className="text-hint">%</span>
@@ -203,6 +204,7 @@ export function SplitEditor({ amount, currency, members, meId, type, values, res
       )}
 
       <div
+        id={statusId}
         role="status"
         aria-atomic="true"
         className={`sticky bottom-0 -mx-4 flex items-center gap-2 px-4 py-3 text-callout ${status.tone === 'ok' ? 'bg-section text-owed dark:bg-owed/10' : 'bg-section text-owe dark:bg-owe/10'}`}

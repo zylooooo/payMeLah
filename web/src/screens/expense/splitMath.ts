@@ -20,7 +20,7 @@ export type SplitResult = {
 
 /** "12.3" → 1230, ".5" → 50. null unless it's a non-negative number with ≤ 2 decimals. */
 export function toCents(s: string): number | null {
-  const m = /^(\d{0,9})(?:\.(\d{0,2}))?$/.exec(s.trim())
+  const m = /^(\d{0,10})(?:\.(\d{0,2}))?$/.exec(s.trim())
   if (!m || (m[1] === '' && !m[2])) return null
   return Number(m[1] || '0') * 100 + Number((m[2] ?? '').padEnd(2, '0'))
 }
@@ -73,14 +73,14 @@ export function weightedShares(totalCents: number, weights: number[], denom: num
 }
 
 /**
- * What a money/percent field may hold: digits and one decimal point, ≤ 2 decimals, ≤ 7 integer
+ * What a money/percent field may hold: digits and one decimal point, ≤ 2 decimals, ≤ 10 integer
  * digits. "S$1,234.50" and "1,234" drop thousands commas; a lone "12,5" comma is a decimal point.
  */
 export function sanitizeMoney(raw: string): string {
   const dropCommas = raw.includes('.') || /^\D*\d{1,3}(,\d{3})+\D*$/.test(raw)
   const s = (dropCommas ? raw.replace(/,/g, '') : raw.replace(',', '.')).replace(/[^\d.]/g, '')
   const [int, ...frac] = s.split('.')
-  return frac.length ? `${int.slice(0, 7)}.${frac.join('').slice(0, 2)}` : int.slice(0, 7)
+  return frac.length ? `${int.slice(0, 10)}.${frac.join('').slice(0, 2)}` : int.slice(0, 10)
 }
 
 function parseValue(type: SplitType, raw: string, unit: number): number | null {

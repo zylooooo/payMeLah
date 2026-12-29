@@ -1,14 +1,18 @@
-import { useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { useId, useState } from 'react'
 import { useLocation, useParams, useSearch } from 'wouter'
 import { Avatar } from '../../components/Avatar'
 import { Card } from '../../components/Card'
+import { InlineAlert } from '../../components/InlineAlert'
 import { LoadingView } from '../../components/LoadingView'
+import { LockedFieldset } from '../../components/LockedFieldset'
 import { NotFoundView } from '../../components/NotFoundView'
 import { QueryErrorView } from '../../components/QueryErrorView'
 import { Screen } from '../../components/Screen'
 import { SectionHeader } from '../../components/SectionHeader'
 import { Segmented } from '../../components/Segmented'
 import {
+  type Balances,
   type Candidate,
   type Direction,
   type Payment,
@@ -17,8 +21,9 @@ import {
   settleCandidates,
   settleFooter,
 } from '../../lib/balances'
-import { formatMoney, parseAmountInput } from '../../lib/money'
+import { amountSize, formatMoney, parseAmountInput } from '../../lib/money'
 import { isNotFound, loadError } from '../../lib/notFound'
+import { qk } from '../../lib/queryKeys'
 import { haptic, useBackButton, useMainButton, useSecondaryButton } from '../../lib/telegram'
 import { useGuardedRun } from '../../lib/useGuardedRun'
 import { useBalances } from '../balances/queries'
@@ -38,8 +43,13 @@ export function SettleScreen() {
   const [picked, setPicked] = useState<number | null>(prefillTo ?? prefillFrom)
   const [amountText, setAmountText] = useState<string | null>(null) // null = prefill from the debt
   const [recorded, setRecorded] = useState<Payment | null>(null)
+  // The last balances fetched since this payment, kept while a later refetch runs.
+  const [since, setSince] = useState<Balances | null>(null)
   const run = useGuardedRun()
-  const q = useBalances(groupId, search.get('view') === 'all' ? false : null, valid)
+  const hintId = useId()
+  const view = search.get('view') === 'all' ? false : null
+  const q = useBalances(groupId, view, valid)
+  const qc = useQueryClient()
   const me = useMe()
   const record = useRecordPayment(groupId)
   const undo = useUndoPayment()
@@ -60,6 +70,7 @@ export function SettleScreen() {
 
   const submit = () => {
     if (!person || !amount || !meId) return
+    setSince(null)
     setPicked(person.user.id) // freeze the form so Undo brings back the same values
     setAmountText(amount)
     setDirection(direction) // else Undo re-derives it from the now-settled balances and can flip it
@@ -67,7 +78,11 @@ export function SettleScreen() {
     void run(() => record.mutateAsync({ from_user_id: from, to_user_id: to, amount, currency }, { onSuccess: setRecorded }))
   }
 
-  useBackButton(valid && !recorded ? `/groups/${groupId}/balances` : valid ? null : '/')
+  // While recording, Back stays: leaving would lose the result, and a second try could record it twice.
+  useBackButton(
+    valid && !recorded ? `/groups/${groupId}/balances` : valid ? null : '/',
+    record.isPending ? async () => false : undefined,
+  )
   useMainButton(
     recorded
       ? { text: `Back to ${recorded.group_name}`, onClick: () => navigate(`/groups/${groupId}`) }
@@ -76,7 +91,9 @@ export function SettleScreen() {
             text: amount ? `Record ${formatMoney(amount, currency)} payment` : 'Record payment',
             onClick: submit,
             enabled: Boolean(person && amount),
-            loading: record.isPending,
+            // While balances refetch, the prefilled debt may already be settled. Only this button waits:
+            // a failed or offline refetch frees it, as an endless lock would be a trap.
+            loading: record.isPending || q.isFetching,
           }
         : null,
   )
@@ -105,7 +122,12 @@ export function SettleScreen() {
     )
   }
   if (!q.data || !me.data) return <LoadingView />
-  if (recorded) return <PaymentRecorded payment={recorded} after={q.data} meId={me.data.id} error={undo.error?.message} />
+  if (recorded) {
+    // Still invalidated = not refetched since the payment: those balances would claim it is still owed.
+    const fresh = qc.getQueryState(qk.balances(groupId, view))?.isInvalidated ? null : q.data
+    if (fresh && fresh !== since) setSince(fresh)
+    return <PaymentRecorded payment={recorded} after={fresh ?? since} meId={me.data.id} error={undo.error?.message} />
+  }
 
   const hint = amountHint(person, direction, raw, currency)
   const pick = (c: Candidate) => {
@@ -118,8 +140,17 @@ export function SettleScreen() {
   const themName = person?.user.display_name ?? '?'
   const them = { name: themName, label: themName, id: person?.user.id ?? 0 }
   const [payer, payee] = direction === 'paid' ? [you, them] : [them, you]
+  const status = record.isPending
+    ? ''
+    : q.isFetching
+      ? 'Checking the latest balances…'
+      : q.isRefetchError
+        ? 'We couldn’t refresh balances, so this may be out of date.'
+        : ''
   return (
     <Screen>
+      {/* Changing anything mid-send resets the mutation and drops its result. */}
+      <LockedFieldset locked={record.isPending}>
       <div className="flex flex-col gap-4">
         <Segmented
           label="Who paid"
@@ -197,7 +228,8 @@ export function SettleScreen() {
           <SectionHeader>Amount</SectionHeader>
           <Card>
             <div className="flex flex-col items-center gap-3 p-5">
-              <div className="flex items-center gap-3">
+              <div className="w-full">
+              <div className="flex w-full items-center gap-3">
                 <span className="rounded-full bg-sunken px-3 py-1.5 text-callout">{currency}</span>
                 <input
                   aria-label="Amount"
@@ -209,21 +241,28 @@ export function SettleScreen() {
                     setAmountText(e.target.value)
                     record.reset()
                   }}
-                  className="w-44 bg-transparent font-display text-[40px] leading-[48px] font-bold tabular-nums outline-none"
+                  aria-describedby={hint ? hintId : undefined}
+                  aria-invalid={(raw.trim() !== '' && !amount) || undefined}
+                  className={`min-w-0 flex-1 bg-transparent font-display leading-[48px] font-bold tabular-nums outline-none ${amountSize(raw)}`}
                 />
               </div>
-              {hint && <p className="text-center text-footnote text-subtitle">{hint}</p>}
-              {record.error && (
-                <p role="alert" className="text-center text-footnote text-owe">
-                  {record.error.message}
-                </p>
-              )}
+              {/* always mounted so aria-live announces; empty = no height */}
+              <p id={hintId} aria-live="polite" className={hint ? 'mt-3 text-center text-footnote text-subtitle' : undefined}>
+                {hint}
+              </p>
+              </div>
+              {record.error && <InlineAlert>{record.error.message}</InlineAlert>}
             </div>
           </Card>
         </section>
 
         {person && <p className="px-1 text-footnote text-hint">{settleFooter(person.user.display_name, direction)}</p>}
       </div>
+      {/* Last, so nothing above moves; always mounted so it is announced. text-text: it must pass 4.5:1. */}
+      <p role="status" className={status ? 'mt-2 px-1 text-footnote' : undefined}>
+        {status}
+      </p>
+      </LockedFieldset>
     </Screen>
   )
 }

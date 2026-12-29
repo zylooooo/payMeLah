@@ -1,6 +1,6 @@
 import { Drawer } from '@base-ui/react/drawer'
 import type { ReactNode } from 'react'
-import { isMockEnv } from '../lib/telegram'
+import { isMockEnv, useBackLayer } from '../lib/telegram'
 
 type Props = {
   open: boolean
@@ -22,6 +22,7 @@ export const SheetClose = Drawer.Close
 /** Bottom sheet (Figma 31): Base UI Drawer = swipe to dismiss, backdrop, focus trap, Esc. */
 export function Sheet({ open, onOpenChange, title, withButtons = false, children }: Props) {
   const under = withButtons && isMockEnv()
+  useBackLayer(open, () => onOpenChange(false))
   return (
     <Drawer.Root open={open} onOpenChange={onOpenChange} modal={under ? 'trap-focus' : true}>
       <Drawer.Portal>

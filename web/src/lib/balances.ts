@@ -1,7 +1,7 @@
 /** View logic and copy for Balances (11/12/16), Settle up (13), Payment recorded (14) and feed rows. */
 import type { Schemas } from './api'
 import type { Category } from './categories'
-import { centsOf, formatMoney, fromCents, parseAmountInput, sumMoney, unitCents } from './money'
+import { centsOf, formatMoney, fromCents, MAX_CENTS, overLimitText, parseAmountInput, sumMoney, unitCents } from './money'
 import { localDate } from './time'
 
 export type Balances = Schemas['BalancesOut']
@@ -126,8 +126,14 @@ export function settleCandidates(b: Balances, meId: number, direction: Direction
 export const relevantDebt = (c: Candidate, d: Direction) => (d === 'paid' ? c.youOwe : c.owesYou)
 
 export function amountHint(c: Candidate | null, d: Direction, raw: string, currency = ''): string | null {
-  if (raw.trim() && !parseAmountInput(raw, currency))
-    return unitCents(currency) > 1 ? `${currency} has no decimals. Use a whole number like 1820.` : 'Use a number like 18.20.'
+  if (raw.trim() && !parseAmountInput(raw, currency)) {
+    const t = raw.replace(/\s/g, '') // "1 000 000 001" is over the limit, not badly formed
+    // same shape as parseAmountInput without its length and range limits, to name the real reason
+    const n = /^(\d+|\d{1,3}(,\d{3})+)(\.\d+)?$/.test(t) ? Number(t.replaceAll(',', '')) : 0
+    if (Math.round(n * 100) > MAX_CENTS) return overLimitText(currency)
+    if (unitCents(currency) === 1) return 'Use a number like 18.20.'
+    return n % 1 ? `${currency} has no decimals. Use a whole number like 1820.` : 'Use a whole number like 1820.'
+  }
   if (!c) return null
   const debt = relevantDebt(c, d)
   const name = c.user.display_name
@@ -144,17 +150,18 @@ export const settleFooter = (name: string, d: Direction) =>
     ? `PayMeLah only keeps score. Pay ${name} via PayNow, cash, whatever works.`
     : 'PayMeLah only keeps score. Record it once the money’s with you.'
 
-/** Payment recorded (14), computed from the balances refetched after the write. */
-export function recordedCopy(p: Payment, after: Balances, meId: number) {
+/** Payment recorded (14), computed from the balances refetched after the write; null = not refetched yet,
+ *  so nothing is said about what is still owed. */
+export function recordedCopy(p: Payment, after: Balances | null, meId: number) {
   const other = p.from_user.id === meId ? p.to_user : p.from_user
   const money = formatMoney(p.amount, p.currency)
-  const square = centsOf(after.my.net_balance) === 0
-  const left = after.debts.find(
+  const square = after !== null && centsOf(after.my.net_balance) === 0
+  const left = after?.debts.find(
     (d) =>
       (d.from_user.id === meId && d.to_user.id === other.id) ||
       (d.from_user.id === other.id && d.to_user.id === meId),
   )
-  const rest = left
+  const rest = after && left
     ? left.from_user.id === meId
       ? `You still owe ${other.display_name} ${formatMoney(left.amount, after.currency)}.`
       : `${other.display_name} still owes you ${formatMoney(left.amount, after.currency)}.`
@@ -165,7 +172,7 @@ export function recordedCopy(p: Payment, after: Balances, meId: number) {
       p.from_user.id === meId ? `You paid ${other.display_name} ${money}.` : `${other.display_name} paid you ${money}.`,
       ...(square ? [`${p.group_name} is all square for you now.`] : rest ? [rest] : []),
     ],
-    chip: after.debts.length === 0 ? `All settled in ${p.group_name}` : null,
+    chip: after?.debts.length === 0 ? `All settled in ${p.group_name}` : null,
     footnote: `We’ve told ${other.display_name} in the group chat.`,
   }
 }

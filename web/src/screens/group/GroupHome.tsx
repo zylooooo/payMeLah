@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { HandMoneyIcon, WalletIcon } from '@solar-icons/react/bold-duotone'
 import { SettingsIcon } from '@solar-icons/react/linear'
@@ -70,11 +70,10 @@ export function GroupHome() {
 
 function GroupHomeLoaded({ g, meId }: { g: Group; meId: number }) {
   const [, navigate] = useLocation()
-  // The Balances donut links here with ?category=; anything not a real category is ignored.
-  const linked = new URLSearchParams(useSearch()).get('category') as Category | null
-  const [category, setCategory] = useState<Category | 'payment' | undefined>(
-    linked && CATEGORY_ORDER.includes(linked) ? linked : undefined,
-  )
+  // The filter lives in ?category= (the Balances donut links here with it), so Back can restore it.
+  // Anything that isn't a chip is ignored.
+  const linked = new URLSearchParams(useSearch()).get('category') as Category | 'payment' | null
+  const category = linked && (linked === 'payment' || CATEGORY_ORDER.includes(linked)) ? linked : undefined
   const feed = useGroupExpenses(g.id, category === 'payment' ? undefined : category, category !== 'payment')
   const payments = useGroupPayments(g.id, category === 'payment')
   const recent = useRecentPayments(g.id, category === undefined)
@@ -118,7 +117,7 @@ function GroupHomeLoaded({ g, meId }: { g: Group; meId: number }) {
             value={category}
             onChange={(c) => {
               haptic.selection()
-              setCategory(c)
+              navigate(c ? `/groups/${g.id}?category=${c}` : `/groups/${g.id}`, { replace: true })
             }}
           />
           {/* A failed "Show older" keeps the loaded rows; only a failed first page replaces them. */}
@@ -134,12 +133,10 @@ function GroupHomeLoaded({ g, meId }: { g: Group; meId: number }) {
               </button>
             </p>
           ) : loading ? (
-            <div
-              role="status"
-              aria-busy="true"
-              aria-label="Loading"
-              className="skeleton mt-6 h-40 rounded-2xl bg-section"
-            />
+            // The empty height stops the page shrinking (and jumping to the top) while a new filter loads.
+            <div className="min-h-screen">
+              <div role="status" aria-busy="true" aria-label="Loading" className="skeleton mt-6 h-40 rounded-2xl bg-section" />
+            </div>
           ) : entries.length === 0 ? (
             <p className="px-4 py-10 text-center text-callout text-subtitle">
               {category === 'payment'

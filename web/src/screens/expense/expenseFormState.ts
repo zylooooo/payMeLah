@@ -1,6 +1,7 @@
 import { ApiError, type Schemas } from '../../lib/api'
 import type { Category } from '../../lib/categories'
-import { formatMoney, fromCents, unitCents } from '../../lib/money'
+import { OfflineError, UnconfirmedError } from '../../lib/confirmSave'
+import { formatMoney, fromCents, MAX_CENTS, unitCents } from '../../lib/money'
 import type { Item } from './itemsMath'
 import { recoverShares, toCents, type SplitResult, type SplitType } from './splitMath'
 
@@ -35,7 +36,7 @@ export const localToday = (): string => new Date().toLocaleDateString('en-CA')
 
 export function amountIsValid(amount: string, currency = ''): boolean {
   const c = toCents(amount)
-  return c !== null && c > 0 && c <= 100_000_000 && c % unitCents(currency) === 0
+  return c !== null && c > 0 && c <= MAX_CENTS && c % unitCents(currency) === 0
 }
 
 export function newExpenseForm(memberIds: number[], payerId: number, currency: string, today = localToday()): ExpenseFormValues {
@@ -96,6 +97,7 @@ export function splitPhrase(f: ExpenseFormValues, split: SplitResult): string {
 }
 
 export function saveErrorCopy(err: unknown): string {
+  if (err instanceof OfflineError || err instanceof UnconfirmedError) return err.message
   if (err instanceof ApiError) {
     if (err.code === 'session_expired') return 'Your session expired. Close and reopen the app.'
     if (err.code === 'conflict' && /archived/i.test(err.message)) return err.message

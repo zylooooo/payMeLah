@@ -8,6 +8,8 @@ export function useExpense(id: number, enabled = true) {
     queryKey: qk.expense(id),
     enabled,
     retry: retryUnlessNotFound,
+    // The edit form is seeded once from this, so it must not come from an hour-old copy.
+    gcTime: 5 * 60_000,
     queryFn: () => unwrap(client.GET('/api/expenses/{expense_id}', { params: { path: { expense_id: id } } })),
   })
 }

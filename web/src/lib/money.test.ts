@@ -1,4 +1,14 @@
-import { centsOf, currencySymbol, formatMoney, formatRate, fromCents, moneyTone, parseAmountInput, sumMoney } from './money'
+import { amountSize, centsOf, currencySymbol, formatMoney, formatRate, fromCents, moneyTone, overLimitText, parseAmountInput, sumMoney } from './money'
+
+test('overLimitText names the limit in the currency', () => {
+  expect(overLimitText('SGD')).toBe('Max S$1,000,000,000.00 a bill')
+  expect(overLimitText('IDR')).toBe('Max Rp1,000,000,000 a bill')
+})
+
+test.each([
+  ['', 'text-[44px]'], ['1234.50', 'text-[44px]'], ['12345.50', 'text-[32px]'], ['123456.50', 'text-[32px]'],
+  ['1000000000', 'text-[24px]'], ['1000000000.00', 'text-[24px]'],
+])('amountSize(%j) = %s', (raw, size) => expect(amountSize(raw)).toBe(size))
 
 test('currencySymbol matches formatMoney’s prefix', () => {
   expect(currencySymbol('SGD')).toBe('S$')
@@ -38,13 +48,19 @@ describe('amount input', () => {
     ['18.2', '18.20'],
     [' 5 ', '5.00'],
     ['1,234.5', '1234.50'],
-    ['1000000', '1000000.00'],
+    ['1000000000', '1000000000.00'],
   ])('accepts %s as %s', (raw, want) => expect(parseAmountInput(raw)).toBe(want))
 
-  it.each(['', '0', '0.00', '-1', '1.234', 'abc', '1e3', '1000000.01', '2000000', '.5.', '18,50', '1,5'])(
+  it.each(['', '0', '0.00', '-1', '1.234', 'abc', '1e3', '1000000000.01', '2000000000', '.5.', '18,50', '1,5'])(
     'rejects %j',
     (raw) => expect(parseAmountInput(raw)).toBeNull(),
   )
+
+  test('takes amounts up to the limit, with or without commas', () => {
+    expect(parseAmountInput('1500000', 'IDR')).toBe('1500000.00')
+    expect(parseAmountInput('1,000,000,000')).toBe('1000000000.00')
+    expect(parseAmountInput('1000000000.01')).toBeNull()
+  })
 
   it('sums money exactly in cents', () => {
     expect(sumMoney(['30.00', '42.40', '42.00', '12.00'])).toBe('126.40')

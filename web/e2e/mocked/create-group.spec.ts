@@ -199,3 +199,19 @@ test.describe('create group via the in-app chat picker', () => {
     expect(await opened(page)).toEqual([PICKER.startgroup_url])
   })
 })
+
+test('a rejected Create scrolls its message into view', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 500 })
+  await openApp(page, {
+    path: '/groups/new',
+    api: { ...homeApi(), 'POST /api/groups/pending': { status: 500, body: { error: { code: 'internal', message: 'Could not save', details: null } } } },
+  })
+  await page.getByRole('textbox', { name: 'Group name' }).fill('Bali')
+  await page.evaluate(() => window.scrollTo(0, 0))
+  expect(await page.evaluate(() => window.scrollY)).toBe(0) // the message goes last, below the fold from here
+  await page.getByTestId('main-button').click()
+  const alert = page.getByRole('alert')
+  await expect(alert).toBeInViewport({ ratio: 1 })
+  const box = (await alert.boundingBox())!
+  expect(box.y + box.height).toBeLessThanOrEqual((await page.getByTestId('main-button').boundingBox())!.y)
+})

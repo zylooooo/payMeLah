@@ -1,5 +1,6 @@
 import { useId, useState } from 'react'
 import { Card } from '../../components/Card'
+import { InlineAlert } from '../../components/InlineAlert'
 import { Sheet } from '../../components/Sheet'
 import { isMockEnv, useMainButton, useSecondaryButton } from '../../lib/telegram'
 
@@ -9,13 +10,18 @@ export function EditGroupSheet(props: {
   description: string | null
   saving: boolean
   error: string | null
-  onSave: (patch: { name: string; description: string }) => void
+  onSave: (patch: { name?: string; description?: string }) => void
   onClose: () => void
 }) {
-  const ids = { name: useId(), description: useId() }
-  const [name, setName] = useState(props.name)
-  const [description, setDescription] = useState(props.description ?? '')
-  const changed = name.trim() !== props.name || description.trim() !== (props.description ?? '')
+  const ids = { name: useId(), description: useId(), nameError: useId() }
+  // As opened: a refetch may change the props, and an untouched field must not overwrite someone else's edit.
+  const [opened] = useState(() => ({ name: props.name, description: props.description ?? '' }))
+  const [name, setName] = useState(opened.name)
+  const [description, setDescription] = useState(opened.description)
+  const patch: { name?: string; description?: string } = {}
+  if (name.trim() !== opened.name.trim()) patch.name = name.trim()
+  if (description.trim() !== opened.description.trim()) patch.description = description.trim()
+  const changed = Object.keys(patch).length > 0
   const valid = name.trim().length > 0
 
   useSecondaryButton({ text: 'Cancel', onClick: props.onClose })
@@ -23,7 +29,7 @@ export function EditGroupSheet(props: {
     text: 'Save',
     enabled: valid && changed,
     loading: props.saving,
-    onClick: () => props.onSave({ name: name.trim(), description: description.trim() }),
+    onClick: () => props.onSave(patch),
   })
 
   return (
@@ -47,7 +53,8 @@ export function EditGroupSheet(props: {
             maxLength={255}
             autoComplete="off"
             aria-invalid={!valid}
-            className="mt-1 w-full bg-transparent text-body outline-none"
+            aria-describedby={valid ? undefined : ids.nameError}
+            className="mt-1 min-h-6 w-full bg-transparent text-body outline-none"
           />
         </div>
         <div className="px-4 py-3">
@@ -64,12 +71,11 @@ export function EditGroupSheet(props: {
           />
         </div>
       </Card>
-      {!valid && <p className="mt-2 px-4 text-footnote text-destructive">Give the group a name.</p>}
-      {props.error && (
-        <p role="alert" className="mt-2 px-4 text-footnote text-destructive">
-          {props.error}
-        </p>
-      )}
+      {/* always mounted so aria-live announces; empty = no height */}
+      <p id={ids.nameError} aria-live="polite" className={valid ? undefined : 'mt-2 px-4 text-footnote text-destructive'}>
+        {valid ? '' : 'Give the group a name.'}
+      </p>
+      {props.error && <InlineAlert className="mt-2">{props.error}</InlineAlert>}
       {/* The mock bottom bar overlays the page; Telegram's real MainButton sits outside it. */}
       {isMockEnv() && <div aria-hidden className="h-16" />}
     </Sheet>

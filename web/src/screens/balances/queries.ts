@@ -10,6 +10,8 @@ export function useBalances(groupId: number, simplified: boolean | null, enabled
     enabled,
     retry: retryUnlessNotFound,
     placeholderData: keepPreviousData,
+    // Settle prefills from this with Record enabled: an hour-old debt could be recorded twice.
+    gcTime: 5 * 60_000,
     queryFn: () =>
       unwrap(
         client.GET('/api/groups/{group_id}/balances', {
@@ -26,6 +28,8 @@ export function usePairBreakdown(groupId: number, userId: number, enabled: boole
     enabled,
     // Stale only once invalidated, so the row's "N bills" label doesn't drop out on a timer.
     staleTime: Infinity,
+    // Never stale on a timer, so being dropped is one way it refreshes: not the app's hour.
+    gcTime: 5 * 60_000,
     retry: retryUnlessNotFound,
     queryFn: () =>
       unwrap(

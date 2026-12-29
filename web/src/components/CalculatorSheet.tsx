@@ -127,7 +127,7 @@ function Keypad({ currency, initial, onUse }: Omit<Props, 'open' | 'onOpenChange
           {cents === null ? '0.00' : formatMoney(fromCents(cents), currency)}
         </div>
         </div>
-        <p className="min-h-[18px] text-footnote text-subtitle">{bad ? 'Finish the sum first (max 1,000,000.00)' : ''}</p>
+        <p className="min-h-[18px] text-footnote text-subtitle">{bad ? 'Finish the sum first (max 1,000,000,000.00)' : ''}</p>
       </div>
       <div className="grid grid-cols-4 gap-2">
         {KEYS.map((k) =>

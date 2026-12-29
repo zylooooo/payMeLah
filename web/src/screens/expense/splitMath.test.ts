@@ -28,7 +28,7 @@ describe('parity with src/services/split_calculator.py (splitCases.json, also ru
 
 test.each([
   ['12', 1200], ['12.3', 1230], ['12.34', 1234], ['.5', 50], ['12.', 1200], ['0', 0], [' 7 ', 700],
-  ['', null], ['.', null], ['1.234', null], ['-1', null], ['1e3', null], ['abc', null], ['1234567890', null],
+  ['', null], ['.', null], ['1.234', null], ['-1', null], ['1e3', null], ['abc', null], ['12345678901', null],
 ])('toCents(%j) = %j', (s, cents) => {
   expect(toCents(s)).toBe(cents)
 })
@@ -47,9 +47,19 @@ test.each([
   ['1.2.3', '1.23'],
   ['12.', '12.'], // keep the dot while typing
   ['abc', ''],
-  ['12345678.9', '1234567.9'], // ≤ 7 integer digits (cap is 1,000,000)
+  ['12345678901.9', '1234567890.9'], // ≤ 10 integer digits (cap is 1,000,000,000)
 ])('sanitizeMoney(%j) = %j', (raw, clean) => {
   expect(sanitizeMoney(raw)).toBe(clean)
+})
+
+test('ten-digit amounts are read, not cut', () => {
+  expect(toCents('1000000000')).toBe(100_000_000_000)
+  expect(sanitizeMoney('10000000000')).toBe('1000000000') // 10 whole digits kept
+})
+
+test('a percentage split of the largest bill is exact', () => {
+  const r = resolveSplit('percentage', '1000000000', [1, 2, 3], { 1: '33.33', 2: '33.33', 3: '33.34' })
+  expect([...r.shares.values()]).toEqual([33_330_000_000, 33_330_000_000, 33_340_000_000])
 })
 
 test('equalShares hands remainder cents to the first people', () => {

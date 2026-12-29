@@ -1,6 +1,9 @@
+import { a11yViolations } from '../support/a11y'
 import { expect, openApp, test } from '../support/test'
 import { compareShot, expectToneColours, mangoOnWhite } from '../support/theme'
-import { ASH, MEI, SAM, TONE_RGB, WEN, apiError, balances, debt, me, memberBalance, payment } from '../support/fixtures'
+import {
+  ASH, MEI, SAM, TONE_RGB, WEN, addExpenseApi, apiError, balances, debt, me, memberBalance, payment, paymentPage,
+} from '../support/fixtures'
 
 // Figma 13: in "Flat 12-34" Ash owes Wen 18.20 and is square with Sam.
 const FLAT = balances({
@@ -27,6 +30,372 @@ const api = (o: Record<string, unknown> = {}) => ({
   ...o,
 })
 const main = (page: import('@playwright/test').Page) => page.getByTestId('main-button')
+
+for (const [width, value] of [[390, '1000000000.00'], [320, '1000000000']] as const)
+  test(`the largest amount is fully visible at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 700 })
+    await openApp(page, { path: '/groups/12/settle', api: api() })
+    const amount = page.getByRole('textbox', { name: 'Amount' })
+    await expect(amount).toHaveValue('18.20')
+    await amount.fill(value)
+    await page.evaluate(() => document.fonts.ready)
+    expect(await amount.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1)
+  })
+
+test('a failed Record payment scrolls its message into view', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 400 })
+  await openApp(page, { path: '/groups/12/settle', api: api({ 'POST /api/groups/12/payments': apiError(400, 'validation', 'Could not save') }) })
+  const amount = page.getByRole('textbox', { name: 'Amount' })
+  await expect(amount).toHaveValue('18.20')
+  expect(await page.evaluate(() => window.scrollY)).toBe(0)
+  expect((await amount.boundingBox())!.y).toBeGreaterThan(400) // the message goes under this field: off-screen
+  await main(page).click()
+  const alert = page.getByRole('alert')
+  await expect(alert).toBeInViewport({ ratio: 1 })
+  const box = (await alert.boundingBox())!
+  expect(box.y + box.height).toBeLessThanOrEqual((await main(page).boundingBox())!.y)
+})
+
+const dropPayment = (page: import('@playwright/test').Page) =>
+  page.route('**/api/groups/12/payments', (route) =>
+    route.request().method() === 'POST' ? route.abort() : route.fallback(),
+  )
+
+test('a dropped payment that did land shows the recorded screen', async ({ page }) => {
+  await openApp(page, { path: '/groups/12/settle', api: api() })
+  await dropPayment(page)
+  await page.route('**/api/groups/12/payments?limit=20', (route) =>
+    route.fulfill({ json: paymentPage([payment({ created_at: new Date().toISOString() })]) }),
+  )
+  await main(page).click()
+  await expect(page.getByRole('heading', { name: 'Payment recorded' })).toBeVisible()
+  await expect(page.getByText('You paid Wen S$18.20.')).toBeVisible()
+})
+
+test('a dropped payment that did not land says so and keeps the amount', async ({ page }) => {
+  // The listed payment is identical but two hours old: not this one.
+  await openApp(page, { path: '/groups/12/settle', api: api({ 'GET /api/groups/12/payments*': paymentPage([payment()]) }) })
+  await dropPayment(page)
+  await page.getByRole('textbox', { name: 'Amount' }).fill('18.20')
+  await main(page).click()
+  await expect(page.getByRole('alert')).toHaveText('We couldn’t confirm that saved. Check the group before trying again.')
+  await expect(page.getByRole('textbox', { name: 'Amount' })).toHaveValue('18.20')
+  await expect(main(page)).toHaveText('Record S$18.20 payment')
+})
+
+const hangPayment = async (page: import('@playwright/test').Page) => {
+  await page.route('**/api/groups/12/payments', (route) =>
+    route.request().method() === 'POST' ? new Promise<void>(() => {}) : route.fallback(),
+  )
+  const posted = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/groups/12/payments'))
+  await main(page).click()
+  await posted
+}
+const controls = (page: import('@playwright/test').Page) => [
+  page.getByRole('radio', { name: 'I got paid' }),
+  page.getByRole('radio', { name: /^Sam/ }),
+  page.getByRole('textbox', { name: 'Amount' }),
+]
+
+test('a hung payment locks the form and Back until it gives up', async ({ page }) => {
+  await page.clock.install()
+  await openApp(page, { path: '/groups/12/settle', api: api({ 'GET /api/groups/12/payments*': paymentPage([]) }) })
+  await hangPayment(page)
+  for (const control of controls(page)) await expect(control).toBeDisabled()
+  await page.getByTestId('back-button').click()
+  await expect(page).toHaveURL(/\/groups\/12\/settle$/)
+  await page.clock.fastForward(30_000)
+  await expect(page.getByRole('alert')).toHaveText('We couldn’t confirm that saved. Check the group before trying again.')
+  await expect(page.getByRole('textbox', { name: 'Amount' })).toHaveValue('18.20')
+  for (const control of controls(page)) await expect(control).toBeEnabled()
+  await page.getByTestId('back-button').click()
+  await expect(page).toHaveURL(/\/groups\/12\/balances$/)
+})
+
+test('a hung payment that did land shows the recorded screen', async ({ page }) => {
+  await page.clock.install()
+  await openApp(page, { path: '/groups/12/settle', api: api() })
+  await page.route('**/api/groups/12/payments?limit=20', (route) =>
+    // the page clock is 30 s ahead by the time of the lookup
+    route.fulfill({ json: paymentPage([payment({ created_at: new Date(Date.now() + 30_000).toISOString() })]) }),
+  )
+  await hangPayment(page)
+  await page.clock.fastForward(30_000)
+  await expect(page.getByRole('heading', { name: 'Payment recorded' })).toBeVisible()
+})
+
+test('a dropped Undo says so in plain words', async ({ page }) => {
+  await openApp(page, { path: '/groups/12/settle', api: api() })
+  await page.route('**/api/payments/55', (route) => route.abort())
+  await main(page).click()
+  await page.getByTestId('secondary-button').click()
+  await expect(page.getByRole('alert')).toHaveText('We couldn’t reach PayMeLah. Check your connection and try again.')
+})
+
+/** Holds every later balances GET until `release()`. */
+async function holdBalances(page: import('@playwright/test').Page) {
+  let release = () => {}
+  const held = new Promise<void>((done) => (release = done))
+  await page.route('**/api/groups/12/balances', async (route) => {
+    await held
+    return route.fallback()
+  })
+  return () => release()
+}
+
+const statusLine = (page: import('@playwright/test').Page) => page.locator('main [role="status"]')
+const CHECKING = 'Checking the latest balances…'
+const OUT_OF_DATE = 'We couldn’t refresh balances, so this may be out of date.'
+/** Back to the app after a while: stale queries refetch. */
+const comeBack = async (page: import('@playwright/test').Page) => {
+  await page.clock.fastForward('00:31')
+  const refetch = page.waitForRequest((r) => r.url().endsWith('/api/groups/12/balances'))
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+  await refetch
+}
+
+for (const theme of ['light', 'dark'] as const)
+  test(`Settle says when it is checking balances, and when it could not (${theme})`, async ({ page }) => {
+    await page.clock.install()
+    const app = await openApp(page, { path: '/groups/12/settle', theme, api: api() })
+    await expect(statusLine(page)).toHaveText('')
+    expect((await statusLine(page).boundingBox())?.height ?? 0).toBe(0)
+    app.setApi('GET /api/groups/12/balances', apiError(500, 'internal'))
+    const release = await holdBalances(page)
+    await comeBack(page)
+    await expect(statusLine(page)).toHaveText(CHECKING)
+    expect(await a11yViolations(page)).toEqual([])
+    release()
+    await expect.poll(async () => {
+      await page.clock.runFor(1_000) // past the one retry
+      return statusLine(page).textContent()
+    }).toBe(OUT_OF_DATE)
+    await expect(page.getByRole('textbox', { name: 'Amount' })).toHaveValue('18.20')
+    await expect(main(page)).toBeEnabled()
+  })
+
+test('the amount hint is already there to announce, and takes no room while empty', async ({ page }) => {
+  await openApp(page, { path: '/groups/12/settle', api: api() })
+  const amount = page.getByRole('textbox', { name: 'Amount' })
+  await amount.fill('10')
+  const live = page.locator('main [aria-live="polite"]:not([role="status"])')
+  await expect(live).toHaveText('')
+  expect((await live.boundingBox())?.height ?? 0).toBe(0)
+  await expect(amount).not.toHaveAttribute('aria-describedby')
+  await amount.fill('1.234')
+  await expect(live).toHaveText('Use a number like 18.20.')
+  await expect(amount).toHaveAccessibleDescription('Use a number like 18.20.')
+})
+
+test('a refused payment gives focus back to the amount', async ({ page }) => {
+  await openApp(page, { path: '/groups/12/settle', api: api({ 'POST /api/groups/12/payments': apiError(400, 'validation', 'Could not save') }) })
+  let release = () => {}
+  const held = new Promise<void>((done) => (release = done))
+  await page.route('**/api/groups/12/payments', async (route) => {
+    if (route.request().method() === 'POST') await held
+    return route.fallback()
+  })
+  const amount = page.getByRole('textbox', { name: 'Amount' })
+  await amount.focus()
+  const lock = page.locator('fieldset[role="none"]')
+  await expect(lock).toHaveCSS('opacity', '1')
+  await main(page).dispatchEvent('click') // as Telegram's native button: focus stays in the field
+  await expect(amount).toBeDisabled()
+  await expect(lock).toHaveCSS('opacity', '0.6')
+  await expect(amount).not.toBeFocused()
+  release()
+  await expect(page.getByRole('alert')).toHaveText('Could not save')
+  await expect(amount).toBeFocused()
+  await expect(lock).toHaveCSS('opacity', '1')
+})
+
+test('Undo does not wait for a hung refetch, and Record waits for fresh balances', async ({ page }) => {
+  await page.clock.install()
+  const app = await openApp(page, { path: '/groups/12/settle', api: api() })
+  const posts = countPosts(page)
+  await expect(main(page)).toHaveText('Record S$18.20 payment')
+  app.setApi('GET /api/groups/12/balances', FLAT_SETTLED)
+  await main(page).click()
+  await expect(page.getByRole('heading', { name: 'Paid up, shiok!' })).toBeVisible()
+  app.setApi('GET /api/groups/12/balances', FLAT)
+  const release = await holdBalances(page)
+  const refetch = page.waitForRequest((r) => r.url().endsWith('/api/groups/12/balances'))
+  await page.getByTestId('secondary-button').click()
+  await refetch
+  await page.clock.fastForward(3_000)
+  await expect(page.getByRole('textbox', { name: 'Amount' })).toHaveValue('18.20')
+  await expect(main(page)).toBeDisabled()
+  await main(page).click({ force: true })
+  expect(posts).toHaveLength(1)
+  release()
+  await expect(main(page)).toHaveText('Record S$18.20 payment')
+  await expect(main(page)).toBeEnabled()
+})
+
+test('a later refetch keeps what the recorded screen last said', async ({ page }) => {
+  await page.clock.install()
+  const app = await openApp(page, { path: '/groups/12/settle', api: api() })
+  await expect(main(page)).toHaveText('Record S$18.20 payment')
+  app.setApi('GET /api/groups/12/balances', FLAT_SETTLED)
+  await main(page).click()
+  await expect(page.getByRole('heading', { name: 'Paid up, shiok!' })).toBeVisible()
+  // A failed refetch marks the query invalidated, as returning to the app does in Telegram.
+  app.setApi('GET /api/groups/12/balances', apiError(500, 'internal'))
+  let failed = 0
+  page.on('response', (r) => {
+    if (r.status() === 500) failed += 1
+  })
+  await comeBack(page)
+  await expect.poll(() => failed).toBe(1)
+  await page.clock.runFor(2_000)
+  await expect.poll(() => failed).toBe(2)
+  await page.waitForTimeout(200) // let a wrong re-render happen
+  await expect(page.getByRole('heading', { name: 'Paid up, shiok!' })).toBeVisible()
+  await expect(page.getByText('Flat 12-34 is all square for you now.')).toBeVisible()
+  app.setApi('GET /api/groups/12/balances', balances({ ...FLAT, debts: [debt(ASH, WEN, '5.00')] }))
+  await comeBack(page)
+  await expect(page.getByText('You still owe Wen S$5.00.')).toBeVisible()
+})
+
+test('a second payment does not show what was said after the first', async ({ page }) => {
+  await page.clock.install()
+  const app = await openApp(page, { path: '/groups/12/settle', api: api() })
+  await expect(main(page)).toHaveText('Record S$18.20 payment')
+  app.setApi('GET /api/groups/12/balances', FLAT_SETTLED)
+  await main(page).click()
+  await expect(page.getByRole('heading', { name: 'Paid up, shiok!' })).toBeVisible()
+  app.setApi('GET /api/groups/12/balances', FLAT)
+  await page.getByTestId('secondary-button').click()
+  await expect(main(page)).toHaveText('Record S$18.20 payment')
+  await expect(main(page)).toBeEnabled()
+  await holdBalances(page)
+  const refetch = page.waitForRequest((r) => r.url().endsWith('/api/groups/12/balances'))
+  await main(page).click()
+  await refetch
+  await page.clock.fastForward(3_000)
+  await expect(page.getByRole('heading', { name: 'Payment recorded' })).toBeVisible()
+  await expect(page.getByText(/still owe|all square|All settled/)).toHaveCount(0)
+})
+
+test('a debt seen 6 minutes ago is not prefilled from the cache', async ({ page }) => {
+  await page.clock.install()
+  const app = await openApp(page, {
+    path: '/groups/12/balances',
+    api: addExpenseApi({ 'GET /api/groups/12/balances': FLAT }),
+  })
+  await expect(main(page)).toHaveText('Record a payment')
+  await page.getByTestId('back-button').click()
+  await expect(page).toHaveURL(/\/groups\/12$/)
+  await page.clock.fastForward('06:00')
+
+  app.setApi('GET /api/groups/12/balances', FLAT_SETTLED) // Wen recorded it meanwhile
+  const release = await holdBalances(page)
+  await page.getByRole('link', { name: 'Settle up' }).click()
+  await expect(page).toHaveURL(/\/settle$/)
+  await expect(page.getByRole('textbox', { name: 'Amount' })).toHaveCount(0)
+  await expect(main(page)).toHaveCount(0)
+  release()
+  await expect(page.getByRole('textbox', { name: 'Amount' })).toHaveValue('')
+  await expect(main(page)).toBeDisabled()
+})
+
+test('a hung balances refetch does not keep a recorded payment locked, or claim what is still owed', async ({ page }) => {
+  await page.clock.install()
+  const app = await openApp(page, { path: '/groups/12/settle', api: api() })
+  await expect(main(page)).toHaveText('Record S$18.20 payment')
+  app.setApi('GET /api/groups/12/balances', FLAT_SETTLED)
+  const release = await holdBalances(page)
+  const refetch = page.waitForRequest((r) => r.url().endsWith('/api/groups/12/balances'))
+  await main(page).click()
+  await refetch
+  await page.clock.fastForward(3_000)
+  await expect(page.getByRole('heading', { name: 'Payment recorded' })).toBeVisible()
+  await expect(page.getByText('You paid Wen S$18.20.')).toBeVisible()
+  await expect(page.getByText(/still owe|all square|All settled/)).toHaveCount(0)
+  await expect(page.getByTestId('secondary-button')).toHaveText('Undo')
+  release() // the refetch carried on: the screen catches up
+  await expect(page.getByText('Flat 12-34 is all square for you now.')).toBeVisible()
+})
+
+/** Every POST sent from here on. */
+function countPosts(page: import('@playwright/test').Page) {
+  const sent: unknown[] = []
+  page.on('request', (r) => {
+    if (r.method() === 'POST') sent.push(r.postDataJSON())
+  })
+  return sent
+}
+
+test('reopening Settle while the refetch hangs cannot record the paid debt again', async ({ page }) => {
+  await page.clock.install()
+  const app = await openApp(page, { path: '/groups/12/settle', api: addExpenseApi(api()) })
+  const posts = countPosts(page)
+  await expect(main(page)).toHaveText('Record S$18.20 payment')
+  app.setApi('GET /api/groups/12/balances', FLAT_SETTLED)
+  const release = await holdBalances(page)
+  const refetch = page.waitForRequest((r) => r.url().endsWith('/api/groups/12/balances'))
+  await main(page).click()
+  await refetch
+  await page.clock.fastForward(3_000)
+  await main(page).click() // "Back to Flat 12-34"
+  await page.getByRole('link', { name: 'Settle up' }).click()
+  await expect(page.getByRole('textbox', { name: 'Amount' })).toHaveValue('18.20') // the cached debt
+  await expect(main(page)).toBeDisabled()
+  await main(page).click({ force: true })
+  expect(posts).toHaveLength(1)
+  release()
+  await expect(page.getByRole('textbox', { name: 'Amount' })).toHaveValue('')
+  await expect(main(page)).toBeDisabled()
+  expect(posts).toHaveLength(1)
+})
+
+test('a cached debt cannot be recorded until it is fetched again', async ({ page }) => {
+  await page.clock.install()
+  const app = await openApp(page, {
+    path: '/groups/12/balances',
+    api: addExpenseApi(api()),
+  })
+  const posts = countPosts(page)
+  await expect(main(page)).toHaveText('Record a payment')
+  await page.getByTestId('back-button').click()
+  await expect(page).toHaveURL(/\/groups\/12$/)
+  await page.clock.fastForward('01:00')
+
+  app.setApi('GET /api/groups/12/balances', balances({ ...FLAT, debts: [debt(ASH, WEN, '10.00')] }))
+  const release = await holdBalances(page)
+  await page.getByRole('link', { name: 'Settle up' }).click()
+  await expect(page.getByRole('textbox', { name: 'Amount' })).toHaveValue('18.20')
+  await expect(main(page)).toBeDisabled()
+  await main(page).click({ force: true })
+  expect(posts).toHaveLength(0)
+  release()
+  await expect(main(page)).toHaveText('Record S$10.00 payment')
+  await main(page).click()
+  await expect(page.getByTestId('secondary-button')).toHaveText('Undo')
+  expect(posts).toEqual([{ from_user_id: 1001, to_user_id: 1005, amount: '10.00', currency: 'SGD' }])
+})
+
+test('after an unconfirmed payment, Record works again once balances are refetched', async ({ page }) => {
+  await openApp(page, { path: '/groups/12/settle', api: api({ 'GET /api/groups/12/payments*': paymentPage([]) }) })
+  const posts = countPosts(page)
+  await expect(main(page)).toHaveText('Record S$18.20 payment')
+  let dropped = false
+  await page.route('**/api/groups/12/payments', (route) => {
+    if (route.request().method() !== 'POST' || dropped) return route.fallback()
+    dropped = true
+    return route.abort()
+  })
+  const release = await holdBalances(page)
+  await main(page).click()
+  await expect(page.getByRole('alert')).toHaveText('We couldn’t confirm that saved. Check the group before trying again.')
+  await expect(main(page)).toBeDisabled()
+  await expect(page.getByRole('textbox', { name: 'Amount' })).toBeEnabled() // only the button waits
+  release()
+  await expect(main(page)).toHaveText('Record S$18.20 payment')
+  await main(page).click()
+  await expect(page.getByTestId('secondary-button')).toHaveText('Undo')
+  expect(posts).toHaveLength(2)
+})
 
 for (const theme of ['light', 'dark'] as const) {
   test.describe(`Settle up (${theme})`, () => {
@@ -174,12 +543,16 @@ for (const theme of ['light', 'dark'] as const) {
       })
       await openApp(page, { path: '/groups/12/settle', theme, api: api() })
       const amount = page.getByRole('textbox', { name: 'Amount' })
-      for (const bad of ['1.234', '0', '2000000', 'abc', '18,50']) {
+      for (const bad of ['1.234', '0', '2000000000', 'abc', '18,50']) {
         await amount.fill(bad)
         await expect(main(page)).toBeDisabled()
         await main(page).click({ force: true })
       }
       await expect(page.getByText('Use a number like 18.20.')).toBeVisible()
+      await expect(amount).toHaveAttribute('aria-invalid', 'true')
+      await expect(amount).toHaveAccessibleDescription('Use a number like 18.20.')
+      await amount.fill('2000000000')
+      await expect(amount).toHaveAccessibleDescription('Max S$1,000,000,000.00 a bill')
       await amount.fill('1,234.5')
       await expect(main(page)).toHaveText('Record S$1,234.50 payment')
       expect(posts).toBe(0)

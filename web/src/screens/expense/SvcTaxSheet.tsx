@@ -2,7 +2,7 @@ import { useId, useState } from 'react'
 import { MoneyInput } from '../../components/MoneyInput'
 import { Sheet } from '../../components/Sheet'
 import { svcTaxParts } from '../../lib/billMath'
-import { currencySymbol, formatMoney, fromCents, unitCents } from '../../lib/money'
+import { currencySymbol, formatMoney, fromCents, MAX_CENTS, unitCents } from '../../lib/money'
 import { pctMilli, rateTyping, rateValid, taxWord, type Rates } from '../../lib/svcTax'
 import { amountIsValid } from './expenseFormState'
 import { toCents } from './splitMath'
@@ -18,7 +18,6 @@ type Props = {
 }
 
 const LINE = 'flex min-h-12 items-center gap-3 px-4'
-const MAX = 100_000_000
 
 /** Mounted only while open, so each opening starts from the form's amount and the remembered rates. */
 function Receipt({ currency, subtotal: initialSubtotal, rates: initialRates, onUse }: Omit<Props, 'open' | 'onOpenChange'>) {
@@ -28,10 +27,10 @@ function Receipt({ currency, subtotal: initialSubtotal, rates: initialRates, onU
   const noteId = useId()
   const money = (c: number) => formatMoney(fromCents(c), currency)
   const base = amountIsValid(subtotal, currency) ? toCents(subtotal)! : null
-  const subtotalBad = subtotal !== '' && base === null // over the limit; MoneyInput itself keeps unfinished sums out of subtotal
+  const subtotalBad = subtotal !== '' && base === null // e.g. "0"; over-limit text arrives as '' and MoneyInput says why itself
   const ratesOk = rateValid(rates.svc) && rateValid(rates.tax)
   const parts = base !== null && ratesOk ? svcTaxParts(base, pctMilli(rates.svc), pctMilli(rates.tax), unitCents(currency)) : null
-  const ok = parts !== null && parts.total > base! && parts.total <= MAX
+  const ok = parts !== null && parts.total > base! && parts.total <= MAX_CENTS
   const edit = (k: keyof Rates) => (e: { target: { value: string } }) => {
     const v = e.target.value.replace(',', '.')
     if (rateTyping(v)) setRates((r) => ({ ...r, [k]: v }))
@@ -94,7 +93,7 @@ function Receipt({ currency, subtotal: initialSubtotal, rates: initialRates, onU
         onClick={() => ok && onUse(subtotal, fromCents(parts.total), rates)}
         className="pressable hover-fill mt-3 h-14 w-full rounded-2xl bg-brand text-button text-on-brand outline-link focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-40"
       >
-        {ok ? `Use ${money(parts.total)}` : base === null ? 'Enter the subtotal' : !ratesOk ? 'Use' : parts && parts.total > MAX ? 'Total is over the limit' : 'Add a rate'}
+        {ok ? `Use ${money(parts.total)}` : base === null ? 'Enter the subtotal' : !ratesOk ? 'Use' : parts && parts.total > MAX_CENTS ? 'Total is over the limit' : 'Add a rate'}
       </button>
     </div>
   )

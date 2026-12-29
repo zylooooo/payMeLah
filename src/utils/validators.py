@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 MAX_NAME_LENGTH = 64
 MAX_GROUP_NAME_LENGTH = 255
 CURRENCY_CODE_LENGTH = 3
-MAX_EXPENSE_AMOUNT = Decimal("99999999.99")
+MAX_EXPENSE_AMOUNT = Decimal("1000000000")
 MIN_EXPENSE_AMOUNT = Decimal("0.01")
 MAX_DESCRIPTION_LENGTH = 500
 
@@ -127,7 +127,9 @@ def _plain_amount(amount_str: str) -> Optional[Decimal]:
     """Plain number ('$1,234.50'); None when it isn't one. Commas only as thousands groups, the
     Mini App's rule; '12,5' is asked about (comma_choice) before this runs."""
     s = amount_str.strip()
-    s = s.removeprefix("S$") if s.startswith("S$") else s.removeprefix("$")  # only a leading symbol: "1$2" isn't 12
+    s = (
+        s.removeprefix("S$") if s.startswith("S$") else s.removeprefix("$")
+    )  # only a leading symbol: "1$2" isn't 12
     s = s.strip()
     if "," in s:
         if not _THOUSANDS.fullmatch(s):
@@ -159,13 +161,14 @@ def validate_expense_amount(amount_str: str) -> Tuple[bool, Optional[str], Optio
     if not amount_str or not amount_str.strip():
         return False, "Amount cannot be empty.", None
 
-    choice = comma_choice(amount_str, bounded=False)  # the bot's cap is 99,999,999.99, not the app's 1M
+    # unbounded: an over-limit reading still gets the cap message below
+    choice = comma_choice(amount_str, bounded=False)
     if choice:
         return False, f"{COMMA_QUESTION} {choice[0]} or {choice[1]}?", None
 
     amount = _plain_amount(amount_str)
     if amount is None:
-        amount = evaluate(amount_str, bounded=False)  # MIN/MAX below give the bot's own messages and cap
+        amount = evaluate(amount_str, bounded=False)  # MIN/MAX below give the bot's own messages
         if amount is None:
             if is_expression(amount_str):
                 return False, CALC_ERROR, None

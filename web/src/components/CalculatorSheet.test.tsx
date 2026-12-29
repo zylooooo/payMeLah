@@ -60,8 +60,8 @@ describe('CalculatorSheet', () => {
     expect(screen.getByTestId('calc-expression')).toHaveTextContent('88+2')
   })
 
-  it('disables Use above the 1,000,000.00 limit', () => {
-    const { tap } = setup('1000000')
+  it('disables Use above the 1,000,000,000.00 limit', () => {
+    const { tap } = setup('1000000000')
     tap('+1')
     expect(screen.getByRole('button', { name: 'Use' })).toBeDisabled()
   })
@@ -110,7 +110,7 @@ describe('CalculatorSheet', () => {
     expect(screen.getByRole('button', { name: 'Use S$15.00' })).toBeEnabled()
     tap('+')
     fireEvent.click(screen.getByRole('button', { name: 'equals' }))
-    expect(screen.getByText('Finish the sum first (max 1,000,000.00)')).toBeInTheDocument()
+    expect(screen.getByText('Finish the sum first (max 1,000,000,000.00)')).toBeInTheDocument()
     tap('1')
     expect(screen.queryByText(/Finish the sum first/)).toBeNull()
   })

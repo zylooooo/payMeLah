@@ -35,7 +35,8 @@ def reject_nul(text: str) -> str:
 
 
 Money = Annotated[Decimal, PlainSerializer(lambda d: f"{d:.2f}", return_type=str, when_used="json")]
-AmountIn = Annotated[Decimal, Field(gt=0, le=Decimal("1000000"), decimal_places=2)]
+MAX_AMOUNT = Decimal("1000000000")  # largest bill or payment, inclusive, any currency
+AmountIn = Annotated[Decimal, Field(gt=0, le=MAX_AMOUNT, decimal_places=2)]
 CurrencyCode = Annotated[
     str,
     StringConstraints(strip_whitespace=True, to_upper=True, min_length=3, max_length=3),

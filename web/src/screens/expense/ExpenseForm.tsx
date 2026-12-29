@@ -1,9 +1,11 @@
 import { AltArrowDownIcon, AltArrowRightIcon, CalculatorIcon, CheckCircleIcon } from '@solar-icons/react/linear'
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { useLocation, useSearch } from 'wouter'
 import { Avatar } from '../../components/Avatar'
 import { CalculatorSheet } from '../../components/CalculatorSheet'
 import { Card } from '../../components/Card'
+import { InlineAlert } from '../../components/InlineAlert'
+import { LockedFieldset } from '../../components/LockedFieldset'
 import { MoneyInput } from '../../components/MoneyInput'
 import { CategoryIcon } from '../../components/CategoryIcon'
 import { CurrencyPicker } from '../../components/CurrencyPicker'
@@ -15,7 +17,7 @@ import { CATEGORY_LABELS, CATEGORY_ORDER } from '../../lib/categories'
 import { loadRates, ratesLabel, saveRates, taxWord, type Rates } from '../../lib/svcTax'
 import { formatMoney, unitCents } from '../../lib/money'
 import { shortDate } from '../../lib/time'
-import { useBackButton, useClosingConfirmation, useMainButton } from '../../lib/telegram'
+import { confirmPopup, useBackButton, useClosingConfirmation, useMainButton } from '../../lib/telegram'
 import { resolveItems } from './itemsMath'
 import { SPLIT_WORD, amountIsValid, localToday, splitPhrase, toExpenseIn, type ExpenseFormValues } from './expenseFormState'
 import { SplitEditor } from './SplitEditor'
@@ -37,6 +39,8 @@ type Props = {
   saving: boolean
   error: string | null
   onSave: (body: Schemas['ExpenseIn']) => void
+  /** Edit only: a save got no clear answer and none has succeeded since, so it may have gone through. */
+  maySaved?: boolean
   /** Add only: the one-time "Split by items" line. Editing a saved expense isn't the moment to discover a mode. */
   nudgeItems?: boolean
 }
@@ -62,8 +66,9 @@ const markItemsTried = () => {
 }
 
 /** Figma 03, with 04–07 as the `?step=split` sub-step of the same route (so state survives). */
-export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, members, meId, initial, saveLabel, saving, error, onSave, nudgeItems: nudgeAllowed = false }: Props) {
-  const [form, setForm] = useState(initial)
+export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, members, meId, initial, saveLabel, saving, error, onSave, maySaved, nudgeItems: nudgeAllowed = false }: Props) {
+  const [first] = useState(initial) // the parent builds a new `initial` on every render
+  const [form, setForm] = useState(first)
   const [sheet, setSheet] = useState<'currency' | 'payer' | 'calc' | 'svc' | null>(null)
   // the fill's subtotal (shown) and the amount before it (Undo restores that); cleared on any later edit
   const [fillFrom, setFillFrom] = useState<{ base: string; prev: string } | null>(null)
@@ -104,17 +109,47 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
     status = splitStatus(mode, form.amount, form.currency, split)
   }
   const nameOf = (id: number) => (id === meId ? 'you' : (members.find((m) => m.id === id)?.display_name ?? 'someone'))
-  const openSplit = () => navigate(`${basePath}?step=split`, { replace: true })
+  // Split opens at the top and leaving it returns here. Read scrollY before navigating: the shorter
+  // Split screen would already have clamped it. Null (no scrolling) until Split has been opened.
+  const formY = useRef<number | null>(null)
+  // While saving it stays shut, like Back: the Split step shows no error, so a failure would go unseen.
+  const openSplit = () => {
+    if (saving) return
+    formY.current = window.scrollY
+    navigate(`${basePath}?step=split`, { replace: true })
+  }
+  useLayoutEffect(() => {
+    if (formY.current !== null) window.scrollTo(0, splitStep ? 0 : formY.current)
+  }, [splitStep])
   const closeSheet = (open: boolean) => {
     if (!open) setSheet(null)
   }
 
-  useClosingConfirmation(JSON.stringify(form) !== JSON.stringify(initial))
-  useBackButton(splitStep ? basePath : parentPath)
-  // The calculator and service sheets own the screen while open: no Save button to mis-tap under them
-  // (Telegram's native Save sits outside the WebView, so the sheet can't cover it).
+  const changed = JSON.stringify(form) !== JSON.stringify(first)
+  useClosingConfirmation(changed)
+  const editing = basePath.endsWith('/edit')
+  const mayDiscard = () =>
+    confirmPopup({
+      ...(maySaved
+        ? {
+            title: 'Leave this expense?',
+            message: 'Your last save may have gone through. Check the expense after you leave.',
+            confirm: 'Leave',
+          }
+        : {
+            title: editing ? 'Discard your changes?' : 'Discard this expense?',
+            message: editing ? 'This expense will stay as it was.' : 'What you’ve typed will be lost.',
+            confirm: 'Discard',
+          }),
+      destructive: true,
+    })
+  // While saving, Back stays: the request is already sent, and leaving would lose the draft if it fails.
+  const mayLeave = saving ? async () => false : changed || maySaved ? mayDiscard : undefined
+  useBackButton(splitStep ? basePath : parentPath, splitStep ? undefined : mayLeave)
+  // A sheet owns the screen while open: no Save button to mis-tap under it (Telegram's native Save
+  // sits outside the WebView, so the sheet can't cover it). It also keeps sheet edits out of a running save.
   useMainButton(
-    sheet === 'calc' || sheet === 'svc'
+    sheet !== null
       ? null
       : splitStep
       ? pendingName
@@ -169,6 +204,8 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
         <p className="text-footnote text-hint">{groupName}</p>
       </header>
 
+      {/* The body was read at the tap: an edit made while it saves would be lost without a word. */}
+      <LockedFieldset locked={saving}>
       <div className="flex flex-col items-center gap-1 py-6">
         <div className="mb-5 flex max-w-full min-w-0 items-center gap-2">
           <button
@@ -188,7 +225,7 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
               currency={form.currency}
               onChange={(amount) => set({ amount })}
               autoWidth
-              className="bg-transparent font-display text-[44px] leading-none font-extrabold tabular-nums outline-none placeholder:text-hint"
+              className="bg-transparent font-display leading-none font-extrabold tabular-nums outline-none placeholder:text-hint"
             />
           </div>
           <button
@@ -302,6 +339,7 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
           <button
             type="button"
             onClick={() => {
+              if (saving) return
               set({ splitType: 'items' })
               openSplit()
             }}
@@ -311,7 +349,8 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
           </button>
         </p>
       )}
-      {error && <p role="alert" className="mt-3 px-1 text-callout text-destructive">{error}</p>}
+      {error && <InlineAlert className="mt-3">{error}</InlineAlert>}
+      </LockedFieldset>
 
       <CalculatorSheet
         open={sheet === 'calc'}

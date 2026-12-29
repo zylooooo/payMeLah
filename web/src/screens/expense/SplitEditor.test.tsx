@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import type { Schemas } from '../../lib/api'
@@ -198,4 +198,32 @@ test('items: a big gap warns', async () => {
   await user.click(screen.getByRole('button', { name: 'All' }))
   expect(screen.getByText('+41.5%')).toBeInTheDocument()
   expect(screen.getByText('Big gap — missed an item?')).toBeInTheDocument()
+})
+
+test('percent: the input over 100 is described by the status bar, the others are not', async () => {
+  const user = userEvent.setup()
+  render(<Harness start="percentage" />)
+  const you = screen.getByLabelText('Percent for You')
+  await user.type(you, '120')
+  expect(you).toHaveAttribute('aria-invalid', 'true')
+  expect(you).toHaveAccessibleDescription(status().textContent!)
+  expect(screen.getByLabelText('Percent for Mei Ling')).not.toHaveAttribute('aria-describedby')
+  await user.clear(you)
+  expect(you).not.toHaveAttribute('aria-describedby')
+})
+
+test('exact: an unreadable field is described by the status bar, on top of its own message', async () => {
+  const result = { ...resolveSplit('exact', '84.00', IDS, {}), issue: 'invalid' as const, invalidId: 1001 }
+  render(
+    <SplitEditor
+      amount="84.00" currency="SGD" members={MEMBERS} meId={1001} type="exact" values={{}} items={[]}
+      result={result} status={splitStatus('exact', '84.00', 'SGD', result)}
+      onTypeChange={() => {}} onValuesChange={() => {}} onItemsChange={() => {}} onAmountChange={() => {}}
+    />,
+  )
+  const you = screen.getByLabelText('Amount for You')
+  expect(you).toHaveAccessibleDescription('One of these doesn’t look right')
+  expect(screen.getByLabelText('Amount for Mei Ling')).not.toHaveAttribute('aria-describedby')
+  fireEvent.change(you, { target: { value: '1000000001' } }) // one change: `values` is fixed here
+  expect(you).toHaveAccessibleDescription('Max S$1,000,000,000.00 a bill One of these doesn’t look right')
 })

@@ -1,7 +1,8 @@
 import { expect, openApp, test } from '../support/test'
 import { compareShot, expectToneColours, mangoOnWhite } from '../support/theme'
 import {
-  ASH, JUN, TONE_RGB, apiError, expenseDetail, expenseItem, expensePage, groupDetail, homeApi, me, paymentPage,
+  ASH, BALI_MEMBERS, JUN, TONE_RGB, apiError, currenciesOut, expenseDetail, expenseItem, expensePage, groupDetail, homeApi, me,
+  paymentPage,
 } from '../support/fixtures'
 
 const NOW = new Date('2026-09-26T10:00:00+08:00') // Saturday
@@ -227,3 +228,159 @@ for (const theme of ['light', 'dark'] as const) {
     })
   })
 }
+
+const MANY = expensePage(
+  Array.from({ length: 20 }, (_, i) => expenseItem({ id: i + 1, description: `Item ${i + 1}`, category: 'transport' })),
+)
+const TRANSPORT = 'GET /api/groups/12/expenses?category=transport*'
+const scrollY = (page: import('@playwright/test').Page) => page.evaluate(() => Math.round(window.scrollY))
+/** Scrolls and proves the page really moved, so the assertions after it mean something. */
+async function scrollTo(page: import('@playwright/test').Page, y: number) {
+  await page.evaluate((top) => window.scrollTo(0, top), y)
+  await expect.poll(() => scrollY(page)).toBe(y)
+}
+// dispatchEvent: a real click would scroll the row or chip into view first
+const tap = (l: import('@playwright/test').Locator) => l.dispatchEvent('click')
+
+test.describe('Group home: coming back', () => {
+  const longApi = (o: Record<string, unknown> = {}) =>
+    api({
+      'GET /api/groups/12/expenses': MANY,
+      [TRANSPORT]: MANY,
+      'GET /api/expenses/1': expenseDetail({ id: 1 }),
+      ...o,
+    })
+
+  for (const motion of ['no-preference', 'reduce'] as const) {
+    test(`Back from an expense restores the scroll position and the filter (motion: ${motion})`, async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: motion })
+      await openApp(page, { path: '/groups/12', api: longApi() })
+      await tap(page.getByRole('button', { name: 'Transport' }))
+      await expect(page).toHaveURL(/\/groups\/12\?category=transport$/)
+      await expect(row(page, 'Item 20')).toBeVisible()
+      await scrollTo(page, 400)
+
+      await tap(row(page, 'Item 1').first())
+      await expect(page.getByRole('heading', { name: 'Villa (3 nights)' })).toBeVisible()
+      await page.getByTestId('back-button').click()
+
+      await expect(page).toHaveURL(/\/groups\/12\?category=transport$/)
+      await expect(page.getByRole('button', { name: 'Transport' })).toHaveAttribute('aria-pressed', 'true')
+      await expect.poll(() => scrollY(page)).toBe(400)
+    })
+
+    test(`going forward opens at the top (motion: ${motion})`, async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: motion })
+      await page.setViewportSize({ width: 390, height: 400 }) // the expense screen must be able to scroll too
+      await openApp(page, { path: '/groups/12', api: longApi() })
+      await expect(row(page, 'Item 20')).toBeVisible()
+      await scrollTo(page, 400)
+
+      await tap(row(page, 'Item 1').first())
+
+      await expect(page.getByRole('heading', { name: 'Villa (3 nights)' })).toBeVisible()
+      expect(await page.evaluate(() => document.documentElement.scrollHeight > window.innerHeight + 50)).toBe(true)
+      await expect.poll(() => scrollY(page)).toBe(0)
+    })
+  }
+
+  test('choosing a filter keeps the scroll position while the list loads', async ({ page }) => {
+    await openApp(page, { path: '/groups/12', api: longApi() })
+    await expect(row(page, 'Item 20')).toBeVisible()
+    await scrollTo(page, 150)
+    let release = () => {}
+    const held = new Promise<void>((r) => (release = r))
+    await page.route('**/api/groups/12/expenses?category=transport*', async (r) => {
+      await held
+      await r.fallback()
+    })
+
+    await tap(page.getByRole('button', { name: 'Transport' }))
+
+    await expect(page.getByRole('status', { name: 'Loading' })).toBeVisible()
+    expect(await scrollY(page)).toBe(150)
+    release()
+    await expect(row(page, 'Item 20')).toBeVisible()
+    expect(await scrollY(page)).toBe(150)
+  })
+
+  test('Payments is kept in the URL too, and All removes it', async ({ page }) => {
+    await openApp(page, { path: '/groups/12', api: api() })
+    await page.getByRole('button', { name: 'Payments' }).click()
+    await expect(page).toHaveURL(/\/groups\/12\?category=payment$/)
+
+    await page.reload()
+    await expect(page.getByRole('button', { name: 'Payments' })).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByText('No payments yet.')).toBeVisible()
+
+    await page.getByRole('button', { name: 'All', exact: true }).click()
+    await expect(page).toHaveURL(/\/groups\/12$/)
+  })
+
+  test('saving after Split then Back opens the group at the top', async ({ page }) => {
+    await openApp(page, {
+      path: '/groups/12',
+      api: longApi({
+        'GET /api/groups/12/members': BALI_MEMBERS,
+        'GET /api/currencies': currenciesOut(),
+        'POST /api/groups/12/expenses': { status: 201, body: { id: 99, group_id: 12 } },
+      }),
+    })
+    await expect(row(page, 'Item 20')).toBeVisible()
+    await scrollTo(page, 400)
+    await page.getByTestId('main-button').click()
+    await page.getByLabel('Amount').fill('84.00')
+    await page.getByRole('button', { name: 'Split equally, change' }).click()
+    await expect(page).toHaveURL(/\?step=split$/)
+    await page.getByTestId('back-button').click()
+    await expect(page).toHaveURL(/\/expenses\/new$/)
+    await scrollTo(page, 150)
+
+    await page.getByTestId('main-button').click()
+
+    await expect(page).toHaveURL(/\/groups\/12$/)
+    await expect(row(page, 'Item 20')).toBeVisible()
+    await expect.poll(() => scrollY(page)).toBe(0)
+  })
+
+  test('Back to a list that has since shrunk lands as far down as it goes', async ({ page }) => {
+    await page.clock.install()
+    const app = await openApp(page, { path: '/groups/12', api: longApi() })
+    await expect(row(page, 'Item 20')).toBeVisible()
+    await scrollTo(page, 900)
+    await tap(row(page, 'Item 1').first())
+    await expect(page.getByRole('heading', { name: 'Villa (3 nights)' })).toBeVisible()
+
+    app.setApi('GET /api/groups/12/expenses', expensePage(MANY.items.slice(0, 8)))
+    await page.clock.fastForward('00:31') // stale: the cached list shows, then the shorter one replaces it
+    await page.getByTestId('back-button').click()
+
+    await expect(row(page, 'Item 8')).toBeVisible()
+    await expect(row(page, 'Item 9')).toHaveCount(0)
+    const max = () => page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)
+    expect(await max()).toBeLessThan(900)
+    await expect.poll(async () => (await max()) - (await scrollY(page))).toBeLessThanOrEqual(1)
+  })
+
+  /** Leaves the list at 400, waits on the expense screen for `away`, then goes Back. */
+  async function backAfter(page: import('@playwright/test').Page, away: string) {
+    await page.clock.install()
+    await openApp(page, { path: '/groups/12', api: longApi() })
+    await expect(row(page, 'Item 20')).toBeVisible()
+    await scrollTo(page, 400)
+    await tap(row(page, 'Item 1').first())
+    await expect(page.getByRole('heading', { name: 'Villa (3 nights)' })).toBeVisible()
+    await page.clock.fastForward(away)
+    await page.getByTestId('back-button').click()
+    await expect(row(page, 'Item 20')).toBeVisible()
+  }
+
+  test('Back after 6 minutes still lands where I was', async ({ page }) => {
+    await backAfter(page, '06:00')
+    await expect.poll(() => scrollY(page)).toBe(400)
+  })
+
+  test('Back after the cache is gone (over an hour) still loads', async ({ page }) => {
+    await backAfter(page, '01:01:00')
+  })
+})
