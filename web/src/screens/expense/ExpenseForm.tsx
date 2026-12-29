@@ -280,7 +280,7 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
           {CATEGORY_ORDER.map((c) => (
             <label
               key={c}
-              className="hover-fill relative flex min-h-[68px] min-w-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl bg-section px-0.5 py-2 text-center text-footnote leading-tight font-medium tracking-[-0.01em] max-[359px]:text-caption ring-inset transition-[box-shadow,background-color] duration-150 ease-out active:scale-[0.97] has-checked:bg-brand-tint has-checked:text-brand-text has-checked:ring-2 has-checked:ring-brand has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-link"
+              className="hover-fill relative flex min-h-[68px] min-w-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl bg-section px-0.5 py-2 text-center text-footnote leading-tight font-medium tracking-[-0.01em] max-[359px]:text-caption ring-inset transition-[box-shadow,background-color] duration-150 ease-out active:scale-[0.97] has-checked:bg-brand-tint has-checked:text-brand-text has-checked:ring-2 has-checked:ring-brand has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus"
             >
               <input type="radio" name="category" className="sr-only" checked={form.category === c} onChange={() => set({ category: c })} />
               <CategoryIcon category={c} />
@@ -316,7 +316,7 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
           <AltArrowRightIcon size={18} aria-hidden className="text-hint" />
         </button>
         {/* The native date input sits invisibly over the row, so tapping anywhere opens the OS date sheet. */}
-        <div className={`${ROW} relative has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-link`}>
+        <div className={`${ROW} relative has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-focus`}>
           <span className="flex-1">Date</span>{' '}
           <span className="text-subtitle">{shown}</span>
           <AltArrowRightIcon size={18} aria-hidden className="text-hint" />

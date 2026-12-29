@@ -31,6 +31,8 @@
   --pml-danger-tint: #fdecec;
   --pml-scrim: #00000066;
   --pml-shimmer: #ffffffa6;
+  --pml-focus: #1b6aa8;
+  --pml-thumb: #ffffff; /* the picked segment in a segmented control */
   /* Row wash: 4% keeps owed green, owe red and brand-text above 4.5:1 while hovered. */
   --pml-wash-hover: 4%;
   --pml-wash-press: 8%;
@@ -45,8 +47,11 @@
   --pml-danger-tint: #3d2326; /* no dark frame for 08/10 in Figma; confirm in Plan 6's dark audit */
   --pml-scrim: #00000099;
   --pml-shimmer: #ffffff12;
-  --pml-wash-hover: 7%;
-  --pml-wash-press: 12%;
+  --pml-focus: #62bcf9;
+  --pml-thumb: #636366;
+  /* grey hint on a washed card stops reaching 4.5:1 above 3.9% */
+  --pml-wash-hover: 2%;
+  --pml-wash-press: 3.5%;
 }
 [data-theme=dark] { color-scheme: dark; } /* native date picker, scrollbars */
 
@@ -97,6 +102,8 @@
   --color-destructive: var(--tg-theme-destructive-text-color, #c62828);
   --color-danger-tint: var(--pml-danger-tint);
   --color-scrim: var(--pml-scrim);
+  --color-focus: var(--pml-focus);
+  --color-thumb: var(--pml-thumb);
 }
 
 @theme {
@@ -125,6 +132,10 @@ body {
 /* Browser surfaces in the brand: selection and caret. */
 ::selection { background-color: color-mix(in srgb, var(--pml-brand) 40%, transparent); }
 input, textarea { caret-color: var(--pml-brand-text); }
+/* Keyboard focus in our blue, not the browser's. A base rule, so outline-none and offset utilities still win. */
+@layer base {
+  :focus-visible { outline: 2px solid var(--pml-focus); }
+}
 
 /* ---- Motion (lib/motion.ts). One ease family: expo-out arrivals, quicker exits. ---- */
 @theme {
@@ -189,6 +200,7 @@ input, textarea { caret-color: var(--pml-brand-text); }
     &:hover { background-color: color-mix(in srgb, var(--color-text) var(--pml-wash-hover), transparent); }
   }
   &:active { background-color: color-mix(in srgb, var(--color-text) var(--pml-wash-press), transparent); }
+  &:focus-visible { outline-offset: -2px; } /* rows sit flush in cards, which would clip a ring outside them */
 }
 
 @utility hover-fill {

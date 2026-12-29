@@ -131,7 +131,7 @@ export function MoneyInput({ value, currency, onChange, className, style, placeh
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => pick(c)}
-                  className="min-h-6 rounded-md bg-sunken px-2 font-semibold text-brand-text"
+                  className="min-h-6 rounded-md bg-brand-tint px-2 font-semibold text-brand-text"
                 >
                   {formatMoney(fromCents(c), currency)}
                 </button>

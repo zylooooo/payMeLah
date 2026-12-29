@@ -179,7 +179,7 @@ function GroupHomeLoaded({ g, meId }: { g: Group; meId: number }) {
               type="button"
               disabled={list.isFetchingNextPage}
               onClick={() => void list.fetchNextPage()}
-              className="hover-row pressable mx-auto mt-4 block h-11 rounded-full bg-section px-5 text-callout text-link disabled:opacity-50"
+              className="hover-fill pressable mx-auto mt-4 block h-11 rounded-full bg-section px-5 text-callout text-link disabled:opacity-50"
             >
               Show older
             </button>
@@ -291,7 +291,7 @@ function CategoryChips({
       ref={row}
       role="group"
       aria-label="Filter by category"
-      className="-mx-4 mt-4 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      className="-mx-4 mt-3 -mb-1 flex gap-2 overflow-x-auto px-4 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
       <button type="button" aria-pressed={!value} className={chip(!value)} onClick={() => onChange(undefined)}>
         All

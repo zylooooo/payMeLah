@@ -59,7 +59,7 @@ export function DeleteExpenseDialog({ open, onOpenChange, expense }: Props) {
             )}
           </div>
           <div className="grid grid-cols-2 border-t border-separator">
-            <AlertDialog.Close disabled={del.isPending} className="py-3 text-body text-link disabled:opacity-50">
+            <AlertDialog.Close disabled={del.isPending} className="py-3 text-body text-link focus-visible:-outline-offset-2 disabled:opacity-50">
               Cancel
             </AlertDialog.Close>
             <button

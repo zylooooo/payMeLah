@@ -38,7 +38,7 @@ function Receipt({ currency, subtotal: initialSubtotal, rates: initialRates, onU
   const rateLine = (k: keyof Rates, label: string, cents: number | undefined) => (
     <label className={LINE}>
       <span className="flex-1 text-body">{label}</span>
-      <span className={`inline-flex min-h-9 items-center gap-0.5 rounded-lg bg-sunken px-2.5 focus-within:ring-2 ${rateValid(rates[k]) ? 'focus-within:ring-brand' : 'ring-2 ring-owe'}`}>
+      <span className={`inline-flex min-h-9 items-center gap-0.5 rounded-lg bg-sunken px-2.5 focus-within:ring-2 ${rateValid(rates[k]) ? 'focus-within:ring-focus' : 'ring-2 ring-owe'}`}>
         <input
           aria-label={`${label} %`}
           aria-invalid={!rateValid(rates[k])}
@@ -61,7 +61,7 @@ function Receipt({ currency, subtotal: initialSubtotal, rates: initialRates, onU
         <label className={LINE}>
           <span className="flex-1 text-body">Subtotal</span>
           {/* the preview line wraps under the field: it carries "¥333 or ¥334?" and "Did you mean…" choices */}
-          <span className={`inline-flex max-w-[65%] flex-wrap items-center justify-end gap-x-1 rounded-lg bg-sunken px-2.5 py-1 focus-within:ring-2 ${subtotalBad ? 'ring-2 ring-owe' : 'focus-within:ring-brand'}`}>
+          <span className={`inline-flex max-w-[65%] flex-wrap items-center justify-end gap-x-1 rounded-lg bg-sunken px-2.5 py-1 focus-within:ring-2 ${subtotalBad ? 'ring-2 ring-owe' : 'focus-within:ring-focus'}`}>
             <span aria-hidden className="text-callout text-subtitle">{currencySymbol(currency)}</span>
             <MoneyInput
               aria-label="Subtotal before service & tax"
@@ -91,7 +91,7 @@ function Receipt({ currency, subtotal: initialSubtotal, rates: initialRates, onU
         type="button"
         disabled={!ok}
         onClick={() => ok && onUse(subtotal, fromCents(parts.total), rates)}
-        className="pressable hover-fill mt-3 h-14 w-full rounded-2xl bg-brand text-button text-on-brand outline-link focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-40"
+        className="pressable hover-fill mt-3 h-14 w-full rounded-2xl bg-brand text-button text-on-brand outline-focus focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-40"
       >
         {ok ? `Use ${money(parts.total)}` : base === null ? 'Enter the subtotal' : !ratesOk ? 'Use' : parts && parts.total > MAX_CENTS ? 'Total is over the limit' : 'Add a rate'}
       </button>

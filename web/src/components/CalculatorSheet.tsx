@@ -32,7 +32,7 @@ const KIND = {
   op: 'bg-brand-tint font-display text-[24px] font-semibold text-brand-text',
   fn: 'bg-sunken font-display text-[24px] font-semibold',
 }
-const KEY = 'pressable hover-fill flex h-14 items-center justify-center rounded-2xl outline-link focus-visible:outline-2 focus-visible:outline-offset-2 motion-reduce:active:scale-100'
+const KEY = 'pressable hover-fill flex h-14 items-center justify-center rounded-2xl outline-focus focus-visible:outline-2 focus-visible:outline-offset-2 motion-reduce:active:scale-100'
 // A mouse click must not leave focus on a key: Chromium then treats it as :focus-visible and Enter re-presses it
 // ("7", then "+3" typed, Enter → "7+37"). Tab still focuses keys for keyboard users.
 const keepFocus = (e: { preventDefault: () => void }) => {
@@ -158,7 +158,7 @@ function Keypad({ currency, initial, onUse }: Omit<Props, 'open' | 'onOpenChange
         type="button"
         disabled={!ok}
         onClick={() => ok && onUse(fromCents(cents))}
-        className="pressable hover-fill mt-3 h-14 w-full rounded-2xl bg-brand text-button text-on-brand outline-link focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-40"
+        className="pressable hover-fill mt-3 h-14 w-full rounded-2xl bg-brand text-button text-on-brand outline-focus focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-40"
       >
         {ok ? `Use ${formatMoney(fromCents(cents), currency)}` : 'Use'}
       </button>

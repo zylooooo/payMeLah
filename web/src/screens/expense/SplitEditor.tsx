@@ -26,7 +26,7 @@ const TABS: { type: SplitMode; label: ReactNode; hint: string }[] = [
   { type: 'items', label: 'Items', hint: 'Tap who shared each item. Tax, service and discounts are spread for you.' },
 ]
 
-const FIELD = 'flex items-center gap-1 rounded-lg bg-sunken px-3 py-2 focus-within:ring-2 focus-within:ring-brand'
+const FIELD = 'flex items-center gap-1 rounded-lg bg-sunken px-3 py-2 focus-within:ring-2'
 const INPUT = 'w-full bg-transparent text-right font-display text-amount-m tabular-nums outline-none placeholder:text-hint'
 const LINK = 'min-h-11 rounded-lg px-4 underline-offset-2 hover:underline font-display text-callout text-brand-text'
 const PILL = 'hover-fill pressable min-h-11 rounded-full bg-brand-tint px-4 font-display text-callout font-semibold text-brand-text'
@@ -94,7 +94,7 @@ export function SplitEditor({ amount, currency, members, meId, type, values, res
   const trailing = (m: Member) => {
     const share = result.shares.get(m.id)
     const invalid = result.invalidId === m.id
-    const field = `${FIELD}${invalid ? ' ring-2 ring-owe' : ''}`
+    const field = `${FIELD} ${invalid ? 'ring-2 ring-owe' : 'focus-within:ring-focus'}`
     if (type === 'equal') {
       return share === undefined
         ? <span className="text-footnote text-hint">not in this one</span>
@@ -143,7 +143,7 @@ export function SplitEditor({ amount, currency, members, meId, type, values, res
         {TABS.map((t) => (
           <label
             key={t.type}
-            className="grid min-h-11 cursor-pointer place-items-center rounded-lg text-center text-callout max-[359px]:text-footnote text-subtitle transition-colors hover:text-text has-checked:bg-section has-checked:text-text has-checked:shadow-sm has-focus-visible:ring-2 has-focus-visible:ring-brand"
+            className="grid min-h-11 cursor-pointer place-items-center rounded-lg text-center text-callout max-[359px]:text-footnote text-subtitle transition-colors hover:text-text has-checked:bg-thumb has-checked:text-text dark:has-checked:text-white has-checked:shadow-sm has-focus-visible:ring-2 has-focus-visible:ring-focus"
           >
             <input type="radio" name="split-type" className="sr-only" checked={t.type === type} onChange={() => onTypeChange(t.type)} />
             {t.label}
@@ -207,7 +207,7 @@ export function SplitEditor({ amount, currency, members, meId, type, values, res
         id={statusId}
         role="status"
         aria-atomic="true"
-        className={`sticky bottom-0 -mx-4 flex items-center gap-2 px-4 py-3 text-callout ${status.tone === 'ok' ? 'bg-section text-owed dark:bg-owed/10' : 'bg-section text-owe dark:bg-owe/10'}`}
+        className={`sticky bottom-0 -mx-4 flex items-center gap-2 px-4 py-3 text-callout bg-section ${status.tone === 'ok' ? 'text-owed' : 'text-owe'}`}
       >
         {status.tone === 'ok' ? <CheckCircleIcon size={20} aria-hidden /> : <DangerTriangleIcon size={20} aria-hidden />}
         <span className="flex-1">{status.text}</span>

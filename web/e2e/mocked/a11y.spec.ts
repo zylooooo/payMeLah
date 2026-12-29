@@ -1,5 +1,6 @@
+import type { Page } from '@playwright/test'
 import { a11yViolations, smallTargets } from '../support/a11y'
-import { balances, me } from '../support/fixtures'
+import { BALI_MEMBERS, MEI, addExpenseApi, balances, expenseDetail, expenseItem, expensePage, groupDetail, homeApi, me, memberOut, paymentPage } from '../support/fixtures'
 import { expect, openApp, test } from '../support/test'
 
 test('a11yViolations flags an unnamed icon button', async ({ page }) => {
@@ -72,3 +73,163 @@ test('profile focus order follows the visual order, with a visible ring', async 
   await expect(next[0]).toBeFocused()
   expect(await next[0].evaluate((e) => getComputedStyle(e).outlineStyle)).not.toBe('none')
 })
+
+// Forced dark puts our own colours on screen, so axe judges them. The snow canvas would hide page text from axe.
+async function forceDark(page: Page) {
+  await page.addInitScript(() => localStorage.setItem('pml-appearance', 'dark'))
+  await page.route('**/src/lib/features.ts*', (r) => r.fulfill({ contentType: 'text/javascript', body: 'export const SNOW_ENABLED = false' }))
+}
+
+/** A custom Telegram theme's text colour. Waits out the fade: mid-way, a label still reads as white. */
+async function customTextColour(page: Page) {
+  await page.evaluate(async () => {
+    document.documentElement.style.setProperty('--tg-theme-text-color', '#93a1a1')
+    await new Promise(requestAnimationFrame)
+    await Promise.allSettled(document.getAnimations().filter((a) => a instanceof CSSTransition).map((a) => a.finished))
+  })
+}
+
+async function openSplit(page: Page, theme: 'light' | 'dark') {
+  await openApp(page, { path: '/groups/12/expenses/new', theme, api: addExpenseApi() })
+  await page.getByLabel('Amount').fill('84.00')
+  await page.getByRole('button', { name: 'Split equally, change' }).click()
+}
+
+test('dark segmented controls mark the selection with a visible thumb', async ({ page }) => {
+  await openApp(page, { path: '/profile', theme: 'dark', api: { 'GET /api/me': me() } })
+  const thumb = page.getByRole('radiogroup').locator('span[aria-hidden]')
+  await expect(thumb).toHaveCSS('background-color', 'rgb(99, 99, 102)')
+  // the thumb is ours, so its label can't be left to a custom Telegram theme's text colour
+  await customTextColour(page)
+  await expect(page.getByRole('radio', { checked: true })).toHaveCSS('color', 'rgb(255, 255, 255)')
+})
+
+test('dark split tabs mark the selection, and the status bar is opaque', async ({ page }) => {
+  await openSplit(page, 'dark')
+  const tab = page.locator('label', { has: page.getByRole('radio', { name: 'Equal' }) })
+  await expect(tab).toHaveCSS('background-color', 'rgb(99, 99, 102)')
+  await customTextColour(page)
+  await expect(tab).toHaveCSS('color', 'rgb(255, 255, 255)')
+  // the bar sticks over the rows, so anything see-through prints them behind its text
+  const bar = page.getByRole('status').filter({ hasText: /\S/ })
+  await expect(bar).toHaveCSS('background-color', 'rgb(42, 42, 42)')
+  await page.getByRole('button', { name: 'Clear' }).click() // the owe tone, too
+  await expect(bar).toContainText('Nobody')
+  await expect(bar).toHaveCSS('background-color', 'rgb(42, 42, 42)')
+})
+
+test('keyboard focus on a list row draws our focus ring', async ({ page }) => {
+  await openApp(page, { path: '/', api: homeApi() })
+  const row = page.getByTestId('group-card').first()
+  await row.focus()
+  await expect(row).toHaveCSS('outline-color', 'rgb(27, 106, 168)')
+  await expect(row).toHaveCSS('outline-style', 'solid')
+  await expect(row).toHaveCSS('outline-offset', '-2px') // inside the card, which would clip it
+})
+
+test('the category filter leaves room for its chips’ focus ring', async ({ page }) => {
+  await openApp(page, {
+    path: '/groups/12',
+    api: {
+      'GET /api/me': me(),
+      'GET /api/groups/12': groupDetail(),
+      'GET /api/groups/12/members': BALI_MEMBERS,
+      'GET /api/groups/12/expenses*': expensePage([expenseItem({ id: 1 })]),
+      'GET /api/groups/12/payments*': paymentPage([]),
+    },
+  })
+  // a sideways scroller clips top and bottom too
+  const row = page.getByRole('group', { name: 'Filter by category' })
+  const chip = row.getByRole('button', { name: 'All' })
+  await chip.focus()
+  const outer = (await row.boundingBox())!
+  const inner = (await chip.boundingBox())!
+  expect(inner.y - outer.y).toBeGreaterThanOrEqual(2)
+  expect(outer.y + outer.height - (inner.y + inner.height)).toBeGreaterThanOrEqual(2)
+})
+
+test('a focused Exact amount field draws our focus ring', async ({ page }) => {
+  await openSplit(page, 'light')
+  await page.getByRole('radio', { name: 'Exact' }).check({ force: true }) // sr-only radio inside its label chip
+  const input = page.getByLabel('Amount for You')
+  await input.focus()
+  await expect(input.locator('..')).toHaveCSS('box-shadow', /rgb\(27, 106, 168\) 0px 0px 0px 2px/)
+  await expect(input).toHaveCSS('outline-style', 'none') // the field's ring is the only one
+})
+
+test('an invalid split field keeps its red ring while focused', async ({ page }) => {
+  await openSplit(page, 'light')
+  await page.getByRole('radio', { name: 'Percent' }).check({ force: true })
+  const input = page.getByLabel('Percent for You')
+  await input.fill('150')
+  await expect(input).toBeFocused()
+  await expect(input.locator('..')).toHaveCSS('box-shadow', /rgb\(200, 56, 90\) 0px 0px 0px 2px/)
+})
+
+test('the delete dialog keeps Cancel’s focus ring inside its card', async ({ page }) => {
+  await openApp(page, { path: '/expenses/7', api: { 'GET /api/me': me(), 'GET /api/expenses/7': expenseDetail() } })
+  await page.getByRole('button', { name: 'Delete' }).focus()
+  await page.keyboard.press('Enter')
+  const cancel = page.getByRole('button', { name: 'Cancel' })
+  await expect(cancel).toBeFocused()
+  await expect(cancel).toHaveCSS('outline-offset', '-2px')
+})
+
+test('dark Show older keeps its pill while pressed', async ({ page }) => {
+  await openApp(page, {
+    path: '/groups/12',
+    theme: 'dark',
+    api: {
+      'GET /api/me': me(),
+      'GET /api/groups/12': groupDetail(),
+      'GET /api/groups/12/members': BALI_MEMBERS,
+      'GET /api/groups/12/expenses*': expensePage([expenseItem({ id: 1 })], 2),
+      'GET /api/groups/12/payments*': paymentPage([]),
+    },
+  })
+  const older = page.getByRole('button', { name: 'Show older' })
+  await older.hover()
+  await page.mouse.down()
+  await page.waitForTimeout(300) // past the 150ms wash
+  await expect(older).toHaveCSS('background-color', 'rgb(42, 42, 42)')
+  await page.mouse.move(0, 0)
+  await page.mouse.up()
+})
+
+test('switch states stand out: full grey off, ringed mango on', async ({ page }) => {
+  await openApp(page, { path: '/profile', api: { 'GET /api/me': me({ simplify_debts: false }), 'PATCH /api/me': me() } })
+  const toggle = page.getByRole('switch')
+  await expect(toggle).toHaveCSS('background-color', 'rgb(99, 104, 108)')
+  await toggle.click()
+  await expect(toggle).toHaveCSS('box-shadow', /rgb\(168, 90, 0\) 0px 0px 0px 1px inset/)
+})
+
+test('“Did you mean” choices sit on the brand tint', async ({ page }) => {
+  await openSplit(page, 'light')
+  await page.getByRole('radio', { name: 'Exact' }).check({ force: true })
+  await page.getByLabel('Amount for You').fill('12,5')
+  await expect(page.getByRole('button', { name: 'S$12.50' })).toHaveCSS('background-color', 'rgb(255, 244, 230)')
+})
+
+// Rows carrying faint text: a member's @handle and the archived count (hint), a group row (subtitle, owe).
+for (const [name, path, api, row] of [
+  ['member', '/groups/12/members', { ...homeApi(), 'GET /api/groups/12': groupDetail(), 'GET /api/groups/12/members': { ...BALI_MEMBERS, members: [memberOut(MEI, 'member', { actions: ['remove'] })] } }, 'member-row'],
+  ['group', '/', homeApi(), 'group-card'],
+  ['archived', '/', homeApi(), 'archived-row'],
+] as const)
+  test(`dark ${name} rows stay readable while hovered and pressed`, async ({ page }) => {
+    await forceDark(page)
+    await openApp(page, { path, api })
+    const rows = page.getByTestId(row)
+    const target = name === 'group' ? rows.nth(1) : rows // the second group is one you owe
+    await target.hover()
+    await expect(target).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    expect(await a11yViolations(page)).toEqual([])
+    await page.mouse.down()
+    expect(await a11yViolations(page)).toEqual([])
+    // dimming fades the text too, and axe can't judge all of it past the list's hairline.
+    // Read after the scan, which waits for the press transition to finish.
+    await expect(target).toHaveCSS('opacity', '1')
+    await page.mouse.move(0, 0) // release off the row, so it isn't clicked
+    await page.mouse.up()
+  })

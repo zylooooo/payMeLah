@@ -129,7 +129,7 @@ function GroupsCard({ groups, archivedCount }: { groups: Schemas['GroupSummary']
         </div>
       )}
       {archivedCount > 0 && (
-        <Link href="/archived" data-testid="archived-row" className="hover-row flex min-h-11 items-center gap-3 px-4 py-3 active:opacity-80">
+        <Link href="/archived" data-testid="archived-row" className="hover-row flex min-h-11 items-center gap-3 px-4 py-3 active:opacity-80 dark:active:opacity-100">
           <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-tint text-brand-text">
             <ArchiveIcon size={20} aria-hidden />
           </span>
