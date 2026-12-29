@@ -89,7 +89,7 @@ export function PairPanel({ id, open, children }: { id: string; open: boolean; c
       id={id}
       className={`grid transition-[grid-template-rows] duration-[260ms] ease-[var(--ease-out-expo)] ${open ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}`}
     >
-      <div inert={!open} className="overflow-hidden pl-[52px]">
+      <div inert={!open} className="overflow-hidden">
         {children}
       </div>
     </div>

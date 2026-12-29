@@ -131,7 +131,6 @@ input, textarea { caret-color: var(--pml-brand-text); }
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
   --animate-draw: pml-draw 650ms var(--ease-out-expo) both;
   --animate-rise: pml-rise 420ms var(--ease-out-expo) both;
-  --animate-grow-x: pml-grow-x 650ms var(--ease-out-expo) 120ms both;
   --animate-sheet-backdrop: pml-fade 250ms ease-out both;
   /* Transfer (TransferGraphic): wind-up, coin flight along the arc, catch, tick. */
   --animate-send: pml-send 420ms var(--ease-out-expo) 180ms both;
@@ -146,7 +145,6 @@ input, textarea { caret-color: var(--pml-brand-text); }
   /* SVG paths carry pathLength="1", so the doodle draws like a crayon stroke. */
   @keyframes pml-draw { from { stroke-dasharray: 1; stroke-dashoffset: 1; } to { stroke-dasharray: 1; stroke-dashoffset: 0; } }
   @keyframes pml-rise { from { opacity: 0; translate: 0 12px; } }
-  @keyframes pml-grow-x { from { scale: 0 1; } }
   @keyframes pml-fade { from { opacity: 0; } }
   @keyframes pml-send { 45% { scale: 0.92; translate: -3px 0; } }
   @keyframes pml-fly {

@@ -23,6 +23,23 @@ export function splitDebts(b: Balances, meId: number) {
   }
 }
 
+export const debtKey = (d: Debt) => `${d.from_user.id}-${d.to_user.id}`
+
+/** Debts in `held` (keys) keep that order. The rest follow: people on nudge cooldown after everyone else, then
+ *  largest first, then by key. */
+export function orderDebts(debts: Debt[], held: string[] = []): Debt[] {
+  const at = (d: Debt) => {
+    const i = held.indexOf(debtKey(d))
+    return i < 0 ? held.length : i
+  }
+  const nudged = (d: Debt) => Number(!!d.nudge_retry_after_seconds)
+  return [...debts].sort(
+    (a, b) =>
+      at(a) - at(b) || nudged(a) - nudged(b) || centsOf(b.amount) - centsOf(a.amount) ||
+      debtKey(a).localeCompare(debtKey(b)),
+  )
+}
+
 export type NetLine = { key: 'paid' | 'share' | 'sent' | 'received' | 'rounding'; label: string; amount: string }
 
 /** Net card working: signed lines that add up to `net_balance`, plus a Rounding line for any dust.
@@ -40,9 +57,9 @@ export function netLines(my: Balances['my'], currency: string): NetLine[] {
   return lines.filter(([, , c]) => c !== 0).map(([key, label, c]) => ({ key, label, amount: fromCents(c) }))
 }
 
-export function netHeadline(net: string): 'you get back' | 'you owe' | 'all square' {
+export function netTitle(net: string): 'You get back' | 'You owe' | 'All square' {
   const c = centsOf(net)
-  return c > 0 ? 'you get back' : c < 0 ? 'you owe' : 'all square'
+  return c > 0 ? 'You get back' : c < 0 ? 'You owe' : 'All square'
 }
 
 /** Of what I paid, how much was my own share and how much comes back. Null unless someone owes me. */
@@ -96,15 +113,23 @@ export function countLabel(items: Schemas['PairItem'][]): string {
 
 export const nudgedLabel = (seconds: number) => `Nudged · ${Math.ceil(seconds / 3600)}h`
 
-export function bannerText(b: Balances): string {
-  if (!b.simplified) return 'Every debt as recorded, before simplifying. Totals are the same.'
-  if (!b.default_simplified) return 'Fewest payments, same totals.'
-  return b.group_simplifies
-    ? 'Fewest payments, same totals. On because this group simplifies debts.'
-    : 'Fewest payments, same totals. On because you prefer simplified debts.'
+/** What the two debt views mean, for the "How debts are shown" sheet. `b` is the view on screen. */
+export function viewCopy(b: Balances): { simplified: string; all: string } {
+  const n = b.simplified_count
+  const why = b.simplified
+    ? b.default_simplified
+      ? ` On because ${b.group_simplifies ? 'this group simplifies' : 'you prefer simplified'} debts.`
+      : ''
+    : n >= b.debts.length
+      ? ''
+      : n
+        ? ` Simplifying would cut this to ${n} payment${n === 1 ? '' : 's'}.`
+        : ' Simplifying would clear them all.'
+  return {
+    simplified: `Fewest payments, same totals.${why}`,
+    all: 'Every debt as recorded. You can open the bills behind each one.',
+  }
 }
-
-export const simplifyHint = (n: number) => `Simplifying would cut this to ${n} payment${n === 1 ? '' : 's'}.`
 
 export function paymentTitle(p: Payment, meId: number): string {
   if (p.from_user.id === meId) return `You paid ${p.to_user.display_name}`
