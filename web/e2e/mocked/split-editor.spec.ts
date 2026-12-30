@@ -110,8 +110,8 @@ for (const leave of ['main-button', 'back-button'] as const) {
     await openApp(page, { path: PATH, api: addExpenseApi(CREATED) })
     await page.getByLabel('Amount').fill('84.00')
     const y = () => page.evaluate(() => Math.round(window.scrollY))
-    await page.evaluate(() => window.scrollTo(0, 300))
-    await expect.poll(y).toBe(300)
+    await page.evaluate(() => window.scrollTo(0, 200))
+    await expect.poll(y).toBe(200)
 
     await page.getByRole('button', { name: 'Split equally, change' }).dispatchEvent('click') // no scroll into view
     await expect(page.getByRole('heading', { name: 'Split' })).toBeVisible()
@@ -121,6 +121,6 @@ for (const leave of ['main-button', 'back-button'] as const) {
     await page.getByTestId(leave).click()
 
     await expect(page).toHaveURL(/\/expenses\/new$/)
-    await expect.poll(y).toBe(300)
+    await expect.poll(y).toBe(200)
   })
 }

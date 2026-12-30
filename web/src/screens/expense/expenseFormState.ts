@@ -12,7 +12,7 @@ export type ExpenseFormValues = {
   amount: string
   currency: string
   description: string
-  category: Category
+  category: Category | null // null until picked: Add shows a suggestion or "Choose", and saves Other
   expenseDate: string // YYYY-MM-DD
   payerId: number
   splitType: SplitMode
@@ -34,6 +34,12 @@ export const SPLIT_WORD: Record<SplitMode, string> = {
 /** Today in the user's timezone as YYYY-MM-DD (en-CA formats dates that way). */
 export const localToday = (): string => new Date().toLocaleDateString('en-CA')
 
+export function localYesterday(): string {
+  const d = new Date()
+  d.setDate(d.getDate() - 1)
+  return d.toLocaleDateString('en-CA')
+}
+
 export function amountIsValid(amount: string, currency = ''): boolean {
   const c = toCents(amount)
   return c !== null && c > 0 && c <= MAX_CENTS && c % unitCents(currency) === 0
@@ -42,7 +48,7 @@ export function amountIsValid(amount: string, currency = ''): boolean {
 export function newExpenseForm(memberIds: number[], payerId: number, currency: string, today = localToday()): ExpenseFormValues {
   const all = (v: string) => Object.fromEntries(memberIds.map((id) => [id, v]))
   return {
-    amount: '', currency, description: '', category: 'other', expenseDate: today, payerId, splitType: 'equal',
+    amount: '', currency, description: '', category: null, expenseDate: today, payerId, splitType: 'equal',
     values: { equal: all('on'), exact: {}, percentage: {}, custom: all('1') },
     items: [],
   }
@@ -77,7 +83,7 @@ export function toExpenseIn(f: ExpenseFormValues, split: SplitResult): Schemas['
     description: f.description.trim(),
     amount: fromCents(toCents(f.amount) ?? 0),
     currency: f.currency,
-    category: f.category,
+    category: f.category ?? 'other',
     expense_date: f.expenseDate,
     payer_id: f.payerId,
     split_type: f.splitType === 'items' ? 'exact' : f.splitType,
