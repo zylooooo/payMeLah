@@ -287,8 +287,9 @@ test('nothing can be changed while a save is running; a failure unlocks it all',
     page.getByRole('button', { name: 'Paid by you, change' }),
     page.getByRole('button', { name: 'Currency SGD, change' }),
     page.getByRole('button', { name: /^Calculator/ }),
-    page.getByRole('radio', { name: 'Food & Drink' }),
-    page.getByLabel('Date'),
+    page.getByRole('button', { name: 'Category Suggested Food & Drink' }),
+    page.getByRole('button', { name: 'Yesterday' }),
+    page.getByLabel('Pick a date'),
   ]
   for (const control of controls) await expect(control).toBeDisabled()
 
@@ -346,7 +347,7 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page.getByRole('button', { name: 'Paid by you, change' })).toBeVisible()
       await expect(page.getByRole('button', { name: 'Split equally, change' })).toBeVisible()
       await expect(page.getByRole('button', { name: 'Between 4 people' })).toBeVisible()
-      await expect(page.getByRole('radio', { name: 'Other' })).toBeChecked()
+      await expect(page.getByRole('button', { name: 'Category Choose' })).toBeVisible()
       await expect(page.locator('html')).toHaveAttribute('data-closing-confirmation', 'false')
 
       await page.getByLabel('Amount').fill('84')
@@ -363,7 +364,7 @@ for (const theme of ['light', 'dark'] as const) {
       await openApp(page, { path: PATH, theme, api: addExpenseApi(CREATED) })
       await page.getByLabel('Amount').fill('84.00')
       await page.getByLabel('What was it for?').fill('Chicken rice & kopi')
-      await page.getByRole('radio', { name: 'Food & Drink' }).check({ force: true }) // sr-only radio inside its label chip
+      await expect(page.getByRole('button', { name: 'Category Suggested Food & Drink' })).toBeVisible()
       const posted = page.waitForRequest(isPost)
       await page.getByTestId('main-button').click()
       expect((await posted).postDataJSON()).toEqual({

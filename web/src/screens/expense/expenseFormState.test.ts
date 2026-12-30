@@ -18,9 +18,9 @@ const detail = (o: Partial<Schemas['ExpenseDetail']> = {}): Schemas['ExpenseDeta
   conversion: null, can_edit: true, can_delete: true, may_be_settled: false, ...o,
 })
 
-test('newExpenseForm: everyone in, me paying, group currency, category Other', () => {
+test('newExpenseForm: everyone in, me paying, group currency, no category yet', () => {
   expect(newExpenseForm(IDS, 1001, 'SGD', '2026-09-26')).toEqual({
-    amount: '', currency: 'SGD', description: '', category: 'other', expenseDate: '2026-09-26', payerId: 1001,
+    amount: '', currency: 'SGD', description: '', category: null, expenseDate: '2026-09-26', payerId: 1001,
     splitType: 'equal',
     values: {
       equal: { 1001: 'on', 1002: 'on', 1003: 'on', 1004: 'on' }, exact: {}, percentage: {},
@@ -110,4 +110,9 @@ test('items mode saves as a plain exact split', () => {
     split_type: 'exact', participants: [{ user_id: 1001, value: '10.00' }, { user_id: 1002, value: '10.00' }],
   })
   expect(splitPhrase(f, r)).toBe('')
+})
+
+test('toExpenseIn: no category saves as Other', () => {
+  const form = { ...newExpenseForm(IDS, 1001, 'SGD', '2026-09-26'), amount: '84' }
+  expect(toExpenseIn(form, resolveSplit('equal', '84', IDS, form.values.equal, 1)).category).toBe('other')
 })

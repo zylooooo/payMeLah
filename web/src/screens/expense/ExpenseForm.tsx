@@ -1,26 +1,25 @@
-import { AltArrowDownIcon, CalculatorIcon, CalendarIcon, CheckCircleIcon } from '@solar-icons/react/linear'
+import { AltArrowDownIcon, AltArrowRightIcon, CalculatorIcon, CalendarIcon, CheckCircleIcon } from '@solar-icons/react/linear'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { useLocation, useSearch } from 'wouter'
 import { Avatar } from '../../components/Avatar'
 import { CalculatorSheet } from '../../components/CalculatorSheet'
 import { Card } from '../../components/Card'
-import { CHIP_ROW, chipClass, useWheelSideways } from '../../components/chipRow'
 import { InlineAlert } from '../../components/InlineAlert'
 import { LockedFieldset } from '../../components/LockedFieldset'
 import { MoneyInput } from '../../components/MoneyInput'
 import { CategoryIcon } from '../../components/CategoryIcon'
 import { CurrencyPicker } from '../../components/CurrencyPicker'
 import { Screen } from '../../components/Screen'
-import { SectionHeader } from '../../components/SectionHeader'
 import { Sheet } from '../../components/Sheet'
 import type { Schemas } from '../../lib/api'
-import { CATEGORY_LABELS, CATEGORY_ORDER, type Category } from '../../lib/categories'
+import { CATEGORY_LABELS, CATEGORY_ORDER } from '../../lib/categories'
 import { loadRates, ratesLabel, saveRates, taxWord, type Rates } from '../../lib/svcTax'
 import { formatMoney, unitCents } from '../../lib/money'
-import { shortDate } from '../../lib/time'
+import { suggestCategory } from '../../lib/suggestCategory'
+import { dayMonth } from '../../lib/time'
 import { confirmPopup, useBackButton, useClosingConfirmation, useMainButton } from '../../lib/telegram'
 import { resolveItems } from './itemsMath'
-import { SPLIT_WORD, amountIsValid, localToday, splitPhrase, toExpenseIn, type ExpenseFormValues } from './expenseFormState'
+import { SPLIT_WORD, amountIsValid, localToday, localYesterday, splitPhrase, toExpenseIn, type ExpenseFormValues } from './expenseFormState'
 import { SplitEditor } from './SplitEditor'
 import { resolveSplit, type SplitResult } from './splitMath'
 import { itemsStatus, splitStatus, type SplitStatus } from './splitStatus'
@@ -67,37 +66,37 @@ const markItemsTried = () => {
   }
 }
 
-/** One sideways row of radios; the picked chip is kept in view. */
-function CategoryRow({ value, showOnOpen, onChange }: { value: Category; showOnOpen: boolean; onChange: (c: Category) => void }) {
-  const row = useWheelSideways()
-  const opened = useRef(value)
-  // Scrolls the row itself: scrollIntoView would move the page too.
-  useLayoutEffect(() => {
-    // Add starts on "Other", the last chip: showing it would hide the usual ones.
-    if (!showOnOpen && value === opened.current) return
-    const reveal = () => {
-      const el = row.current
-      const chip = el?.querySelector(':checked')?.parentElement
-      if (!el || !chip) return
-      const box = el.getBoundingClientRect()
-      const at = chip.getBoundingClientRect()
-      el.scrollLeft += Math.min(0, at.left - box.left - 16) + Math.max(0, at.right - box.right + 16)
-    }
-    reveal()
-    void document.fonts?.ready.then(reveal) // the web font changes the chips' widths
-  }, [value, showOnOpen, row])
+const DATE_PILL = 'hover-fill pressable inline-flex h-11 items-center gap-1.5 rounded-full px-3 text-callout whitespace-nowrap'
+const datePill = (on: boolean) => `${DATE_PILL} ${on ? 'bg-brand text-on-brand' : 'bg-text/8 text-text'}`
+
+/** Today and Yesterday in one tap; the calendar pill holds any other day. */
+function DatePills({ value, onChange }: { value: string; onChange: (iso: string) => void }) {
+  const today = localToday()
+  const yesterday = localYesterday()
+  const other = value !== today && value !== yesterday
   return (
-    <div ref={row} data-testid="category-row" className={CHIP_ROW}>
-      {CATEGORY_ORDER.map((c) => (
-        <label
-          key={c}
-          className={`${chipClass(value === c)} relative cursor-pointer whitespace-nowrap has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus`}
-        >
-          <input type="radio" name="category" className="sr-only" checked={value === c} onChange={() => onChange(c)} />
-          <CategoryIcon category={c} size="sm" />
-          {CATEGORY_LABELS[c]}
-        </label>
+    <div role="group" aria-label="Date" className="flex flex-wrap gap-1.5">
+      {([['Today', today], ['Yesterday', yesterday]] as const).map(([label, iso]) => (
+        <button key={label} type="button" aria-pressed={value === iso} onClick={() => onChange(iso)} className={datePill(value === iso)}>
+          {label}
+        </button>
       ))}
+      {/* The native date input sits invisibly over the pill, so tapping anywhere opens the OS date sheet. */}
+      <div className={`${datePill(other)} relative min-w-11 justify-center has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus`}>
+        <CalendarIcon size={18} aria-hidden />
+        {other && <span>{dayMonth(value)}</span>}
+        <input
+          type="date"
+          aria-label="Pick a date"
+          max={today}
+          value={value}
+          onClick={(e) => e.currentTarget.showPicker?.()}
+          onChange={(e) => {
+            if (e.target.value) onChange(e.target.value)
+          }}
+          className="absolute inset-0 w-full cursor-pointer opacity-0"
+        />
+      </div>
     </div>
   )
 }
@@ -106,7 +105,7 @@ function CategoryRow({ value, showOnOpen, onChange }: { value: Category; showOnO
 export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, members, meId, initial, saveLabel, saving, error, onSave, maySaved, nudgeItems: nudgeAllowed = false }: Props) {
   const [first] = useState(initial) // the parent builds a new `initial` on every render
   const [form, setForm] = useState(first)
-  const [sheet, setSheet] = useState<'currency' | 'payer' | 'calc' | null>(null)
+  const [sheet, setSheet] = useState<'currency' | 'payer' | 'calc' | 'category' | null>(null)
   // the fill's subtotal (shown) and the amount before it (Undo restores that); cleared on any later edit
   const [fillFrom, setFillFrom] = useState<{ base: string; prev: string } | null>(null)
   const [rates, setRates] = useState(() => loadRates(groupId, initial.currency))
@@ -169,6 +168,9 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
   const changed = JSON.stringify(form) !== JSON.stringify(first)
   useClosingConfirmation(changed)
   const editing = basePath.endsWith('/edit')
+  // Never while editing, where a saved category must not change by itself.
+  const suggested = editing || form.category ? null : suggestCategory(form.description)
+  const category = form.category ?? suggested
   const mayDiscard = () =>
     confirmPopup({
       ...(maySaved
@@ -200,7 +202,7 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
           text: saveLabel,
           enabled: amountIsValid(form.amount, form.currency) && split.issue === null,
           loading: saving,
-          onClick: () => onSave(toExpenseIn(form, split)),
+          onClick: () => onSave(toExpenseIn({ ...form, category }, split)),
         },
   )
 
@@ -240,7 +242,6 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
   const people = split.participants.length
   const peopleText = `${people} ${people === 1 ? 'person' : 'people'}`
   const phrase = splitPhrase(form, split)
-  const shown = shortDate(form.expenseDate) // Today, Yesterday, Mon…Sun, or "18 Sep"
   return (
     <Screen>
       <header>
@@ -256,7 +257,7 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
             type="button"
             onClick={() => setSheet('currency')}
             aria-label={`Currency ${form.currency}, change`}
-            className="hover-fill pressable inline-flex min-h-11 items-center gap-1 rounded-full bg-sunken px-3 font-display text-callout"
+            className="hover-fill pressable inline-flex min-h-11 items-center gap-1 rounded-full bg-text/8 px-3 font-display text-callout"
           >
             {form.currency} <AltArrowDownIcon size={16} aria-hidden />
           </button>
@@ -292,9 +293,11 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
       </div>
 
       <Card>
-        <label className="flex items-center gap-3 px-4 py-3">
-          <CategoryIcon category={form.category} />
-          <span className="min-w-0 flex-1">
+        <div className="flex items-center gap-3 px-4 py-3">
+          <button type="button" onClick={() => setSheet('category')} aria-label="Change category" className="hover-fill pressable rounded-[13px]">
+            <CategoryIcon category={category} />
+          </button>
+          <label className="min-w-0 flex-1">
             <span className="block text-footnote text-subtitle">What was it for?</span>
             <input
               value={form.description}
@@ -303,8 +306,24 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
               onChange={(e) => set({ description: e.target.value })}
               className="w-full bg-transparent text-body outline-none placeholder:text-hint"
             />
+          </label>
+        </div>
+        <button
+          type="button"
+          onClick={() => setSheet('category')}
+          className="hover-row flex min-h-13 w-full items-center gap-2 border-t border-separator px-4 py-1 text-left text-body"
+        >
+          <span className="text-subtitle">Category</span>
+          <span className="flex min-w-0 flex-1 flex-wrap items-baseline justify-end gap-x-2">
+            {suggested && <span className="text-footnote text-subtitle">Suggested</span>}
+            <span className={category ? '' : 'font-semibold text-brand-text'}>{category ? CATEGORY_LABELS[category] : 'Choose'}</span>
           </span>
-        </label>
+          <AltArrowRightIcon size={16} aria-hidden className="shrink-0 text-subtitle" />
+        </button>
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-separator py-1.5 pr-2 pl-4">
+          <span aria-hidden className="text-body text-subtitle">Date</span>
+          <DatePills value={form.expenseDate} onChange={(expenseDate) => set({ expenseDate })} />
+        </div>
       </Card>
 
       {/* Plain words are for the eye; each button's own name carries them for a screen reader. */}
@@ -345,29 +364,6 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
           </button>
         </p>
       )}
-      <fieldset className="mt-6 min-w-0">
-        <legend className="w-full">
-          <SectionHeader className="mb-1">Category</SectionHeader>
-        </legend>
-        <CategoryRow value={form.category} showOnOpen={editing || form.category !== first.category} onChange={(category) => set({ category })} />
-      </fieldset>
-
-      {/* The native date input sits invisibly over the chip, so tapping anywhere opens the OS date sheet. */}
-      <div className="hover-fill pressable relative mt-3 inline-flex min-h-11 items-center gap-2 rounded-full bg-section px-4 text-callout has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus">
-        <CalendarIcon size={18} aria-hidden />
-        <span>{shown}</span>
-        <input
-          type="date"
-          aria-label="Date"
-          max={localToday()}
-          value={form.expenseDate}
-          onClick={(e) => e.currentTarget.showPicker?.()}
-          onChange={(e) => {
-            if (e.target.value) set({ expenseDate: e.target.value })
-          }}
-          className="absolute inset-0 w-full cursor-pointer opacity-0"
-        />
-      </div>
       {error && <InlineAlert className="mt-3">{error}</InlineAlert>}
       </LockedFieldset>
 
@@ -393,6 +389,27 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
             setSheet(null)
           }}
         />
+      </Sheet>
+      <Sheet open={sheet === 'category'} onOpenChange={closeSheet} title="Category">
+        <div className="grid grid-cols-3 gap-1.5 min-[360px]:gap-2">
+          {CATEGORY_ORDER.map((c) => (
+            <button
+              key={c}
+              type="button"
+              aria-current={c === category ? 'true' : undefined}
+              onClick={() => {
+                set({ category: c })
+                setSheet(null)
+              }}
+              className={`hover-fill pressable flex h-19 flex-col items-center justify-center gap-1.5 rounded-2xl text-caption max-[359px]:text-[11px]/4 min-[360px]:text-footnote min-[360px]:font-medium ${
+                c === category ? 'bg-brand-tint inset-ring-2 inset-ring-brand-text' : 'bg-section'
+              }`}
+            >
+              <CategoryIcon category={c} size="sm" />
+              {CATEGORY_LABELS[c]}
+            </button>
+          ))}
+        </div>
       </Sheet>
       <Sheet open={sheet === 'payer'} onOpenChange={closeSheet} title="Who paid?">
         <ul className="divide-y divide-separator overflow-hidden rounded-2xl bg-section">

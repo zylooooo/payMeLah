@@ -10,16 +10,18 @@ const amount = (page: Page) => page.getByLabel('Amount', { exact: true })
 const calcPill = (page: Page) => page.getByRole('button', { name: /Calculat/ })
 const part = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
 const sentence = (page: Page) => part(page, /^Paid by .+, change$/).locator('xpath=ancestor::p')
-const categories = (page: Page) => page.getByRole('group', { name: 'Category' })
+const category = (page: Page) => page.getByRole('button', { name: /^Category / })
+const dates = (page: Page) => page.getByRole('group', { name: 'Date' })
+const describe = (page: Page, text: string) => page.getByLabel('What was it for?').fill(text)
 // Sheets cover the mock header, so press the stand-in Back with a synthetic click.
 const pressBack = (page: Page) => page.getByTestId('back-button').dispatchEvent('click')
 const top = async (l: Locator) => (await l.boundingBox())!.y
 const sideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
 
-test('the form runs amount, description, sentence, category, date', async ({ page }) => {
+test('the form runs amount, description, category, date, sentence', async ({ page }) => {
   await open(page)
   const blocks = [
-    amount(page), calcPill(page), page.getByLabel('What was it for?'), sentence(page), categories(page), page.getByLabel('Date'),
+    amount(page), calcPill(page), page.getByLabel('What was it for?'), category(page), dates(page), sentence(page),
   ]
   const tops = []
   for (const b of blocks) tops.push(await top(b))
@@ -140,80 +142,103 @@ for (const theme of ['light', 'dark'] as const)
     }
   })
 
-/** Wholly inside the row's box, so it isn't cut off by the scroller. */
-async function inRow(page: Page, label: string) {
-  const row = categories(page).getByTestId('category-row')
-  await expect
-    .poll(async () => {
-      const r = (await row.boundingBox())!
-      const c = (await row.locator('label', { hasText: label }).boundingBox())!
-      return c.x >= r.x + 3 && c.x + c.width <= r.x + r.width - 3
-    })
-    .toBe(true)
-}
-
-for (const width of [320, 390])
-  test(`the category row scrolls sideways and follows the keyboard at ${width}px`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 500 })
-    await open(page)
-    const row = page.getByTestId('category-row')
-    expect(await row.evaluate((e) => e.scrollWidth > e.clientWidth)).toBe(true)
-    const tops = await row.locator('label').evaluateAll((ls) => new Set(ls.map((l) => (l as HTMLElement).offsetTop)).size)
-    expect(tops).toBe(1)
-    await page.getByRole('radio', { name: 'Food & Drink' }).focus()
-    await page.getByRole('radio', { name: 'Food & Drink' }).press('Space')
-    const y = await page.evaluate(() => window.scrollY)
-    for (const label of ['Groceries', 'Transport', 'Accommodation', 'Entertainment', 'Shopping']) {
-      await page.keyboard.press('ArrowRight')
-      await expect(page.getByRole('radio', { name: label })).toBeChecked()
-      await inRow(page, label)
-    }
-    await page.keyboard.press('ArrowLeft')
-    await inRow(page, 'Entertainment')
-    expect(await page.evaluate(() => window.scrollY)).toBe(y)
-    expect(await sideways(page)).toBe(0)
-    // the ring has room: a sideways scroller clips top and bottom too
-    const outer = (await row.boundingBox())!
-    const chip = (await row.locator('label', { hasText: 'Entertainment' }).boundingBox())!
-    expect(chip.y - outer.y).toBeGreaterThanOrEqual(4)
-    expect(outer.y + outer.height - chip.y - chip.height).toBeGreaterThanOrEqual(4)
-  })
-
-test('add opens with the category row at its start, not at the default at its end', async ({ page }) => {
+test('typing suggests a category, and a pick always wins', async ({ page }) => {
   await open(page)
-  await expect(page.getByRole('radio', { name: 'Other' })).toBeChecked()
-  await page.evaluate(() => document.fonts.ready)
-  await inRow(page, 'Food & Drink')
-  // a chosen one is still shown after a trip to Split
-  await page.getByRole('radio', { name: 'Health' }).check({ force: true })
+  await expect(category(page)).toHaveAccessibleName('Category Choose')
+  await expect(category(page)).toContainText('Choose')
+  await describe(page, 'Grab to airport')
+  await expect(category(page)).toHaveAccessibleName('Category Suggested Transport')
+  await expect(category(page)).toContainText('Suggested')
+  await describe(page, 'Kopi')
+  await expect(category(page)).toContainText('Food & Drink')
+  await describe(page, 'asdf')
+  await expect(category(page)).toHaveAccessibleName('Category Choose')
+
+  await category(page).click()
+  await page.getByRole('dialog', { name: 'Category' }).getByRole('button', { name: 'Health' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(category(page)).toBeFocused()
+  await describe(page, 'Grab to airport')
+  await expect(category(page)).toHaveAccessibleName('Category Health')
+  // it survives a trip to Split
   await part(page, 'Split equally, change').click()
   await pressBack(page)
-  await inRow(page, 'Health')
+  await expect(category(page)).toHaveAccessibleName('Category Health')
 })
 
-test('edit opens with the chosen category chip in view and the page at the top', async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 640 })
+const CREATED = { 'POST /api/groups/12/expenses': { status: 201, body: { id: 99, group_id: 12 } } }
+for (const [text, saved] of [['Grab to airport', 'transport'], ['asdf', 'other']])
+  test(`"${text}" saves as ${saved} when nothing is picked`, async ({ page }) => {
+    await open(page, addExpenseApi(CREATED))
+    await amount(page).fill('84')
+    await describe(page, text)
+    const posted = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/expenses'))
+    await page.getByTestId('main-button').click()
+    expect((await posted).postDataJSON().category).toBe(saved)
+  })
+
+test('editing never suggests: the saved category stays until it is changed', async ({ page }) => {
   await openApp(page, {
     path: '/expenses/7/edit',
     api: {
       ...addExpenseApi(),
-      'GET /api/expenses/7': expenseDetail({ category: 'health', currency: 'SGD', amount: '84.00', conversion: null }),
+      'GET /api/expenses/7': expenseDetail({ category: 'other', currency: 'SGD', amount: '84.00', conversion: null }),
     },
   })
-  await expect(page.getByRole('radio', { name: 'Health' })).toBeChecked()
-  await inRow(page, 'Health')
-  expect(await page.evaluate(() => window.scrollY)).toBe(0)
+  await expect(category(page)).toHaveAccessibleName('Category Other')
+  await describe(page, 'Grab to airport')
+  await expect(category(page)).toHaveAccessibleName('Category Other')
 })
 
-test('the date chip says the day and takes a new one', async ({ page }) => {
+for (const theme of ['light', 'dark'] as const)
+  for (const width of [320, 390])
+    test(`the details card and category sheet fit at ${width}px (${theme})`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 640 })
+      await page.clock.setFixedTime(new Date('2026-09-26T04:00:00Z'))
+      await openApp(page, { path: PATH, theme, api: addExpenseApi() })
+      await describe(page, 'Airbnb') // the longest category name
+      await page.getByLabel('Pick a date').fill('2025-12-28') // the longest date
+      await expect(dates(page)).toContainText('28 Dec 2025')
+      expect(await sideways(page)).toBe(0)
+      const card = (await category(page).locator('..').boundingBox())!
+      for (const el of [category(page).getByText('Accommodation'), dates(page)]) {
+        const box = (await el.boundingBox())!
+        expect(box.x).toBeGreaterThanOrEqual(card.x)
+        expect(box.x + box.width).toBeLessThanOrEqual(card.x + card.width)
+      }
+      await page.screenshot({ path: `test-results/details-card-${width}-${theme}.png` })
+      await category(page).click()
+      const sheet = page.getByRole('dialog', { name: 'Category' })
+      await expect(sheet.getByRole('button')).toHaveCount(9)
+      await page.waitForTimeout(500) // sheet slide-in
+      for (const b of await sheet.getByRole('button').all()) {
+        await expect(b).toBeInViewport({ ratio: 1 })
+        expect(await b.evaluate((e) => e.scrollWidth - e.clientWidth), (await b.textContent())!).toBeLessThanOrEqual(0)
+      }
+      await expect(sheet.getByRole('button', { name: 'Accommodation' })).toHaveAttribute('aria-current', 'true')
+      expect(await a11yViolations(page)).toEqual([])
+      expect(await smallTargets(page)).toEqual([])
+      await page.screenshot({ path: `test-results/category-sheet-${width}-${theme}.png` })
+    })
+
+test('Today and Yesterday are one tap, and the calendar takes any other day', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-09-26T04:00:00Z'))
   await open(page)
-  const date = page.getByLabel('Date')
-  const chip = date.locator('..')
-  await expect(chip).toHaveText('Today')
-  await date.fill('2026-09-18')
-  await expect(chip).toHaveText('18 Sep')
-  await date.focus()
-  await expect(chip).toHaveCSS('outline-style', 'solid')
-  expect((await chip.boundingBox())!.height).toBeGreaterThanOrEqual(24)
+  const today = dates(page).getByRole('button', { name: 'Today' })
+  const yesterday = dates(page).getByRole('button', { name: 'Yesterday' })
+  const input = page.getByLabel('Pick a date')
+  await expect(today).toHaveAttribute('aria-pressed', 'true')
+  await yesterday.click()
+  await expect(yesterday).toHaveAttribute('aria-pressed', 'true')
+  await expect(today).toHaveAttribute('aria-pressed', 'false')
+  await expect(input).toHaveValue('2026-09-25')
+  await expect(input).toHaveAttribute('max', '2026-09-26')
+  await input.fill('2026-09-18')
+  await expect(input.locator('..')).toHaveText('18 Sep')
+  await expect(yesterday).toHaveAttribute('aria-pressed', 'false')
+  await input.focus()
+  await expect(input.locator('..')).toHaveCSS('outline-style', 'solid')
+  await today.click()
+  await expect(input).toHaveValue('2026-09-26')
+  await expect(input.locator('..')).toHaveText('')
 })
