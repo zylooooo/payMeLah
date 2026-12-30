@@ -1,5 +1,5 @@
 import { AltArrowDownIcon, AltArrowRightIcon, CalculatorIcon, CalendarIcon, CheckCircleIcon } from '@solar-icons/react/linear'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useLocation, useSearch } from 'wouter'
 import { Avatar } from '../../components/Avatar'
 import { CalculatorSheet } from '../../components/CalculatorSheet'
@@ -101,6 +101,22 @@ function DatePills({ value, onChange }: { value: string; onChange: (iso: string)
   )
 }
 
+/**
+ * True for half a second after `covered` ends. Save then appears right where Use or Done was pressed, so the
+ * second tap of a double tap would save the expense.
+ */
+function useJustUncovered(covered: boolean): boolean {
+  const [state, setState] = useState({ covered, settling: false })
+  // Set while rendering, not in an effect: Save must never be enabled in between.
+  if (state.covered !== covered) setState({ covered, settling: !covered })
+  useEffect(() => {
+    if (!state.settling) return
+    const timer = setTimeout(() => setState((s) => ({ ...s, settling: false })), 500)
+    return () => clearTimeout(timer)
+  }, [state.settling])
+  return state.settling
+}
+
 /** Figma 03, with 04–07 as the `?step=split` sub-step of the same route (so state survives). */
 export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, members, meId, initial, saveLabel, saving, error, onSave, maySaved, nudgeItems: nudgeAllowed = false }: Props) {
   const [first] = useState(initial) // the parent builds a new `initial` on every render
@@ -189,6 +205,7 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
   // While saving, Back stays: the request is already sent, and leaving would lose the draft if it fails.
   const mayLeave = saving ? async () => false : changed || maySaved ? mayDiscard : undefined
   useBackButton(splitStep ? basePath : parentPath, splitStep ? undefined : mayLeave)
+  const settling = useJustUncovered(sheet !== null || splitStep)
   // A sheet owns the screen while open: no Save button to mis-tap under it (Telegram's native Save
   // sits outside the WebView, so the sheet can't cover it). It also keeps sheet edits out of a running save.
   useMainButton(
@@ -200,7 +217,7 @@ export function ExpenseForm({ title, groupId, groupName, basePath, parentPath, m
         : { text: status.cta, enabled: split.issue === null, onClick: () => navigate(basePath, { replace: true }) }
       : {
           text: saveLabel,
-          enabled: amountIsValid(form.amount, form.currency) && split.issue === null,
+          enabled: !settling && amountIsValid(form.amount, form.currency) && split.issue === null,
           loading: saving,
           onClick: () => onSave(toExpenseIn({ ...form, category }, split)),
         },

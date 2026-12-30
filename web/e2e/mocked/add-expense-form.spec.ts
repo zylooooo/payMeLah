@@ -242,3 +242,41 @@ test('Today and Yesterday are one tap, and the calendar takes any other day', as
   await expect(input).toHaveValue('2026-09-26')
   await expect(input.locator('..')).toHaveText('')
 })
+
+/** Two real presses on the same spot, `gap` ms apart, like an impatient thumb. */
+async function doubleTap(page: Page, on: Locator, gap: number) {
+  const box = (await on.boundingBox())!
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2]
+  await page.mouse.click(x, y)
+  await page.waitForTimeout(gap)
+  await page.mouse.click(x, y)
+}
+
+for (const gap of [100, 300])
+  for (const from of ['Use', 'Use with service charge', 'Done'] as const)
+    test(`a double tap on ${from} (${gap}ms) does not also save`, async ({ page }) => {
+      await open(page, addExpenseApi(CREATED))
+      let posts = 0
+      page.on('request', (r) => { if (r.method() === 'POST') posts += 1 })
+      const main = page.getByTestId('main-button')
+      await amount(page).fill('84')
+      let button = main
+      if (from === 'Done') {
+        await part(page, 'Split equally, change').click()
+        await expect(page.getByRole('heading', { name: 'Split' })).toBeVisible()
+        await expect(main).toBeEnabled()
+      } else {
+        await calcPill(page).click()
+        if (from !== 'Use') await page.getByRole('button', { name: 'Add service charge & GST' }).click()
+        button = page.getByRole('button', { name: /^Use S\$/ })
+        await page.waitForTimeout(500) // sheet slide-in
+      }
+      await doubleTap(page, button, gap)
+      await expect(main).toHaveText('Save expense')
+      await expect(main).toBeEnabled() // ready again for a real press
+      expect(posts).toBe(0)
+      await expect(page).toHaveURL(/\/expenses\/new$/)
+      await main.click()
+      await expect(page).toHaveURL(/\/groups\/12$/)
+      expect(posts).toBe(1)
+    })
