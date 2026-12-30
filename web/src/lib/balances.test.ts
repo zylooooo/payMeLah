@@ -1,6 +1,6 @@
 import {
   amountHint, countLabel, donutSlices, mergeFeed, netLines, netTitle, nudgedLabel, paybackSplit,
-  paymentTitle, recordedCopy, settleCandidates, settleFooter, signedMoney, splitDebts, viewCopy,
+  paymentTitle, recordedCopy, settleCandidates, settleFooter, signedMoney, sliceBills, splitDebts, viewCopy,
   debtKey, orderDebts, type Balances, type Payment,
 } from './balances'
 import type { Category } from './categories'
@@ -213,6 +213,48 @@ describe('category donut (16)', () => {
     expect(donutSlices([cat('food_and_drink', '40.00', '10.00'), cat('transport', '30.00', '0.00')], 'me')).toEqual({
       total: '10.00', slices: [{ category: 'food_and_drink', amount: '10.00', pct: 100 }],
     })
+  })
+})
+
+describe('sliceBills', () => {
+  const bill = (id: number, category: Category, amount: string, my_share = '0.00') =>
+    ({ id, category, amount, my_share, description: `Bill ${id}`, date: '2026-12-01', payer: null, original: null })
+  const cat = (category: Category, total: string, my_share: string) => ({ category, total, my_share })
+  const data = {
+    currency: 'SGD',
+    categories: [
+      cat('food_and_drink', '50.00', '10.00'), cat('transport', '20.00', '5.00'),
+      cat('shopping', '4.00', '0.00'), cat('health', '9.00', '3.00'), cat('other', '1.00', '0.00'),
+    ],
+    items: [
+      bill(1, 'food_and_drink', '20.00'), bill(2, 'food_and_drink', '30.00', '10.00'), bill(3, 'transport', '20.00', '5.00'),
+      bill(4, 'shopping', '4.00'), bill(5, 'health', '9.00', '3.00'), bill(6, 'other', '1.00'),
+    ],
+  }
+  const named: Category[] = ['food_and_drink', 'transport', 'other']
+  const ids = (r: ReturnType<typeof sliceBills>) => r.groups.map((g) => [g.category, g.items.map((i) => i.id)])
+
+  it('lists one category, biggest first', () => {
+    const r = sliceBills(data, named, 'food_and_drink', 'group')
+    expect(ids(r)).toEqual([['food_and_drink', [2, 1]]])
+    expect(r.count).toBe(2)
+    expect(r.rounding).toBe('0.00')
+  })
+
+  it('You keeps only bills I have a share in, by my share', () => {
+    expect(ids(sliceBills(data, named, 'food_and_drink', 'me'))).toEqual([['food_and_drink', [2]]])
+  })
+
+  it('Other is every category without its own slice, grouped, biggest group first', () => {
+    const r = sliceBills(data, named, 'other', 'group')
+    expect(ids(r)).toEqual([['health', [5]], ['shopping', [4]], ['other', [6]]])
+    expect(r.count).toBe(3)
+  })
+
+  it('reports what rounding each bill leaves over', () => {
+    const cents = { ...data, categories: [cat('transport', '20.01', '5.00')] }
+    expect(sliceBills(cents, named, 'transport', 'group').rounding).toBe('0.01')
+    expect(sliceBills(cents, named, 'transport', 'me').rounding).toBe('0.00')
   })
 })
 

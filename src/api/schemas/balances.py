@@ -68,9 +68,45 @@ class PairBreakdownOut(BaseModel):
     items: list[PairItem]
 
 
+class OriginalAmount(BaseModel):
+    currency: str
+    amount: Money
+
+
+class CategoryBill(BaseModel):
+    """A bill behind one slice of the category chart; money is in the group's currency."""
+
+    id: int
+    description: str | None
+    category: ExpenseCategory
+    date: date
+    payer: UserRef | None
+    amount: Money
+    my_share: Money  # 0.00 when the viewer isn't in the bill
+    original: OriginalAmount | None  # what was paid, when in another currency
+
+
+class CategoryBillsOut(BaseModel):
+    currency: str
+    categories: list[CategoryTotal]  # from the same rows as `items`
+    items: list[CategoryBill]
+
+
 class NudgeIn(StrictModel):
     user_id: UserId
     simplified: bool | None = None  # the view the caller is looking at; None = default
+
+
+def to_category_bills_out(data: dict) -> CategoryBillsOut:
+    return CategoryBillsOut.model_validate(
+        {
+            **data,
+            "items": [
+                {**i, "payer": UserRef.of(i["payer"]) if i["payer"] else None}
+                for i in data["items"]
+            ],
+        }
+    )
 
 
 def to_balances_out(

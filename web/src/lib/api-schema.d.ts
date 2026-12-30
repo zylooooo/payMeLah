@@ -172,6 +172,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/groups/{group_id}/balances/bills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Category Bills */
+        get: operations["get_category_bills"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/groups/{group_id}/balances/with/{user_id}": {
         parameters: {
             query?: never;
@@ -469,6 +486,37 @@ export interface components {
             simplified: boolean;
             /** Simplified Count */
             simplified_count: number;
+        };
+        /**
+         * CategoryBill
+         * @description A bill behind one slice of the category chart; money is in the group's currency.
+         */
+        CategoryBill: {
+            /** Amount */
+            amount: string;
+            category: components["schemas"]["ExpenseCategory"];
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Description */
+            description: string | null;
+            /** Id */
+            id: number;
+            /** My Share */
+            my_share: string;
+            original: components["schemas"]["OriginalAmount"] | null;
+            payer: components["schemas"]["UserRef"] | null;
+        };
+        /** CategoryBillsOut */
+        CategoryBillsOut: {
+            /** Categories */
+            categories: components["schemas"]["CategoryTotal"][];
+            /** Currency */
+            currency: string;
+            /** Items */
+            items: components["schemas"]["CategoryBill"][];
         };
         /** CategoryTotal */
         CategoryTotal: {
@@ -829,6 +877,13 @@ export interface components {
             simplified?: boolean | null;
             /** User Id */
             user_id: number;
+        };
+        /** OriginalAmount */
+        OriginalAmount: {
+            /** Amount */
+            amount: string;
+            /** Currency */
+            currency: string;
         };
         /** PairBreakdownOut */
         PairBreakdownOut: {
@@ -1408,6 +1463,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BalancesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_category_bills: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CategoryBillsOut"];
                 };
             };
             /** @description Validation Error */

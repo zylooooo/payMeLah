@@ -97,6 +97,36 @@ export function donutSlices(cats: Balances['categories'], mode: 'group' | 'me'):
   }
 }
 
+type Bill = Schemas['CategoryBill']
+
+/** What a bill counts for in the chart: its full amount, or my share of it. */
+export const billValue = (it: Bill, mode: 'group' | 'me') => (mode === 'group' ? it.amount : it.my_share)
+
+/**
+ * The bills behind one slice, biggest first. `named` is every slice on the chart: Other takes the categories
+ * without a slice of their own, each as its own group. `rounding` is the slice's total less its rounded bills.
+ */
+export function sliceBills(
+  data: Schemas['CategoryBillsOut'], named: Category[], picked: Category, mode: 'group' | 'me',
+): { groups: { category: Category; items: Bill[] }[]; count: number; rounding: string } {
+  const cents = (it: Bill) => centsOf(billValue(it, mode))
+  const sum = (items: Bill[]) => items.reduce((t, it) => t + cents(it), 0)
+  const mine = data.categories.filter((c) => c.category === picked || (picked === 'other' && !named.includes(c.category)))
+  const groups = mine
+    .map(({ category }) => ({
+      category,
+      items: data.items.filter((it) => it.category === category && cents(it) > 0).sort((a, b) => cents(b) - cents(a)),
+    }))
+    .filter((g) => g.items.length > 0)
+    .sort((a, b) => sum(b.items) - sum(a.items))
+  const total = mine.reduce((t, c) => t + centsOf(mode === 'group' ? c.total : c.my_share), 0)
+  return {
+    groups,
+    count: groups.reduce((t, g) => t + g.items.length, 0),
+    rounding: fromCents(total - groups.reduce((t, g) => t + sum(g.items), 0)),
+  }
+}
+
 export function signedMoney(amount: string, currency: string): string {
   const c = centsOf(amount)
   return `${c > 0 ? '+' : c < 0 ? '−' : ''}${formatMoney(amount, currency)}`

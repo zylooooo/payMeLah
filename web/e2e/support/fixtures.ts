@@ -184,6 +184,11 @@ export const balances = (o: Partial<S['BalancesOut']> = {}): S['BalancesOut'] =>
   my: { total_paid: '0.00', total_share: '0.00', net_balance: '0.00', payments_sent: '0.00', payments_received: '0.00' }, ...o,
 })
 
+export const categoryBill = (o: Partial<S['CategoryBill']> = {}): S['CategoryBill'] => ({
+  id: 1, description: 'Hotpot dinner', category: 'food_and_drink', date: '2026-12-13', payer: MEI,
+  amount: '96.00', my_share: '24.00', original: null, ...o,
+})
+
 export const payment = (o: Partial<S['PaymentOut']> = {}): S['PaymentOut'] => ({
   kind: 'payment', id: 55, group_id: 12, group_name: 'Flat 12-34', from_user: ASH, to_user: WEN,
   amount: '18.20', currency: 'SGD', payment_date: new Date().toISOString().slice(0, 10),

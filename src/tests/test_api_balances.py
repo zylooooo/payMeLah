@@ -323,3 +323,69 @@ async def test_giant_user_id_is_422():
             r = await c.post("/api/groups/12/nudges", json={"user_id": 10**30})
     assert r.status_code == 422
     send.assert_not_awaited()
+
+
+# ---------- GET /api/groups/{group_id}/balances/bills ----------
+
+BILLS = "api.routers.balances.BalanceService.get_category_bills"
+
+
+async def test_category_bills_shape():
+    data = {
+        "currency": "SGD",
+        "categories": [
+            {"category": "food_and_drink", "total": Decimal("22"), "my_share": Decimal("5.5")}
+        ],
+        "items": [
+            {
+                "id": 7,
+                "description": "Satay",
+                "category": "food_and_drink",
+                "date": date(2026, 9, 26),
+                "payer": {"id": 1002, "first_name": "Mei", "last_name": None, "username": "mei"},
+                "amount": Decimal("22"),
+                "my_share": Decimal("5.5"),
+                "original": {"currency": "MYR", "amount": Decimal("74.8")},
+            },
+            {
+                "id": 8,
+                "description": None,
+                "category": "other",
+                "date": date(2026, 9, 25),
+                "payer": None,
+                "amount": Decimal("4"),
+                "my_share": Decimal("0"),
+                "original": None,
+            },
+        ],
+    }
+    with as_member(GroupMemberRole.MEMBER), patch(BILLS, AsyncMock(return_value=data)) as svc:
+        async with api_client(USER) as c:
+            r = await c.get("/api/groups/12/balances/bills")
+    assert r.status_code == 200
+    assert svc.await_args.args[1:] == (12, 1001)
+    body = r.json()
+    assert body["currency"] == "SGD"
+    assert body["categories"] == [
+        {"category": "food_and_drink", "total": "22.00", "my_share": "5.50"}
+    ]
+    assert body["items"][0] == {
+        "id": 7,
+        "description": "Satay",
+        "category": "food_and_drink",
+        "date": "2026-09-26",
+        "payer": {"id": 1002, "display_name": "Mei", "username": "mei"},
+        "amount": "22.00",
+        "my_share": "5.50",
+        "original": {"currency": "MYR", "amount": "74.80"},
+    }
+    assert body["items"][1]["payer"] is None
+    assert body["items"][1]["original"] is None
+
+
+async def test_category_bills_non_member_404():
+    with as_member(None), patch(BILLS, AsyncMock()) as svc:
+        async with api_client(USER) as c:
+            r = await c.get("/api/groups/12/balances/bills")
+    assert r.status_code == 404
+    svc.assert_not_awaited()

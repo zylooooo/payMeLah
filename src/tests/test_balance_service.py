@@ -5,6 +5,7 @@ The algorithm should minimize the number of transactions to settle all debts.
 """
 
 from collections import defaultdict
+from datetime import date
 from decimal import Decimal
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -364,3 +365,53 @@ class TestSettleToleranceAfterCurrencyChange:
         assert BalanceService._combine_debts_and_payments(debts, {}, Decimal("60")) == {
             (1, 2): Decimal("1000.00")
         }
+
+
+class TestCategoryBills:
+    """The bills behind the category chart, in the group's currency."""
+
+    MEI = (2, "mei", "Mei", None)
+
+    @staticmethod
+    def row(id_, amount, share, category="transport", currency="SGD", rate="1", payer=MEI):
+        share = None if share is None else Decimal(share)
+        return (id_, f"Bill {id_}", category, date(2026, 9, 26), Decimal(amount), currency, Decimal(rate), share, *payer)
+
+    def test_converts_the_bill_and_my_share_and_keeps_the_original(self):
+        items, _ = BalanceService._category_bills([self.row(1, "74.80", "18.70", currency="MYR", rate="0.30")], "SGD")
+        assert items[0]["amount"] == Decimal("22.44")
+        assert items[0]["my_share"] == Decimal("5.61")
+        assert items[0]["original"] == {"currency": "MYR", "amount": Decimal("74.80")}
+        assert items[0]["payer"] == {
+            "id": 2, "username": "mei", "first_name": "Mei", "last_name": None
+        }
+
+    def test_not_in_the_bill_no_payer_and_group_currency(self):
+        rows = [self.row(1, "8.00", None, payer=(None, None, None, None))]
+        items, _ = BalanceService._category_bills(rows, "SGD")
+        assert items[0]["my_share"] == Decimal("0")
+        assert items[0]["payer"] is None
+        assert items[0]["original"] is None
+
+    def test_legacy_and_missing_categories_are_other(self):
+        rows = [self.row(1, "8.00", None, category="snacks"), self.row(2, "4.00", "1.00", category=None)]
+        items, totals = BalanceService._category_bills(rows, "SGD")
+        assert [i["category"] for i in items] == ["other", "other"]
+        assert totals == [
+            {"category": "other", "total": Decimal("12.00"), "my_share": Decimal("1.00")}
+        ]
+
+    def test_totals_round_once_like_the_chart(self):
+        # Three bills of 0.333 each show 0.33, but the chart's slice is 0.999 -> 1.00.
+        rows = [self.row(i, "1.11", "1.11", currency="MYR", rate="0.30") for i in range(3)]
+        items, totals = BalanceService._category_bills(rows, "SGD")
+        assert sum(i["amount"] for i in items) == Decimal("0.99")
+        assert totals[0]["total"] == Decimal("1.00")
+        assert totals[0]["my_share"] == Decimal("1.00")
+
+    def test_whole_unit_currency(self):
+        items, totals = BalanceService._category_bills(
+            [self.row(1, "10.00", "5.00", rate="110.55")], "JPY"
+        )
+        assert items[0]["amount"] == Decimal("1106")
+        assert totals[0]["total"] == Decimal("1106")

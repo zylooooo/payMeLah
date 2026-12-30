@@ -70,7 +70,7 @@ export function GroupHome() {
 
 function GroupHomeLoaded({ g, meId }: { g: Group; meId: number }) {
   const [, navigate] = useLocation()
-  // The filter lives in ?category= (the Balances donut links here with it), so Back can restore it.
+  // The filter lives in ?category= so Back can restore it.
   // Anything that isn't a chip is ignored.
   const linked = new URLSearchParams(useSearch()).get('category') as Category | 'payment' | null
   const category = linked && (linked === 'payment' || CATEGORY_ORDER.includes(linked)) ? linked : undefined
