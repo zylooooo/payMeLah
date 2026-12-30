@@ -35,6 +35,7 @@ export function CategoryDonut({ b, animate }: { b: Balances; animate: boolean })
   const { total, slices } = donutSlices(b.categories, mode)
   const groupTotal = donutSlices(b.categories, 'group').total
   const shown = useCountUp(total)
+
   useEffect(() => {
     const el = box.current
     if (drawn || !el || typeof IntersectionObserver !== 'function') return setDrawn(true)
@@ -202,7 +203,7 @@ export function CategoryDonut({ b, animate }: { b: Balances; animate: boolean })
                       onPointerCancel={cancel}
                       onFocus={(e) => e.currentTarget.matches(':focus-visible') && look(s.category)}
                       onClick={() => show(s.category)}
-                      className={`flex min-h-11 w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left text-callout transition-[scale,opacity,background-color] duration-[380ms] ease-out-expo select-none [-webkit-tap-highlight-color:transparent] ${
+                      className={`flex min-h-11 w-full items-center gap-3 rounded-lg px-2 py-1.5 max-[359px]:px-1 text-left text-callout transition-[scale,opacity,background-color] duration-[380ms] ease-out-expo select-none [-webkit-tap-highlight-color:transparent] ${
                         !on ? '' : s === on ? 'bg-text/6' : 'scale-[0.96] opacity-[0.42]'
                       }`}
                     >
@@ -214,7 +215,7 @@ export function CategoryDonut({ b, animate }: { b: Balances; animate: boolean })
                       <span className="min-w-0 flex-1 truncate">{categoryLabel(s.category)}</span>
                       <span className="tabular-nums text-subtitle">{pctText(s.pct)}</span>
                       <span className="font-display tabular-nums">{formatMoney(s.amount, b.currency)}</span>
-                      <AltArrowRightIcon size={16} aria-hidden className="shrink-0 text-subtitle" />
+                      <AltArrowRightIcon size={16} aria-hidden className="shrink-0 text-subtitle max-[359px]:hidden" />
                     </button>
                   </li>
                 ))}

@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import {
-  activityItem, addExpenseApi, balances, debt, expenseDetail, expenseItem, expensePage, groupDetail, groupList, groupSummary,
+  activityItem, addExpenseApi, balances, categoryBill, debt, expenseDetail, expenseItem, expensePage, groupDetail, groupList, groupSummary,
   invitePreview, me, memberBalance, memberOut, participant, payment, paymentPage, userRef,
 } from '../support/fixtures'
 import { SCREENS } from '../support/screens'
@@ -300,6 +300,28 @@ narrow('all debts, with the bills behind one, fits', async (page) => {
   await page.getByRole('button', { name: 'Change it here' }).click()
   await expect(page.getByRole('dialog')).toBeVisible()
   await fits(page, 'view sheet')
+})
+
+narrow('the category chart in focus, with its bills, fits', async (page) => {
+  const share = { my_share: BIG, amount: BIG, original: { currency: 'MYR', amount: BIG } }
+  await open(page, '/groups/12/balances', {
+    ...owing,
+    'GET /api/groups/12/balances/bills': {
+      currency: 'SGD',
+      categories: [{ category: 'accommodation', total: BIG, my_share: BIG }],
+      items: [categoryBill({ ...share, description: WORD, payer: WOLF, category: 'accommodation' })],
+    },
+  })
+  await page.getByRole('button', { name: /Accommodation/ }).click()
+  await expect(page.getByTestId('category-bill')).toBeVisible()
+  await fits(page, 'group bills')
+  await page.getByRole('button', { name: 'Close' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await fits(page, 'in focus')
+  await page.getByRole('radio', { name: 'You' }).click()
+  await page.getByRole('button', { name: /Accommodation/ }).click()
+  await expect(page.getByTestId('category-bill')).toBeVisible()
+  await fits(page, 'my bills')
 })
 
 narrow('settle, got paid, fits', async (page) => {
