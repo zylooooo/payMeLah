@@ -4,7 +4,14 @@ from fastapi import APIRouter, Response
 
 from api.deps import DbSession, Member, TgBot
 from api.errors import ApiError
-from api.schemas.balances import BalancesOut, NudgeIn, PairBreakdownOut, to_balances_out
+from api.schemas.balances import (
+    BalancesOut,
+    CategoryBillsOut,
+    NudgeIn,
+    PairBreakdownOut,
+    to_balances_out,
+    to_category_bills_out,
+)
 from api.schemas.common import UserIdPath
 from bot.utils.nudge import NotOwed, NudgeCooldown, NudgeUndeliverable, send_nudge
 from services.balance_service import BalanceService
@@ -24,6 +31,12 @@ async def get_balances(
     return to_balances_out(
         data, me_id=member.user["id"], simplified=simplify, default_simplified=default
     )
+
+
+@router.get("/groups/{group_id}/balances/bills", response_model=CategoryBillsOut)
+async def get_category_bills(member: Member, db: DbSession) -> CategoryBillsOut:
+    data = await BalanceService.get_category_bills(db, member.group["id"], member.user["id"])
+    return to_category_bills_out(data)
 
 
 @router.get("/groups/{group_id}/balances/with/{user_id}", response_model=PairBreakdownOut)

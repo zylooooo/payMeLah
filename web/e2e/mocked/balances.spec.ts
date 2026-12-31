@@ -1,8 +1,9 @@
 import type { Page } from '@playwright/test'
 import { expect, openApp, test } from '../support/test'
+import { a11yViolations } from '../support/a11y'
 import { compareShot, expectToneColours, mangoOnWhite } from '../support/theme'
 import {
-  ASH, JUN, KAI, MEI, PRIYA, TONE_RGB, WEN, apiError, balances, debt, expensePage, groupDetail, homeApi, me, memberBalance, paymentPage,
+  ASH, JUN, KAI, MEI, PRIYA, TONE_RGB, WEN, apiError, balances, categoryBill, debt, expenseDetail, expensePage, groupDetail, homeApi, me, memberBalance, paymentPage,
   userRef,
 } from '../support/fixtures'
 
@@ -699,45 +700,161 @@ for (const theme of ['light', 'dark'] as const) {
       { category: 'health', total: '4.00', my_share: '0.00' },
     ]
 
-    test('category donut: group, you, legend links', async ({ page }) => {
-      await openApp(page, { path: '/groups/12/balances', theme, api: { ...withCats(CATS), 'GET /api/groups/12': groupDetail(), 'GET /api/groups/12/expenses*': expensePage([]), 'GET /api/groups/12/payments*': paymentPage([]) } })
-      const links = page.getByRole('link').filter({ hasText: '%' })
-      await expect(links).toHaveCount(4)
-      // Other folds small + uncategorised bills, so it is a plain row, not a link.
-      await expect(page.getByRole('listitem').filter({ hasText: /Other\s*2%\s*S\$12\.00/ })).toHaveCount(1)
-      await expect(page.getByRole('link', { name: /Other/ })).toHaveCount(0)
-      await expect(page.getByTestId('donut-centre')).toHaveText(/^S\$520\.00\s*group spend$/)
-      await page.getByRole('radio', { name: 'You' }).click()
-      await expect(page.getByTestId('donut-centre')).toHaveText(/^S\$127\.50\s*your share$/)
-      // You shows my share, but the list would show the whole group's bills: plain rows, slices not tappable.
-      await expect(links).toHaveCount(0)
-      await expect(page.locator('svg circle.cursor-pointer')).toHaveCount(0)
-      await page.getByRole('radio', { name: 'Group' }).click()
-      await expect(links).toHaveCount(4)
-      await expect(page.locator('svg circle.cursor-pointer')).toHaveCount(4) // Other's slice doesn't link either
-      await links.first().click()
-      await expect(page).toHaveURL(/\/groups\/12\?category=food_and_drink$/)
-    })
-
-    test('category donut: tapping a slice opens that category', async ({ page }) => {
-      await openApp(page, { path: '/groups/12/balances', theme, api: { ...withCats(CATS), 'GET /api/groups/12': groupDetail(), 'GET /api/groups/12/expenses*': expensePage([]), 'GET /api/groups/12/payments*': paymentPage([]) } })
-      await expect(page.locator('svg circle.cursor-pointer')).toHaveCount(4)
-      // Every circle spans the whole ring (only its dash is painted), so check a real click on the ring hits its own arc.
-      await page.locator('svg[role="img"]').evaluate((el) => el.scrollIntoView({ block: 'center' })) // clear of the bottom button
+    const BILLS = {
+      currency: 'SGD',
+      categories: CATS,
+      items: [
+        categoryBill({ id: 1, description: 'Satay supper', payer: KAI, amount: '22.00', my_share: '5.50', original: { currency: 'MYR', amount: '74.80' } }),
+        categoryBill({ id: 2, amount: '146.00', my_share: '57.00' }),
+        categoryBill({ id: 3, description: 'Seafood', payer: ASH, amount: '72.00', my_share: '0.00' }),
+        categoryBill({ id: 4, description: 'Villa', category: 'accommodation', payer: ASH, amount: '180.00', my_share: '45.00' }),
+        categoryBill({ id: 5, description: 'Car', category: 'transport', payer: null, amount: '60.00', my_share: '12.00' }),
+        categoryBill({ id: 6, description: 'Arcade', category: 'entertainment', amount: '28.00', my_share: '8.00' }),
+        categoryBill({ id: 7, description: 'Sunscreen', category: 'shopping', amount: '8.00', my_share: '0.00' }),
+        categoryBill({ id: 8, description: 'Plasters', category: 'health', amount: '4.00', my_share: '0.00' }),
+      ],
+    }
+    const chartApi = { ...withCats(CATS), 'GET /api/groups/12/balances/bills': BILLS }
+    const chart = (page: Page) => page.locator('svg[role="img"]')
+    const centre = (page: Page) => page.getByTestId('donut-centre')
+    const legend = (page: Page, name: RegExp) => section(page, 'Where it went').getByRole('button', { name })
+    const sheet = (page: Page, name: string) => page.getByRole('dialog', { name })
+    const seeBills = (page: Page) => page.getByRole('button', { name: /^See / })
+    /** A point on a category's slice. Every circle spans the whole ring but only its dash is painted, so ask the browser. */
+    async function onSlice(page: Page, category: string) {
+      await chart(page).evaluate((el) => el.scrollIntoView({ block: 'center' })) // clear of the bottom button
       await page.waitForTimeout(1200) // let the slices draw in
-      const at = await page.locator('svg[role="img"]').evaluate((svg) => {
+      const at = await chart(page).evaluate((svg, category) => {
         const r = svg.getBoundingClientRect()
         const rad = (r.width * 15.9) / 42
+        const hits = []
         for (let deg = 0; deg < 360; deg += 2) {
           const t = ((deg - 90) * Math.PI) / 180
           const [x, y] = [r.x + r.width / 2 + rad * Math.cos(t), r.y + r.height / 2 + rad * Math.sin(t)]
-          if ((document.elementFromPoint(x, y) as HTMLElement | null)?.dataset.category === 'transport') return { x, y }
+          if ((document.elementFromPoint(x, y) as HTMLElement | null)?.dataset.category === category) hits.push({ x, y })
         }
-        return null
-      })
+        return hits[Math.floor(hits.length / 2)] ?? null
+      }, category)
       expect(at).not.toBeNull()
-      await page.mouse.click(at!.x, at!.y)
-      await expect(page).toHaveURL(/\/groups\/12\?category=transport$/)
+      return at!
+    }
+    const hole = async (page: Page) => {
+      const r = (await chart(page).boundingBox())!
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 }
+    }
+
+    test('category chart: every row opens its bills, in Group and You', async ({ page }) => {
+      await openApp(page, { path: '/groups/12/balances', theme, api: chartApi })
+      await expect(centre(page)).toHaveText(/^S\$520\.00\s*group spend$/)
+      await legend(page, /Food & Drink/).click()
+      const food = sheet(page, 'Food & Drink')
+      await expect(food).toHaveCSS('outline-style', 'none') // focused for screen readers, not a control
+      await expect(food).toContainText('3 bills, biggest first')
+      await expect(food).toContainText('S$240.00')
+      await expect(food).toContainText('46% of group spend · your share S$62.50')
+      await expect(food.getByTestId('category-bill')).toHaveText([
+        /Hotpot dinner\s*S\$146\.00\s*Mei paid/, /Seafood\s*S\$72\.00\s*You paid/, /Satay supper\s*S\$22\.00\s*Kai paid.*RM74\.80/,
+      ])
+      expect(await a11yViolations(page)).toEqual([])
+      await food.getByRole('button', { name: 'Close' }).click()
+      await expect(food).toHaveCount(0)
+
+      await page.getByRole('radio', { name: 'You' }).click()
+      await expect(legend(page, /Other/)).toHaveCount(0) // none of those bills are mine
+      await legend(page, /Food & Drink/).click()
+      await expect(food).toContainText('49% of your share')
+      await expect(food.getByTestId('category-bill')).toHaveText([
+        /Hotpot dinner\s*S\$57\.00.*of S\$146\.00/, /Satay supper\s*S\$5\.50.*of S\$22\.00/,
+      ])
+    })
+
+    test('category chart: Other lists its small categories', async ({ page }) => {
+      await openApp(page, { path: '/groups/12/balances', theme, api: chartApi })
+      await legend(page, /Other\s*2%/).click()
+      const other = sheet(page, 'Other')
+      await expect(other.getByRole('heading', { name: 'Shopping' })).toBeVisible()
+      await expect(other.getByRole('heading', { name: 'Health' })).toBeVisible()
+      await expect(other.getByTestId('category-bill')).toHaveText([/Sunscreen/, /Plasters/])
+    })
+
+    test('category chart: a bill opens its detail', async ({ page }) => {
+      await openApp(page, { path: '/groups/12/balances', theme, api: { ...chartApi, 'GET /api/expenses/4': expenseDetail({ description: 'Villa' }) } })
+      await legend(page, /Accommodation/).click()
+      await sheet(page, 'Accommodation').getByRole('link', { name: /Villa/ }).click()
+      await expect(page).toHaveURL(/\/expenses\/4$/)
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+    })
+
+    test('category chart: a mouse focuses on hover, opens on click, and resets on leaving', async ({ page }) => {
+      await openApp(page, { path: '/groups/12/balances', theme, api: chartApi })
+      const at = await onSlice(page, 'transport')
+      await page.mouse.move(at.x, at.y)
+      await expect(centre(page)).toHaveText(/Transport\s*S\$60\.00\s*12% of group/)
+      await expect(seeBills(page)).toHaveText('See 1 bill')
+      // The rest falls back, list included.
+      await expect(legend(page, /Transport/)).toHaveCSS('opacity', '1')
+      await expect(legend(page, /Food & Drink/)).toHaveCSS('opacity', '0.42')
+      await expect(page.locator('circle[data-category="food_and_drink"]')).toHaveCSS('opacity', '0.2')
+      await page.mouse.move(2, 2)
+      await expect(centre(page)).toHaveText(/group spend/)
+      await expect(seeBills(page)).toHaveCount(0)
+      await page.mouse.click(at.x, at.y)
+      await expect(sheet(page, 'Transport')).toContainText('Someone paid')
+    })
+
+    test('category chart: rounding is its own line, and a failed load can be retried', async ({ page }) => {
+      const app = await openApp(page, { path: '/groups/12/balances', theme, api: { ...chartApi, 'GET /api/groups/12/balances/bills': apiError(400, 'bad', 'No') } })
+      await legend(page, /Transport/).click()
+      const s = sheet(page, 'Transport')
+      await expect(s.getByRole('alert')).toContainText('Couldn’t load these bills.')
+      app.setApi('GET /api/groups/12/balances/bills', { ...BILLS, categories: [{ category: 'transport', total: '60.01', my_share: '12.00' }] })
+      await s.getByRole('button', { name: 'Retry' }).click()
+      await expect(s.getByText('Rounding')).toBeVisible()
+      await expect(s.getByText('S$0.01')).toBeVisible()
+    })
+
+    test.describe('by touch', () => {
+      test.use({ hasTouch: true })
+
+      test('category chart: the first tap focuses, the second opens, the centre resets', async ({ page }) => {
+        await openApp(page, { path: '/groups/12/balances', theme, api: chartApi })
+        const food = await onSlice(page, 'food_and_drink')
+        const stay = await onSlice(page, 'accommodation')
+        await page.touchscreen.tap(food.x, food.y)
+        await expect(centre(page)).toHaveText(/Food & Drink\s*S\$240\.00\s*46% of group/)
+        await page.touchscreen.tap(stay.x, stay.y)
+        await expect(centre(page)).toHaveText(/Accommodation/)
+        await expect(page.getByRole('dialog')).toHaveCount(0)
+        const mid = await hole(page)
+        await page.touchscreen.tap(mid.x, mid.y)
+        await expect(centre(page)).toHaveText(/group spend/)
+        await page.touchscreen.tap(stay.x, stay.y)
+        await page.touchscreen.tap(stay.x, stay.y)
+        await expect(sheet(page, 'Accommodation')).toBeVisible()
+        await page.getByRole('button', { name: 'Close' }).tap()
+        await expect(page.getByRole('dialog')).toHaveCount(0)
+        await seeBills(page).tap()
+        await expect(sheet(page, 'Accommodation')).toBeVisible()
+      })
+
+      test('category chart: a touch that turns into a scroll puts the focus back', async ({ page }) => {
+        await openApp(page, { path: '/groups/12/balances', theme, api: chartApi })
+        const { x, y } = await onSlice(page, 'food_and_drink')
+        const cdp = await page.context().newCDPSession(page)
+        const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', dy = 0) =>
+          cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y: y + dy }] })
+        await touch('touchStart')
+        await expect(centre(page)).toHaveText(/Food & Drink/)
+        for (const dy of [20, 40, 60, 80]) await touch('touchMove', dy)
+        await touch('touchEnd')
+        await expect(centre(page)).toHaveText(/group spend/)
+      })
+
+      test('category chart: a tap leaves no highlight box over the chart', async ({ page }) => {
+        await openApp(page, { path: '/groups/12/balances', theme, api: chartApi })
+        await expect(chart(page)).toHaveCSS('-webkit-tap-highlight-color', 'rgba(0, 0, 0, 0)')
+        await expect(chart(page)).toHaveCSS('user-select', 'none')
+      })
     })
 
     test('category donut: a sliver that rounds to 0% reads <1%', async ({ page }) => {

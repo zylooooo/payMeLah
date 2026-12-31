@@ -6,7 +6,7 @@ from typing import Dict, List, Tuple
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from models import Expense, ExpenseCategory, ExpenseParticipant, Payment
+from models import Expense, ExpenseCategory, ExpenseParticipant, Payment, User
 from shared import GroupNotFoundException, UnauthorizedActionException
 from shared.currency_units import money_unit
 
@@ -294,6 +294,83 @@ class BalanceService:
         tolerance = max(tolerance, unit / 2)
         total = Decimal("0") if abs(raw_total) <= tolerance else raw_total
         return items, total.quantize(unit)
+
+    @staticmethod
+    async def get_category_bills(db: AsyncSession, group_id: int, viewer_id: int) -> Dict[str, any]:
+        """Every bill in the group, in the group's currency, for the category chart's breakdown."""
+        group = await GroupService.get_group_by_id(db, group_id)
+        if not group:
+            raise GroupNotFoundException(f"Group {group_id} not found")
+        rows = (
+            await db.execute(
+                select(
+                    Expense.id,
+                    Expense.description,
+                    Expense.category,
+                    Expense.expense_date,
+                    Expense.amount,
+                    Expense.currency,
+                    Expense.exchange_rate,
+                    ExpenseParticipant.share_amount,
+                    User.id,
+                    User.username,
+                    User.first_name,
+                    User.last_name,
+                )
+                .outerjoin(
+                    ExpenseParticipant,
+                    and_(
+                        ExpenseParticipant.expense_id == Expense.id,
+                        ExpenseParticipant.user_id == viewer_id,
+                    ),
+                )
+                .outerjoin(User, User.id == Expense.payer_id)
+                .where(Expense.group_id == group_id)
+                .order_by(Expense.expense_date.desc(), Expense.id.desc())
+            )
+        ).all()
+        currency = group["default_currency"]
+        items, categories = BalanceService._category_bills(rows, currency)
+        return {"currency": currency, "items": items, "categories": categories}
+
+    @staticmethod
+    def _category_bills(rows, currency: str) -> Tuple[List[dict], List[dict]]:
+        """Bills converted to `currency`, and each category's totals.
+
+        Totals are the unrounded sums rounded once, like the chart's, so the rounded bills may
+        not add up exactly to them.
+
+        row: (id, description, category, date, amount, currency, rate, viewer's share or None,
+              payer id, username, first_name, last_name)
+        """
+        unit = money_unit(currency)
+        items = []
+        totals: Dict[str, List[Decimal]] = defaultdict(lambda: [Decimal("0"), Decimal("0")])
+        for id_, desc, raw, day, amount, own, rate, share, uid, username, first, last in rows:
+            category = BalanceService._bucket_category(raw)
+            rate = Decimal(str(rate))
+            total = Decimal(str(amount)) * rate
+            mine = Decimal(str(share or 0)) * rate
+            totals[category][0] += total
+            totals[category][1] += mine
+            payer = {"id": uid, "username": username, "first_name": first, "last_name": last}
+            items.append(
+                {
+                    "id": id_,
+                    "description": desc,
+                    "category": category,
+                    "date": day,
+                    "payer": None if uid is None else payer,
+                    "amount": total.quantize(unit),
+                    "my_share": mine.quantize(unit),
+                    "original": None if own == currency else {"currency": own, "amount": amount},
+                }
+            )
+        categories = [
+            {"category": c, "total": t.quantize(unit), "my_share": m.quantize(unit)}
+            for c, (t, m) in totals.items()
+        ]
+        return items, categories
 
     @staticmethod
     async def get_user_balance_in_group(

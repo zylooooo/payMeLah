@@ -166,6 +166,103 @@
         "title": "BalancesOut",
         "type": "object"
       },
+      "CategoryBill": {
+        "description": "A bill behind one slice of the category chart; money is in the group's currency.",
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "category": {
+            "$ref": "#/components/schemas/ExpenseCategory"
+          },
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "my_share": {
+            "title": "My Share",
+            "type": "string"
+          },
+          "original": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OriginalAmount"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "description",
+          "category",
+          "date",
+          "payer",
+          "amount",
+          "my_share",
+          "original"
+        ],
+        "title": "CategoryBill",
+        "type": "object"
+      },
+      "CategoryBillsOut": {
+        "properties": {
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/CategoryTotal"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CategoryBill"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "currency",
+          "categories",
+          "items"
+        ],
+        "title": "CategoryBillsOut",
+        "type": "object"
+      },
       "CategoryTotal": {
         "properties": {
           "category": {
@@ -1221,6 +1318,24 @@
           "user_id"
         ],
         "title": "NudgeIn",
+        "type": "object"
+      },
+      "OriginalAmount": {
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          }
+        },
+        "required": [
+          "currency",
+          "amount"
+        ],
+        "title": "OriginalAmount",
         "type": "object"
       },
       "PairBreakdownOut": {
@@ -2344,6 +2459,50 @@
           }
         },
         "summary": "Get Balances",
+        "tags": [
+          "balances"
+        ]
+      }
+    },
+    "/api/groups/{group_id}/balances/bills": {
+      "get": {
+        "operationId": "get_category_bills",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Group Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CategoryBillsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Category Bills",
         "tags": [
           "balances"
         ]

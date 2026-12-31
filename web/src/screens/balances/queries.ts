@@ -40,6 +40,19 @@ export function usePairBreakdown(groupId: number, userId: number, enabled: boole
   })
 }
 
+/** Every bill behind the category chart, in the group's currency. Fetched on the first touch of the chart. */
+export function useCategoryBills(groupId: number, enabled: boolean) {
+  return useQuery({
+    queryKey: qk.categoryBills(groupId),
+    enabled,
+    staleTime: Infinity, // refreshes with the balances it explains, like a pair's breakdown
+    gcTime: 5 * 60_000,
+    retry: retryUnlessNotFound,
+    queryFn: () =>
+      unwrap(client.GET('/api/groups/{group_id}/balances/bills', { params: { path: { group_id: groupId } } })),
+  })
+}
+
 export function useNudge(groupId: number, simplified: boolean) {
   const qc = useQueryClient()
   return useMutation({

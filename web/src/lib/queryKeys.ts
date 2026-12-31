@@ -15,6 +15,7 @@ export const qk = {
   balances: (id: number, simplified: boolean | null) => ['group', id, 'balances', { simplified }] as const, // null = server default
   /** Under balancesAll so every balances invalidation refreshes open breakdowns too. */
   pairBreakdown: (id: number, userId: number) => ['group', id, 'balances', 'with', userId] as const,
+  categoryBills: (id: number) => ['group', id, 'balances', 'bills'] as const,
   payments: (id: number) => ['group', id, 'payments'] as const,
   payment: (id: number) => ['payment', id] as const,
   /** Under the group prefix so a saved expense refreshes "Recent"; no group = the create-group form. */

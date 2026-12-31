@@ -23,7 +23,8 @@ export async function a11yViolations(page: Page): Promise<string[]> {
   // A forced Appearance (data-appearance) paints them from our palette, so then they're checked too.
   const forced = await page.evaluate(() => ['light', 'dark'].includes(document.documentElement.dataset.appearance ?? ''))
   const telegramOwned = forced ? [] : ['.text-hint', '.text-subtitle', '.text-destructive', '.text-link']
-  const contrast = await axe(page, [...STAND_INS, ...telegramOwned])
+  // The category chart fades the rows that aren't in focus on purpose; pointing away brings them back.
+  const contrast = await axe(page, [...STAND_INS, ...telegramOwned, '[data-dimmed]'])
     .withRules(['color-contrast'])
     .analyze()
   return [...all.violations, ...contrast.violations]

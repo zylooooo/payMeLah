@@ -152,6 +152,8 @@ input, textarea { caret-color: var(--pml-brand-text); }
   --animate-turn: pml-turn 600ms var(--ease-out-expo);
   /* CalculatorSheet: "=" settles the result; "=" on an unfinished sum shakes the display. */
   --animate-calc-pop: pml-calc-pop 380ms var(--ease-out-expo);
+  /* CategoryDonut: the centre and the button under it swap as the focus moves. */
+  --animate-swap: pml-swap 260ms var(--ease-out-expo);
   --animate-shake: pml-shake 360ms ease-out;
 
   /* SVG paths carry pathLength="1", so the doodle draws like a crayon stroke. */
@@ -169,6 +171,7 @@ input, textarea { caret-color: var(--pml-brand-text); }
   @keyframes pml-tick { from { opacity: 0; scale: 0; } 60% { scale: 1.2; } }
   @keyframes pml-turn { to { rotate: 1turn; } }
   @keyframes pml-calc-pop { from { opacity: 0.35; scale: 0.92; translate: 0 6px; } }
+  @keyframes pml-swap { from { opacity: 0; scale: 0.95; } }
   @keyframes pml-shake { 20%, 60% { translate: -6px 0; } 40%, 80% { translate: 6px 0; } }
   @keyframes pml-shimmer { from { background-position: 150% 0; } to { background-position: -50% 0; } }
 }
