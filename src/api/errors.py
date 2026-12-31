@@ -81,7 +81,10 @@ def _domain_handler(status: int, code: str):
 def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(ApiError)
     async def _api_error(_: Request, e: ApiError) -> JSONResponse:
-        return _error(e.status, e.code, e.message, e.details)
+        response = _error(e.status, e.code, e.message, e.details)
+        if e.status == 429 and e.details:
+            response.headers["Retry-After"] = str(e.details["retry_after_seconds"])
+        return response
 
     @app.exception_handler(RequestValidationError)
     async def _validation(_: Request, e: RequestValidationError) -> JSONResponse:

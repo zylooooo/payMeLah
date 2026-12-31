@@ -4,9 +4,11 @@ export const isNotFound = (err: unknown): boolean => err instanceof ApiError && 
 
 const isUnauthorized = (err: unknown): boolean => err instanceof ApiError && err.status === 401
 
-/** 404 and 401 won't change on retry; anything else gets one retry (Render cold starts). */
+const isRateLimited = (err: unknown): boolean => err instanceof ApiError && err.status === 429
+
+/** 404 and 401 won't change on retry, and a 429 needs a longer wait; anything else gets one retry (Render cold starts). */
 export const retryUnlessNotFound = (count: number, err: unknown): boolean =>
-  !isNotFound(err) && !isUnauthorized(err) && count < 1
+  !isNotFound(err) && !isUnauthorized(err) && !isRateLimited(err) && count < 1
 
 /**
  * The error worth a full-page error screen, or null. A failed background refresh of data already on

@@ -104,7 +104,8 @@ function AllSettled({ groupName }: { groupName: string }) {
 const ACTION =
   'hover-fill pressable flex h-9 shrink-0 items-center gap-2 rounded-[10px] bg-brand-tint px-3.5 font-display text-amount-s text-brand-text'
 
-const isTooSoon = (e: unknown) => e instanceof ApiError && e.status === 429
+/** The 24 h nudge cooldown. The API's general limit is also a 429 (too_many_requests), and that one is shown. */
+const isTooSoon = (e: unknown) => e instanceof ApiError && e.code === 'rate_limited'
 
 /**
  * Avatar, then the name with its amount under it, then the row's action. The action drops to a second line only when
@@ -206,7 +207,7 @@ function NudgeRow({ d, b, motion }: { d: Debt; b: Balances; motion: ReturnType<t
             onClick={() =>
               nudge.mutate(uid, {
                 onSuccess: () => haptic.notify('success'),
-                // 429: the refetch shows "Nudged · Nh" instead, so no message.
+                // Cooldown: the refetch shows "Nudged · Nh" instead, so no message.
                 onError: (e) => !isTooSoon(e) && haptic.notify('error'),
               })
             }
