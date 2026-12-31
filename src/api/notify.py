@@ -6,6 +6,7 @@ from decimal import Decimal
 from telegram import Bot, InlineKeyboardButton, InlineKeyboardMarkup
 
 from bot.utils import get_display_name, h
+from bot.utils.telegram_chat import in_group_chat
 from config import BOT_NAME, MINIAPP_SHORT_NAME
 from services import SplitCalculator
 from shared.currency_units import money_unit
@@ -30,12 +31,15 @@ async def notify_group(
         else None
     )
     try:
-        await bot.send_message(
-            chat_id=chat_id,
-            text=text,
-            parse_mode="HTML",
-            reply_markup=markup,
-            disable_web_page_preview=True,
+        await in_group_chat(
+            chat_id,
+            lambda cid: bot.send_message(
+                chat_id=cid,
+                text=text,
+                parse_mode="HTML",
+                reply_markup=markup,
+                disable_web_page_preview=True,
+            ),
         )
     except Exception:
         logger.warning("Group notification to %s failed", chat_id, exc_info=True)

@@ -18,6 +18,7 @@ from bot.utils.nudge_limiter import (
     cooldown_remaining,
     restore_nudge,
 )
+from bot.utils.telegram_chat import in_group_chat
 from services.balance_service import BalanceService
 
 logger = logging.getLogger(__name__)
@@ -83,12 +84,16 @@ async def _deliver(bot, group: dict, nudger: dict, nudgee: dict, amount: str) ->
     except Exception as e:  # never started the bot, or blocked it
         logger.debug(f"DM nudge to {nudgee['id']} failed: {e}")
     try:
-        await bot.send_message(
-            chat_id=group["telegram_chat_id"],
-            text=nudge_group_text(nudgee, group["name"]),
-            parse_mode="HTML",
-            reply_markup=InlineKeyboardMarkup(
-                [[InlineKeyboardButton("Balances", url=notify.startapp_url(f"g{group['id']}_bal"))]]
+        markup = InlineKeyboardMarkup(
+            [[InlineKeyboardButton("Balances", url=notify.startapp_url(f"g{group['id']}_bal"))]]
+        )
+        await in_group_chat(
+            group["telegram_chat_id"],
+            lambda cid: bot.send_message(
+                chat_id=cid,
+                text=nudge_group_text(nudgee, group["name"]),
+                parse_mode="HTML",
+                reply_markup=markup,
             ),
         )
         return True
