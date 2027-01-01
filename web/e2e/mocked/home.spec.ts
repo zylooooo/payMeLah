@@ -319,7 +319,7 @@ for (const motion of ['no-preference', 'reduce'] as const) {
     await expect(page.getByTestId('activity-row').first()).toBeVisible()
     await expect(page.getByTestId('group-card').first()).toBeVisible()
     await expect(async () => {
-      await page.evaluate(() => window.scrollTo(0, 300)) // stops short while the page is still growing
+      await page.evaluate(() => window.scrollTo(0, 300)) // seen once in CI to settle at 260, cause unknown
       await page.waitForTimeout(100)
       expect(await scrolled(page)).toBe(300)
     }).toPass()
