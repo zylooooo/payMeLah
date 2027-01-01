@@ -19,6 +19,7 @@ test('loadError reports 401 even with data', () => {
 
 test('401 is not retried', () => {
   expect(retryUnlessNotFound(0, unauthorized)).toBe(false)
+  expect(retryUnlessNotFound(0, new ApiError(429, 'too_many_requests', 'slow down'))).toBe(false)
   expect(retryUnlessNotFound(0, down)).toBe(true)
   expect(retryUnlessNotFound(1, down)).toBe(false)
 })

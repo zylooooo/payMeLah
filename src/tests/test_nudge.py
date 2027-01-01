@@ -5,6 +5,7 @@ from decimal import Decimal
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from telegram.error import ChatMigrated
 
 import api.notify as notify
 import bot.utils.nudge_limiter as nl
@@ -81,6 +82,18 @@ async def test_group_fallback_when_dm_fails():
     assert "30.00" not in kwargs["text"]  # amounts stay out of the group chat
     assert urls(kwargs["reply_markup"]) == ["https://t.me/payMeLahzDevBot/app?startapp=g12_bal"]
     assert nl.can_nudge(1001, 1002, 12) is False
+
+
+async def test_group_fallback_follows_a_migrated_chat():
+    bot = AsyncMock()
+    bot.send_message.side_effect = [Exception("dm"), ChatMigrated(-1009), None]
+    with (
+        owed_by(MEI_OWES),
+        patch("bot.utils.telegram_chat.GroupService.migrate_chat", AsyncMock()) as migrate,
+    ):
+        await send_nudge(AsyncMock(), bot, group=GROUP, nudger=ASH, nudgee_id=1002, simplify=True)
+    assert migrate.await_args.args[1:] == (-100123, -1009)
+    assert bot.send_message.await_args.kwargs["chat_id"] == -1009
 
 
 async def test_undeliverable_raises_and_keeps_no_cooldown():

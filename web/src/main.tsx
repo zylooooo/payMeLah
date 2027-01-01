@@ -13,8 +13,8 @@ import { initTelegram, onActivated } from './lib/telegram'
 // iOS WebKit only applies :active (the tap feedback) once the page has a touch listener.
 document.addEventListener('touchstart', () => {}, { passive: true })
 const env = initTelegram()
-// 401 (stale initData) and 404 (not a member) won't change on retry.
-const retry = (n: number, e: Error) => n < 1 && !(e instanceof ApiError && [401, 404].includes(e.status))
+// 401 (stale initData) and 404 (not a member) won't change on retry; retrying a 429 only makes it worse.
+const retry = (n: number, e: Error) => n < 1 && !(e instanceof ApiError && [401, 404, 429].includes(e.status))
 // gcTime: keep lists for an hour so Back has one to scroll to; stale data still refetches.
 const queryClient = new QueryClient({
   defaultOptions: {

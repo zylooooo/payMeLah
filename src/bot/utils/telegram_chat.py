@@ -1,10 +1,33 @@
 """Telegram chat helpers shared by the bot handlers and the Mini App API."""
 
 import logging
+from collections.abc import Awaitable, Callable
 
 from telegram import Bot
+from telegram.error import ChatMigrated
+
+from infrastructure import get_db
+from services import GroupService
 
 logger = logging.getLogger(__name__)
+
+
+async def in_group_chat[T](chat_id: int, call: Callable[[int], Awaitable[T]]) -> T:
+    """
+    Run call(chat_id) against a stored group chat id. If the chat has become a supergroup, save its
+    new id and run the call once more there. migrate_handler normally does this when the upgrade
+    happens, but that update is lost if the bot is down or restarting. Other errors propagate.
+    """
+    try:
+        return await call(chat_id)
+    except ChatMigrated as e:  # Telegram refused the call, so repeating it can't send twice
+        new_chat_id = e.new_chat_id
+    try:
+        async with get_db() as db:
+            await GroupService.migrate_chat(db, chat_id, new_chat_id)
+    except Exception:  # still use the new chat now; the next call tries to save it again
+        logger.error("Could not save the new id of chat %s", chat_id, exc_info=True)
+    return await call(new_chat_id)
 
 
 async def get_telegram_group_member_ids(
@@ -23,10 +46,13 @@ async def get_telegram_group_member_ids(
 
     try:
         member_ids = [
-            admin.user.id for admin in await bot.get_chat_administrators(telegram_chat_id)
+            admin.user.id
+            for admin in await in_group_chat(telegram_chat_id, bot.get_chat_administrators)
         ]
         try:
-            member_info = await bot.get_chat_member(chat_id=telegram_chat_id, user_id=user_id)
+            member_info = await in_group_chat(
+                telegram_chat_id, lambda cid: bot.get_chat_member(chat_id=cid, user_id=user_id)
+            )
         except Exception as e:
             logger.warning(f"Could not verify user {user_id} membership: {e}")
             return None
@@ -51,7 +77,9 @@ async def dm_or_group(bot: Bot | None, user_id: int, chat_id: int, text: str) ->
         return
     for target in (user_id, chat_id):
         try:
-            await bot.send_message(chat_id=target, text=text, parse_mode="HTML")
+            await in_group_chat(
+                target, lambda cid: bot.send_message(chat_id=cid, text=text, parse_mode="HTML")
+            )
             return
         except Exception as e:
             logger.warning(f"Could not notify {target}: {e}")

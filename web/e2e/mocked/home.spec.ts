@@ -317,8 +317,12 @@ for (const motion of ['no-preference', 'reduce'] as const) {
     await page.setViewportSize({ width: 390, height: 400 })
     await openApp(page, { api: { ...homeApi(), ...addExpenseApi() } })
     await expect(page.getByTestId('activity-row').first()).toBeVisible()
-    await page.evaluate(() => window.scrollTo(0, 300))
-    await expect.poll(() => scrolled(page)).toBe(300)
+    await expect(page.getByTestId('group-card').first()).toBeVisible()
+    await expect(async () => {
+      await page.evaluate(() => window.scrollTo(0, 300)) // seen once in CI to settle at 260, cause unknown
+      await page.waitForTimeout(100)
+      expect(await scrolled(page)).toBe(300)
+    }).toPass()
     await page.getByTestId('main-button').click()
 
     await page.getByRole('dialog').getByRole('button', { name: /Bali Trip/ }).click()

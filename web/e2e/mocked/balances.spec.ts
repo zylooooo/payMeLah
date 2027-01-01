@@ -1006,6 +1006,16 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(row(page, 'Kai').getByRole('alert')).toHaveCount(0)
     })
 
+    test('the general request limit is shown, not mistaken for the cooldown', async ({ page }) => {
+      const message = "You're going too fast. Wait a minute and try again."
+      await openApp(page, {
+        path: '/groups/12/balances', theme,
+        api: api({ 'POST /api/groups/12/nudges': apiError(429, 'too_many_requests', message) }),
+      })
+      await page.getByRole('button', { name: 'Nudge Kai' }).click()
+      await expect(row(page, 'Kai').getByRole('alert')).toHaveText(message)
+    })
+
     test('errors and not-found', async ({ page }) => {
       await openApp(page, { path: '/groups/12/balances', theme, api: api({ 'GET /api/groups/12/balances': apiError(500, 'internal', 'boom') }) })
       await expect(page.getByRole('heading', { name: 'Alamak, something broke' })).toBeVisible()

@@ -4,7 +4,11 @@ from telegram import Update
 from telegram.ext import ContextTypes
 
 from bot.utils import ERROR_MSG, get_display_name, h
-from bot.utils.telegram_chat import get_telegram_group_member_ids, joined_text
+from bot.utils.telegram_chat import (
+    get_telegram_group_member_ids,
+    in_group_chat,
+    joined_text,
+)
 from infrastructure import get_db
 from services import GroupService
 from shared import (
@@ -101,8 +105,11 @@ async def handle_join_group(
             # Send notification to Telegram group chat
             group_notification = joined_text(user_display_name, group_name)
             try:
-                await context.bot.send_message(
-                    chat_id=telegram_chat_id, text=group_notification, parse_mode="HTML"
+                await in_group_chat(
+                    telegram_chat_id,
+                    lambda cid: context.bot.send_message(
+                        chat_id=cid, text=group_notification, parse_mode="HTML"
+                    ),
                 )
             except Exception as e:
                 # Log but don't fail if notification can't be sent

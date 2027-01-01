@@ -4,13 +4,14 @@ import hmac
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import APIRouter, FastAPI, Request
+from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.responses import PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from telegram import Update
 
 from api.errors import register_error_handlers
+from api.rate_limit import rate_limit
 from api.routers import balances, currencies, expenses, groups, me, members, payments
 from bot.bot import build_application
 from bot.config import setup_commands
@@ -153,7 +154,7 @@ def create_app() -> FastAPI:
         return Response()
 
     for router in ROUTERS:
-        app.include_router(router)
+        app.include_router(router, dependencies=[Depends(rate_limit)])
     if WEB_DIST.is_dir():  # absent in local dev (Vite serves the app) and in unit tests
         app.mount("/", SPAStaticFiles(directory=WEB_DIST, html=True), name="spa")
     return app
